@@ -618,7 +618,7 @@ function openReleaseDetails(id) {
         linksContainer.appendChild(a);
     });
 
-      // Встроенный виджет плеера Spotify
+         // Встроенный виджет плеера Spotify под кнопкой-переключателем
     var spEmbed = document.getElementById('rel-spotify-embed');
     if (spEmbed) {
         spEmbed.style.display = 'none';
@@ -626,20 +626,39 @@ function openReleaseDetails(id) {
         if (isSpotifyUrl) {
             var m = item.url.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist|artist)\/([a-zA-Z0-9]+)/);
             if (m) {
-                var spType = m[1];
-                var spId = m[2];
-                var ifr = document.createElement('iframe');
-                ifr.src = 'https://spotify.com' + spType + '/' + spId + '?utm_source=generator&theme=0';
-                ifr.width = '100%';
-                ifr.height = (spType === 'track') ? '152' : '352';
-                ifr.frameBorder = '0';
-                ifr.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
-                ifr.loading = 'lazy';
-                spEmbed.appendChild(ifr);
-                spEmbed.style.display = 'block';
+                var spId = m.pop();
+                var spType = m.pop();
+
+                var toggleBtn = document.createElement('button');
+                toggleBtn.className = 'btn-dark';
+                toggleBtn.style.cssText = 'border-color:#1db954; color:#1db954; font-weight:bold;';
+                toggleBtn.textContent = '🎧 Встроенный плеер';
+
+                toggleBtn.onclick = function(e) {
+                    e.stopPropagation();
+                    if (spEmbed.style.display === 'none') {
+                        if (!spEmbed.innerHTML) {
+                            var ifr = document.createElement('iframe');
+                            ifr.src = 'https://spotify.com' + spType + '/' + spId + '?utm_source=generator&theme=0';
+                            ifr.width = '100%';
+                            ifr.height = (spType === 'track') ? '152' : '352';
+                            ifr.frameBorder = '0';
+                            ifr.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+                            ifr.loading = 'lazy';
+                            spEmbed.appendChild(ifr);
+                        }
+                        spEmbed.style.display = 'block';
+                        toggleBtn.textContent = '🔼 Скрыть плеер';
+                    } else {
+                        spEmbed.style.display = 'none';
+                        toggleBtn.textContent = '🎧 Встроенный плеер';
+                    }
+                };
+                linksContainer.appendChild(toggleBtn);
             }
         }
     }
+
 
 
     var actBtn = document.getElementById('rel-action-btn');
