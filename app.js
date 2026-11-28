@@ -552,6 +552,7 @@ function syncFromBot() {
 
 
 // --- ЭКРАН ДЕТАЛЬНОЙ КАРТОЧКИ RYM ---
+// --- ЭКРАН ДЕТАЛЬНОЙ КАРТОЧКИ RYM ---
 function openReleaseDetails(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
     if (!item) return;
@@ -595,13 +596,15 @@ function openReleaseDetails(id) {
     var query = encodeURIComponent((item.artist ? item.artist + ' ' : '') + qTitle);
     var linksContainer = document.getElementById('rel-links');
     linksContainer.innerHTML = ''; 
+
+    var isSpotifyUrl = item.url && item.url.indexOf('spotify.com') !== -1;
     
     var services = [
-        { name: 'Apple Music', icon: '🍎', url: item.url, color: '#FA243C' },
+        { name: 'Apple Music', icon: '🍎', url: (!isSpotifyUrl ? item.url : ''), color: '#FA243C' },
         { name: 'VK Музыка', icon: '🎵', url: 'https://vk.com/audio?q=' + query, color: '#0077FF' },
         { name: 'Яндекс', icon: '🔔', url: 'https://music.yandex.ru/search?text=' + query, color: '#FFCC00' },
         { name: 'YouTube', icon: '▶️', url: 'https://music.youtube.com/search?q=' + query, color: '#FF0000' },
-        { name: 'Spotify', icon: '🟢', url: 'https://open.spotify.com/search/' + query, color: '#1DB954' }
+        { name: 'Spotify', icon: '🟢', url: isSpotifyUrl ? item.url : ('https://open.spotify.com/search/' + query), color: '#1DB954' }
     ];
 
     services.forEach(function(s) {
@@ -617,10 +620,32 @@ function openReleaseDetails(id) {
         linksContainer.appendChild(a);
     });
 
+    // Встроенный виджет плеера Spotify
+    var spEmbed = document.getElementById('rel-spotify-embed');
+    if (spEmbed) {
+        spEmbed.style.display = 'none';
+        spEmbed.innerHTML = '';
+        if (isSpotifyUrl) {
+            var m = item.url.match(/open\.spotify\.com\/(track|album|playlist|artist)\/([a-zA-Z0-9]+)/);
+            if (m) {
+                var ifr = document.createElement('iframe');
+                ifr.src = 'https://spotify.com' + m[1] + '/' + m[2] + '?utm_source=generator&theme=0';
+                ifr.width = '100%';
+                ifr.height = (m[1] === 'track') ? '152' : '352';
+                ifr.frameBorder = '0';
+                ifr.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+                ifr.loading = 'lazy';
+                spEmbed.appendChild(ifr);
+                spEmbed.style.display = 'block';
+            }
+        }
+    }
+
     var actBtn = document.getElementById('rel-action-btn');
     if (actBtn) actBtn.onclick = editNoteFromDetails;
     document.getElementById('release-modal').classList.add('open');
 }
+
 
 function closeReleaseDetails() {
     document.getElementById('release-modal').classList.remove('open');
