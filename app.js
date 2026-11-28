@@ -30,25 +30,30 @@ function cleanName(name) {
 }
 
 function loadCloudTracks(cb) {
-    if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage) {
-        Telegram.WebApp.CloudStorage.getItem('my_tg_tracks_test', function(err, val) {
-            if (!err && val) { try { savedTracks = JSON.parse(val); } catch(e) { savedTracks = []; } }
-            else { savedTracks = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]'); }
-            cb();
-        });
-    } else {
-        savedTracks = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]');
-        cb();
-    }
+    try {
+        if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage && Telegram.WebApp.isVersionAtLeast('6.9')) {
+            Telegram.WebApp.CloudStorage.getItem('my_tg_tracks_test', function(err, val) {
+                if (!err && val) { try { savedTracks = JSON.parse(val); } catch(e) { savedTracks = []; } }
+                else { savedTracks = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]'); }
+                cb();
+            });
+            return;
+        }
+    } catch(e) {}
+    savedTracks = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]');
+    cb();
 }
 
 function saveCloudTracks() {
     var dataStr = JSON.stringify(savedTracks);
     localStorage.setItem('my_tg_tracks_test', dataStr);
-    if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage) {
-        Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', dataStr);
-    }
+    try {
+        if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage && Telegram.WebApp.isVersionAtLeast('6.9')) {
+            Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', dataStr);
+        }
+    } catch(e) {}
 }
+
 
 function init() {
     if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
