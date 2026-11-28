@@ -550,8 +550,6 @@ function syncFromBot() {
     });
 }
 
-
-// --- ЭКРАН ДЕТАЛЬНОЙ КАРТОЧКИ RYM ---
 // --- ЭКРАН ДЕТАЛЬНОЙ КАРТОЧКИ RYM ---
 function openReleaseDetails(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
@@ -620,18 +618,20 @@ function openReleaseDetails(id) {
         linksContainer.appendChild(a);
     });
 
-    // Встроенный виджет плеера Spotify
+      // Встроенный виджет плеера Spotify
     var spEmbed = document.getElementById('rel-spotify-embed');
     if (spEmbed) {
         spEmbed.style.display = 'none';
         spEmbed.innerHTML = '';
         if (isSpotifyUrl) {
-            var m = item.url.match(/open\.spotify\.com\/(track|album|playlist|artist)\/([a-zA-Z0-9]+)/);
+            var m = item.url.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist|artist)\/([a-zA-Z0-9]+)/);
             if (m) {
+                var spType = m[1];
+                var spId = m[2];
                 var ifr = document.createElement('iframe');
-                ifr.src = 'https://spotify.com' + m[1] + '/' + m[2] + '?utm_source=generator&theme=0';
+                ifr.src = 'https://spotify.com' + spType + '/' + spId + '?utm_source=generator&theme=0';
                 ifr.width = '100%';
-                ifr.height = (m[1] === 'track') ? '152' : '352';
+                ifr.height = (spType === 'track') ? '152' : '352';
                 ifr.frameBorder = '0';
                 ifr.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
                 ifr.loading = 'lazy';
@@ -640,6 +640,7 @@ function openReleaseDetails(id) {
             }
         }
     }
+
 
     var actBtn = document.getElementById('rel-action-btn');
     if (actBtn) actBtn.onclick = editNoteFromDetails;
