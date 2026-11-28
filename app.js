@@ -427,8 +427,8 @@ function renderProfile() {
     statsEl.textContent = 'Заметок: ' + notesCount;
 }
 
-// --- СИНХРОНИЗАЦИЯ ЧЕРЕЗ PYTHONANYWHERE ---
-var SYNC_URL = 'https://FXEGOR.pythonanywhere.com';
+// --- СИНХРОНИЗАЦИЯ ЧЕРЕЗ PYTHONANYWHERE (ТЕСТОВЫЙ КОНТУР) ---
+var SYNC_URL = 'https://pythonanywhere.com'; // вставь сюда свой актуальный адрес сервера
 
 function syncToBot() {
     var statusEl = document.getElementById('sync-status');
@@ -436,9 +436,9 @@ function syncToBot() {
         if (statusEl) statusEl.textContent = 'Ошибка: открой через кнопку Menu в боте';
         return;
     }
-    var userId = Telegram.WebApp.initDataUnsafe.user.id;
+    var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
     var dataStr = JSON.stringify(savedTracks);
-    if (statusEl) statusEl.textContent = 'Сохранение в облако...';
+    if (statusEl) statusEl.textContent = 'Сохранение в тестовое облако...';
 
     fetch(SYNC_URL + '/api/save', {
         method: 'POST',
@@ -448,8 +448,8 @@ function syncToBot() {
     .then(function(res) { return res.json(); })
     .then(function(res) {
         if (res.status === 'ok') {
-            if (statusEl) statusEl.textContent = '✅ База сохранена в облаке!';
-            alert('Успех! Твоя база сохранена на сервере.');
+            if (statusEl) statusEl.textContent = '✅ Тестовая база сохранена!';
+            alert('Успех! Тестовая база сохранена на сервере.');
         } else {
             if (statusEl) statusEl.textContent = '❌ Ошибка сохранения';
         }
@@ -466,8 +466,8 @@ function syncFromBot() {
         if (statusEl) statusEl.textContent = 'Ошибка: открой через кнопку Menu в боте';
         return;
     }
-    var userId = Telegram.WebApp.initDataUnsafe.user.id;
-    if (statusEl) statusEl.textContent = 'Загрузка из облака...';
+    var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
+    if (statusEl) statusEl.textContent = 'Загрузка из тестового облака...';
 
     fetch(SYNC_URL + '/api/get/' + userId)
     .then(function(res) { return res.json(); })
@@ -476,19 +476,19 @@ function syncFromBot() {
             var parsed = JSON.parse(res.data);
             if (Array.isArray(parsed)) {
                 savedTracks = parsed;
-                localStorage.setItem('my_tg_tracks', JSON.stringify(savedTracks));
+                localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
                 if (window.Telegram && Telegram.WebApp.CloudStorage) {
-                    Telegram.WebApp.CloudStorage.setItem('my_tg_tracks', JSON.stringify(savedTracks));
+                    Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
                 }
                 tracks = myMusic.concat(savedTracks);
                 renderCurrentTab();
                 renderProfile();
-                if (statusEl) statusEl.textContent = '✅ База загружена!';
-                alert('Успех! База загружена с сервера и обновлена.');
+                if (statusEl) statusEl.textContent = '✅ Тестовая база загружена!';
+                alert('Успех! Тестовая база загружена и обновлена.');
             }
         } else {
-            if (statusEl) statusEl.textContent = '❌ На сервере нет сохранений';
-            alert('На сервере пока нет сохранений.');
+            if (statusEl) statusEl.textContent = '❌ В тестовом облаке пока пусто';
+            alert('В тестовом облаке пока нет сохранений.');
         }
     })
     .catch(function(e) { 
@@ -496,6 +496,7 @@ function syncFromBot() {
         console.error(e);
     });
 }
+
 
 // --- ЭКРАН ДЕТАЛЬНОЙ КАРТОЧКИ RYM ---
 function openReleaseDetails(id) {
