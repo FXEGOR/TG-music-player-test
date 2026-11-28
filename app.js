@@ -280,18 +280,52 @@ function renderNotesList() {
             a.onclick = function(e) { e.stopPropagation(); };
             act.appendChild(a);
         }
-        var ed = document.createElement('button');
-        ed.innerText = '✏️'; ed.style.cssText = 'background:none; border:none; font-size:16px; padding:6px; cursor:pointer;';
-        ed.onclick = function(e) { e.stopPropagation(); editNote(x.id); };
-        act.appendChild(ed);
-        var dl = document.createElement('button');
-        dl.innerText = '✖'; dl.style.cssText = 'background:none; border:none; color:#777; font-size:16px; padding:6px; cursor:pointer;';
-        dl.onclick = function(e) { e.stopPropagation(); deleteNote(x.id); };
-        act.appendChild(dl);
-        
-        d.appendChild(act); 
+                d.style.position = 'relative';
+
+        var dots = document.createElement('button');
+        dots.className = 'dots-btn';
+        dots.textContent = '⋮';
+
+        var menu = document.createElement('div');
+        menu.className = 'card-menu';
+
+        var itemEdit = document.createElement('button');
+        itemEdit.className = 'card-menu-item';
+        itemEdit.textContent = '✏️ Редактировать';
+        itemEdit.onclick = function(e) {
+            e.stopPropagation();
+            menu.classList.remove('open');
+            editNote(x.id);
+        };
+
+        var itemDel = document.createElement('button');
+        itemDel.className = 'card-menu-item';
+        itemDel.style.color = '#ef4444';
+        itemDel.textContent = '✖ Удалить';
+        itemDel.onclick = function(e) {
+            e.stopPropagation();
+            menu.className = 'card-menu';
+            deleteNote(x.id);
+        };
+
+        menu.appendChild(itemEdit);
+        menu.appendChild(itemDel);
+
+        dots.onclick = function(e) {
+            e.stopPropagation();
+            var isOpen = menu.classList.contains('open');
+            document.querySelectorAll('.card-menu.open').forEach(function(m) {
+                m.classList.remove('open');
+            });
+            if (!isOpen) menu.classList.add('open');
+        };
+
+        act.appendChild(dots);
+        d.appendChild(act);
+        d.appendChild(menu);
         d.onclick = function() { openReleaseDetails(x.id); };
         box.appendChild(d);
+
     });
 }
 
@@ -577,5 +611,10 @@ function editNoteFromDetails() {
     closeReleaseDetails();
     editNote(currentReleaseId);
 }
+document.addEventListener('click', function() {
+    document.querySelectorAll('.card-menu.open').forEach(function(m) {
+        m.classList.remove('open');
+    });
+});
 
 init();
