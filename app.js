@@ -486,9 +486,10 @@ function renderProfile() {
 }
 
 // --- СИНХРОНИЗАЦИЯ ЧЕРЕЗ PYTHONANYWHERE (ТЕСТОВЫЙ КОНТУР) ---
-var SYNC_URL = 'https://pythonanywhere.com'; // вставь сюда свой актуальный адрес сервера
+var SYNC_URL = window.FX_CONFIG ? window.FX_CONFIG.SYNC_URL : '';
 
 function syncToBot() {
+    if (!SYNC_URL) { alert('Сервер не подключен в настройках (config.js)'); return; }
     var statusEl = document.getElementById('sync-status');
     if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user) {
         if (statusEl) statusEl.textContent = 'Ошибка: открой через кнопку Menu в боте';
@@ -519,6 +520,7 @@ function syncToBot() {
 }
 
 function syncFromBot() {
+    if (!SYNC_URL) { alert('Сервер не подключен в настройках (config.js)'); return; }
     var statusEl = document.getElementById('sync-status');
     if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user) {
         if (statusEl) statusEl.textContent = 'Ошибка: открой через кнопку Menu в боте';
