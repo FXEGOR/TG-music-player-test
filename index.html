@@ -156,13 +156,15 @@
             <script type="text/javascript">
               if ('VKIDSDK' in window) {
                 const VKID = window.VKIDSDK;
-               VKID.Config.init({
-    app: window.FX_CONFIG.VK_APP_ID,
-    redirectUrl: window.FX_CONFIG.VK_REDIRECT_URL,
+
+                VKID.Config.init({
+                  app: window.FX_CONFIG.VK_APP_ID,
+                  redirectUrl: window.FX_CONFIG.VK_REDIRECT_URL,
                   responseMode: VKID.ConfigResponseMode.Callback,
                   source: VKID.ConfigSource.LOWCODE,
                   scope: '',
                 });
+
                 const oAuth = new VKID.OAuthList();
                 oAuth.render({
                   container: document.getElementById('vk-auth-container'),
@@ -173,19 +175,28 @@
                 .on(VKID.OAuthListInternalEvents.LOGIN_SUCCESS, function (payload) {
                   const code = payload.code;
                   const deviceId = payload.device_id;
+                  
                   VKID.Auth.exchangeCode(code, deviceId)
                     .then(function(data) {
                         var tgId = (window.Telegram && Telegram.WebApp.initDataUnsafe.user) ? Telegram.WebApp.initDataUnsafe.user.id : 'guest';
-                       fetch(window.FX_CONFIG.SYNC_URL + api/vk_token', {
+                        
+                        // Вот здесь мы аккуратно расставили скобки
+                        fetch(window.FX_CONFIG.SYNC_URL + '/api/vk_token', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ tg_id: tgId, vk_token: data.access_token, vk_user_id: data.user_id })
+                            body: JSON.stringify({ 
+                                tg_id: tgId, 
+                                vk_token: data.access_token, 
+                                vk_user_id: data.user_id 
+                            })
                         })
-                     })
                         .then(res => res.json())
                         .then(res => {
-                            if(res.status === 'ok') alert('✅ Аккаунт VK успешно привязан!');
-                            else alert('Ошибка сохранения на сервере');
+                            if(res.status === 'ok') {
+                                alert('✅ Аккаунт VK успешно привязан!');
+                            } else {
+                                alert('Ошибка сохранения на сервере');
+                            }
                         })
                         .catch(err => console.error("Ошибка сети:", err));
                     })
@@ -193,22 +204,6 @@
                         console.error("Ошибка VK ID:", error);
                         alert('Ошибка VK: ' + error.message);
                     });
-                });
-                window.addEventListener('message', function(event) {
-                    if (event.data && event.data.type === 'VK_AUTH_CODE') {
-                        const code = event.data.code;
-                        VKID.Auth.exchangeCode(code, '')
-                            .then(function(data) {
-                                var tgId = (window.Telegram && Telegram.WebApp.initDataUnsafe.user) ? Telegram.WebApp.initDataUnsafe.user.id : 'guest';
-                                fetch('https://FXEGOR.pythonanywhere.com/api/vk_token', {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ tg_id: tgId, vk_token: data.access_token, vk_user_id: data.user_id })
-                                })
-                                .then(res => res.json())
-                                .then(res => { if(res.status === 'ok') alert('✅ Аккаунт VK успешно привязан!'); });
-                            })
-                            .catch(function(error) { console.error("Ошибка VK:", error); });
                 });
               }
             </script>
