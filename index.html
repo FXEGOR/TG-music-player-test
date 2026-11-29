@@ -181,6 +181,7 @@
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ tg_id: tgId, vk_token: data.access_token, vk_user_id: data.user_id })
                         })
+                     })
                         .then(res => res.json())
                         .then(res => {
                             if(res.status === 'ok') alert('✅ Аккаунт VK успешно привязан!');
