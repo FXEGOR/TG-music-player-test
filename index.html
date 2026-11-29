@@ -262,14 +262,33 @@
     </div>
     
     <!-- МОДАЛКИ -->
-    <div class="modal" id="video-modal">
+        <div class="modal" id="video-modal">
         <div class="modal-card">
-            <h3 style="margin-top:0;">Добавить ВК Видео</h3>
-            <input type="text" id="yt-url-input" placeholder="Ссылка вида ://vk.com">
-            <input type="text" id="yt-title-input" placeholder="Название микса или клипа">
-            <div style="display:flex; gap:10px; justify-content:flex-end;"><button class="btn-dark" onclick="closeVideoModal()">Отмена</button><button class="btn-accent" onclick="saveYtVideo()">Добавить</button></div>
+            <div style="display:flex; gap:8px; margin-bottom:14px;">
+                <button class="seg-btn active" id="tab-add-local" onclick="switchAddMode('local')">📂 С устройства</button>
+                <button class="seg-btn" id="tab-add-vk" onclick="switchAddMode('vk')">🎬 ВК Видео</button>
+            </div>
+
+            <div id="add-mode-local">
+                <p style="font-size:13px; color:var(--text-sub); margin-top:0;">Выбери один или несколько аудиофайлов из памяти телефона или ПК (действуют до перезагрузки):</p>
+                <input type="file" id="local-audio-input" accept="audio/*" multiple style="display:none;" onchange="handleLocalFiles(this.files)">
+                <button class="btn-accent" style="width:100%; margin-bottom:12px;" onclick="document.getElementById('local-audio-input').click()">🎵 Выбрать треки</button>
+                <div style="display:flex; justify-content:flex-end;">
+                    <button class="btn-dark" onclick="closeVideoModal()">Закрыть</button>
+                </div>
+            </div>
+
+            <div id="add-mode-vk" style="display:none;">
+                <input type="text" id="yt-url-input" placeholder="Ссылка вида https://vk.com...">
+                <input type="text" id="yt-title-input" placeholder="Название микса или клипа">
+                <div style="display:flex; gap:10px; justify-content:flex-end;">
+                    <button class="btn-dark" onclick="closeVideoModal()">Отмена</button>
+                    <button class="btn-accent" onclick="saveYtVideo()">Добавить</button>
+                </div>
+            </div>
         </div>
     </div>
+
 
     <div class="modal" id="note-modal">
         <div class="modal-card">
@@ -311,6 +330,6 @@
     <script src="https://vk.com/js/api/openapi.js?169"></script>
     <script src="tracks.js?v=2"></script>
     <script src="vk_auth.js"></script> 
-    <script src="app.js?v=250"></script>
+    <script src="app.js?v=251"></script>
 </body>
 </html>
