@@ -58,6 +58,13 @@ function saveCloudTracks() {
 function init() {
     if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
     setTheme(localStorage.getItem('fx_theme') || 'default');
+    var savedVol = localStorage.getItem('fx_vol');
+if (savedVol !== null) {
+    var vSlider = document.getElementById('big-vol');
+    if (vSlider) vSlider.value = savedVol;
+    setVolume(savedVol);
+}
+
     document.getElementById('mini-cover').src = defaultCover;
     document.getElementById('big-cover').src = defaultCover;
 
@@ -671,5 +678,31 @@ function handleLocalFiles(files) {
     selectMediaSection('all', 'Все треки');
     play(0);
 }
+var lastVol = 100;
+
+function setVolume(val) {
+    var v = Number(val);
+    audio.volume = v / 100;
+    localStorage.setItem('fx_vol', v);
+    var valEl = document.getElementById('vol-val');
+    var icEl = document.getElementById('vol-icon');
+    if (valEl) valEl.textContent = v + '%';
+    if (icEl) icEl.textContent = (v === 0) ? '🔇' : (v < 50 ? '🔉' : '🔊');
+}
+
+function toggleMute() {
+    var slider = document.getElementById('big-vol');
+    if (!slider) return;
+    if (Number(slider.value) > 0) {
+        lastVol = Number(slider.value);
+        slider.value = 0;
+        setVolume(0);
+    } else {
+        var restore = lastVol || 100;
+        slider.value = restore;
+        setVolume(restore);
+    }
+}
+
 
 init();
