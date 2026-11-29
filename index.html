@@ -156,9 +156,9 @@
             <script type="text/javascript">
               if ('VKIDSDK' in window) {
                 const VKID = window.VKIDSDK;
-                VKID.Config.init({
-                  app: 54924266,
-                  redirectUrl: 'https://FXEGOR.pythonanywhere.com/api/vk_callback',
+               VKID.Config.init({
+    app: window.FX_CONFIG.VK_APP_ID,
+    redirectUrl: window.FX_CONFIG.VK_REDIRECT_URL,
                   responseMode: VKID.ConfigResponseMode.Callback,
                   source: VKID.ConfigSource.LOWCODE,
                   scope: '',
@@ -176,7 +176,7 @@
                   VKID.Auth.exchangeCode(code, deviceId)
                     .then(function(data) {
                         var tgId = (window.Telegram && Telegram.WebApp.initDataUnsafe.user) ? Telegram.WebApp.initDataUnsafe.user.id : 'guest';
-                        fetch('https://FXEGOR.pythonanywhere.com/api/vk_token', {
+                       fetch(window.FX_CONFIG.SYNC_URL + api/vk_token', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ tg_id: tgId, vk_token: data.access_token, vk_user_id: data.user_id })
@@ -367,6 +367,7 @@
 
     <audio id="audio"></audio>
     <script src="https://vk.com/js/api/openapi.js?169"></script>
+    <script src="config.js"></script>
     <script src="tracks.js?v=2"></script>
     <script src="app.js?v=247"></script>
 </body>
