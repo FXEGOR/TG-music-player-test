@@ -194,42 +194,39 @@
     </div>
 
     <!-- ПЛЕЕР -->
-    <div class="mini-player" id="mini-player">
-        <img id="mini-cover" class="mini-cover" src="" onclick="openFull()">
-        <div class="mini-info" onclick="openFull()"><div class="mini-title" id="mini-title">Трек</div><div class="mini-sub" id="mini-time">0:00</div></div>
-        <button class="icon-btn" onclick="prevTrack()">⏮</button>
-        <button class="icon-btn" onclick="togglePlay()" id="mini-play-btn">▶</button>
-        <button class="icon-btn" onclick="nextTrack()">⏭</button>
-    </div>
-
-    <div class="full-player" id="full-player">
+       <div class="full-player" id="full-player">
         <div style="width:100%; display:flex; justify-content:space-between; align-items:center;">
             <button class="icon-btn" onclick="closeFull()" style="font-size:26px;">⌄</button>
             <span style="font-size:12px; color:var(--text-sub); letter-spacing:1px;">СЕЙЧАС ИГРАЕТ</span>
             <div style="position:relative;">
-    <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" style="font-size:20px;">🔊</button>
-    <div id="vol-popup" onclick="event.stopPropagation()" style="display:none; position:absolute; right:0; top:42px; background:var(--bg-card); border:1px solid var(--border); padding:10px 14px; border-radius:14px; align-items:center; gap:10px; z-index:520; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
-        <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px; accent-color:var(--accent);" oninput="setVolume(this.value)">
-        <span id="vol-val" style="font-size:12px; color:var(--text-sub); min-width:32px; text-align:right;">100%</span>
-    </div>
-</div>
-
+                <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" style="font-size:20px;">🔊</button>
+                <div id="vol-popup" onclick="event.stopPropagation()" style="display:none; position:absolute; right:0; top:42px; background:var(--bg-card); border:1px solid var(--border); padding:10px 14px; border-radius:14px; align-items:center; gap:10px; z-index:520; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
+                    <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px; accent-color:var(--accent);" oninput="setVolume(this.value)">
+                    <span id="vol-val" style="font-size:12px; color:var(--text-sub); min-width:32px; text-align:right;">100%</span>
+                </div>
+            </div>
         </div>
         <img id="big-cover" class="big-cover" src="">
-        <div style="text-align:center; width:100%;"><h2 id="big-title" style="margin:0 0 4px; font-size:20px;">Название</h2><p id="big-artist" style="margin:0; color:var(--text-sub); font-size:14px;">Плейлист</p></div>
+        <div style="text-align:center; width:100%;">
+            <h2 id="big-title" style="margin:0 0 4px; font-size:20px;">Название</h2>
+            <p id="big-artist" style="margin:0; font-size:15px; color:var(--text-sub);">Артист</p>
+        </div>
         <div style="width:100%;">
-                    <div class="progress-row">
-                    <input type="range" id="big-seek" value="0" min="0" max="100" oninput="seekAudio(this.value)">
-                    <span id="big-dur">0:00</span>
-                </div>
-
-            <div class="fp-controls">
-            <!-- Громкость -->    
-            <div class="progress-row" style="margin-top: 18px; margin-bottom: 0;">
-                <span id="vol-icon" onclick="toggleMute()" style="cursor:pointer; font-size:16px;">🔊</span>
-                <input type="range" id="big-vol" value="100" min="0" max="100" oninput="setVolume(this.value)">
-                <span id="vol-val" style="min-width: 30px; text-align: right;">100%</span>
+            <div class="progress-row">
+                <span id="big-cur">0:00</span>
+                <input type="range" id="big-seek" value="0" min="0" max="100" oninput="seekAudio(this.value)">
+                <span id="big-dur">0:00</span>
             </div>
+            <div class="fp-controls">
+                <button class="icon-btn" id="btn-shuffle" onclick="toggleShuffle()">🔀</button>
+                <button class="icon-btn" onclick="prevTrack()" style="font-size:28px;">⏮</button>
+                <button class="fp-play" onclick="togglePlay()" id="big-play-btn">▶</button>
+                <button class="icon-btn" onclick="nextTrack()" style="font-size:28px;">⏭</button>
+                <button class="icon-btn" id="btn-repeat" onclick="toggleRepeat()">🔁</button>
+            </div>
+        </div>
+    </div>
+
     
                 <button class="icon-btn" onclick="shuffleQueue()">🔀</button>
                 <button class="icon-btn" onclick="prevTrack()" style="font-size:28px;">⏮</button>
@@ -348,6 +345,6 @@
     <script src="https://vk.com/js/api/openapi.js?169"></script>
     <script src="tracks.js?v=2"></script>
     <script src="vk_auth.js"></script> 
-    <script src="app.js?v=257"></script>
+    <script src="app.js?v=258"></script>
 </body>
 </html>
