@@ -218,6 +218,12 @@
         <img id="big-cover" class="big-cover" src="">
         <div style="text-align:center; width:100%;"><h2 id="big-title" style="margin:0 0 4px; font-size:20px;">Название</h2><p id="big-artist" style="margin:0; color:var(--text-sub); font-size:14px;">Плейлист</p></div>
         <div style="width:100%;">
+                    <div class="progress-row">
+                    <span id="big-cur">0:00</span>
+                    <input type="range" id="big-seek" value="0" min="0" max="100" oninput="seekAudio(this.value)">
+                    <span id="big-dur">0:00</span>
+                </div>
+
             <div class="fp-controls">
             <!-- Громкость -->    
             <div class="progress-row" style="margin-top: 18px; margin-bottom: 0;">
@@ -343,6 +349,6 @@
     <script src="https://vk.com/js/api/openapi.js?169"></script>
     <script src="tracks.js?v=2"></script>
     <script src="vk_auth.js"></script> 
-    <script src="app.js?v=256"></script>
+    <script src="app.js?v=257"></script>
 </body>
 </html>
