@@ -195,6 +195,19 @@
 
     <!-- ПЛЕЕР -->
        <div class="full-player" id="full-player">
+            <div class="mini-player" id="mini-player" onclick="openFull()">
+        <img id="mini-cover" class="mini-cover" src="">
+        <div class="mini-info">
+            <h4 id="mini-title">Выберите трек</h4>
+            <p id="mini-time">0:00 / 0:00</p>
+        </div>
+        <div class="mini-controls" onclick="event.stopPropagation()">
+            <button class="icon-btn" onclick="prevTrack()">⏮</button>
+            <button class="icon-btn" onclick="togglePlay()" id="mini-play-btn">▶</button>
+            <button class="icon-btn" onclick="nextTrack()">⏭</button>
+        </div>
+    </div>
+   
         <div style="width:100%; display:flex; justify-content:space-between; align-items:center;">
             <button class="icon-btn" onclick="closeFull()" style="font-size:26px;">⌄</button>
             <span style="font-size:12px; color:var(--text-sub); letter-spacing:1px;">СЕЙЧАС ИГРАЕТ</span>
