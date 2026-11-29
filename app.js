@@ -624,9 +624,8 @@ function openReleaseDetails(id) {
         a.onclick = function(e) { e.stopPropagation(); };
         linksContainer.appendChild(a);
     });
-
-    if (actBtn) actBtn.onclick = editNoteFromDetails;
-    document.getElementById('release-modal').classList.add('open');
+    var actBtn = document.getElementById('rel-action-btn');
+    if (actBtn) actBtn.onclick = editNoteFromDetails;document.getElementById('release-modal').classList.add('open');
 }
 
 
@@ -643,6 +642,7 @@ document.addEventListener('click', function() {
         m.classList.remove('open');
     });
 });
+
 
 var localSessionTracks = [];
 
