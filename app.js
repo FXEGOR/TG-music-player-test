@@ -676,4 +676,24 @@ document.addEventListener('click', function() {
     if (vp) vp.style.display = 'none';
 });
 
+function closeMiniPlayer() {
+    audio.pause();
+    audio.currentTime = 0;
+    syncBtns('▶');
+    if (ytBox) ytBox.style.display = 'none';
+    if (ytFrame) ytFrame.src = '';
+    var mp = document.getElementById('mini-player');
+    if (mp) mp.classList.remove('visible');
+}
+
+function setMiniClose(show) {
+    localStorage.setItem('fx_mini_close', show ? '1' : '0');
+    var btn = document.getElementById('mini-close-btn');
+    if (btn) btn.style.display = show ? 'inline-block' : 'none';
+    var bOn = document.getElementById('mc-on');
+    var bOff = document.getElementById('mc-off');
+    if (bOn) bOn.classList.toggle('active', show);
+    if (bOff) bOff.classList.toggle('active', !show);
+}
+
 init();
