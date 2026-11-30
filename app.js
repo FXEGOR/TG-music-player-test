@@ -650,19 +650,27 @@ document.addEventListener('click', function() {
     });
 });
 
-function toggleMute() {
-    var slider = document.getElementById('big-vol');
-    if (!slider) return;
-    if (Number(slider.value) > 0) {
-        lastVol = Number(slider.value);
-        slider.value = 0;
-        setVolume(0);
-    } else {
-        var restore = lastVol || 100;
-        slider.value = restore;
-        setVolume(restore);
-    }
+var lastVol = 100;
+
+function setVolume(val) {
+    var v = Number(val);
+    audio.volume = v / 100;
+    localStorage.setItem('fx_vol', v);
+    var valEl = document.getElementById('vol-val');
+    var icEl = document.getElementById('vol-icon');
+    if (valEl) valEl.textContent = v + '%';
+    if (icEl) icEl.textContent = (v === 0) ? '🔇' : (v < 50 ? '🔉' : '🔊');
 }
 
+function toggleVolPopup(e) {
+    if (e) e.stopPropagation();
+    var p = document.getElementById('vol-popup');
+    if (p) p.style.display = (p.style.display === 'flex') ? 'none' : 'flex';
+}
+
+document.addEventListener('click', function() {
+    var vp = document.getElementById('vol-popup');
+    if (vp) vp.style.display = 'none';
+});
 
 init();
