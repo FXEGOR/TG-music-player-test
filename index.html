@@ -172,6 +172,14 @@
                 <button class="seg-btn" id="st-notes" onclick="setStartTab('notes')">📝 Заметки</button>
             </div>
         </div>
+                <div class="set-group">
+            <p class="set-title">Крестик закрытия мини-плеера</p>
+            <div class="seg-row">
+                <button class="seg-btn active" id="mc-on" onclick="setMiniClose(true)">Показывать</button>
+                <button class="seg-btn" id="mc-off" onclick="setMiniClose(false)">Скрывать</button>
+            </div>
+        </div>
+
         <div class="set-group">
             <p class="set-title">Облачная синхронизация</p>
             <div class="seg-row">
@@ -202,6 +210,8 @@
             <div id="mini-artist" class="mini-sub">FXMusic</div>
         </div>
         <div class="mini-controls" onclick="event.stopPropagation()">
+            <button class="icon-btn" id="mini-close-btn" onclick="closeMiniPlayer()" style="font-size:15px; color:var(--text-sub); margin-right:2px;">✕</button>
+            <button class="icon-btn" id="mini-close-btn" onclick="closeMiniPlayer()" style="font-size:15px; color:var(--text-sub); margin-right:2px;">✕</button>
             <button class="icon-btn" onclick="prevTrack()">⏮</button>
             <button class="icon-btn" onclick="togglePlay()" id="mini-play-btn">▶</button>
             <button class="icon-btn" onclick="nextTrack()">⏭</button>
@@ -334,6 +344,6 @@
     <script src="https://vk.com/js/api/openapi.js?169"></script>
     <script src="tracks.js?v=2"></script>
     <script src="vk_auth.js"></script> 
-    <script src="app.js?v=270"></script>
+    <script src="app.js?v=271"></script>
 </body>
 </html>
