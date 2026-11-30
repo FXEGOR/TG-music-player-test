@@ -407,10 +407,6 @@ function toggleRepeat() {
     b.classList.toggle('active', repeatMode > 0);
 }
 audio.addEventListener('ended', function() { if (repeatMode === 2) { audio.currentTime = 0; audio.play(); } else nextTrack(); });
-audio.addEventListener('timeupdate', function() {
-    if (!audio.duration) return;
-    document.getElementById('big-seek').value = (audio.currentTime / audio.duration) * 100;
-    var c = fmtTime(audio.currentTime), d = fmtTime(audio.duration);
    audio.addEventListener('timeupdate', function() {
     if (!audio.duration) return;
     var pct = (audio.currentTime / audio.duration) * 100;
