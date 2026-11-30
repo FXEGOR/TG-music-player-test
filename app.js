@@ -374,15 +374,20 @@ function play(i) {
     if (x.type === 'yt') {
         audio.pause(); audio.src = ''; ytBox.style.display = 'block';
         var ids = x.ytId.split('_');
-        ytFrame.onload = function() {
+                ytFrame.onload = function() {
             if (window.VK && VK.VideoPlayer) {
                 vkPlayerObj = VK.VideoPlayer(ytFrame);
+                vkPlayerObj.on('started', function() {
+                    vkPlayerObj.unmute();
+                    vkPlayerObj.setVolume(audio.volume || 1);
+                });
                 vkPlayerObj.on('ended', function() {
                     if (repeatMode === 2) { play(idx); } else { nextTrack(); }
                 });
             }
         };
         ytFrame.src = vkPrefix + ids.shift() + '&id=' + ids.shift() + '&hd=2&autoplay=1&js_api=1';
+
         syncBtns('📺');
     } else {
         ytBox.style.display = 'none'; ytFrame.onload = null; ytFrame.src = '';
