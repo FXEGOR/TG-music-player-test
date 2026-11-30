@@ -370,6 +370,7 @@ function play(i) {
     document.getElementById('mini-cover').src = cov; document.getElementById('big-cover').src = cov;
     document.getElementById('mini-title').textContent = tc; document.getElementById('big-title').textContent = tc;
     document.getElementById('big-artist').textContent = x.artist || '';
+    var mp = document.getElementById('mini-progress'); if (mp) mp.style.width = '0%';
     if (x.type === 'yt') {
         audio.pause(); audio.src = ''; ytBox.style.display = 'block';
         var ids = x.ytId.split('_');
@@ -410,7 +411,13 @@ audio.addEventListener('timeupdate', function() {
     if (!audio.duration) return;
     document.getElementById('big-seek').value = (audio.currentTime / audio.duration) * 100;
     var c = fmtTime(audio.currentTime), d = fmtTime(audio.duration);
-    document.getElementById('mini-time').innerText = c + ' / ' + d;
+   audio.addEventListener('timeupdate', function() {
+    if (!audio.duration) return;
+    var pct = (audio.currentTime / audio.duration) * 100;
+    document.getElementById('big-seek').value = pct;
+    var mp = document.getElementById('mini-progress');
+    if (mp) mp.style.width = pct + '%';
+    var c = fmtTime(audio.currentTime), d = fmtTime(audio.duration);
     document.getElementById('big-cur').innerText = c; document.getElementById('big-dur').innerText = d;
 });
 
