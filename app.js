@@ -81,7 +81,7 @@ if (savedVol !== null) {
 
     var startTab = localStorage.getItem('fx_start_tab') || 'media';
     updateStartButtons(startTab);
-
+    setMiniClose(localStorage.getItem('fx_mini_close') !== '0');
     loadCloudTracks(function() {
         tracks = myMusic.concat(savedTracks);
         selectMediaSection('all', 'Все треки');
