@@ -650,46 +650,6 @@ document.addEventListener('click', function() {
     });
 });
 
-
-var localSessionTracks = [];
-
-function switchAddMode(mode) {
-    document.getElementById('tab-add-local').classList.toggle('active', mode === 'local');
-    document.getElementById('tab-add-vk').classList.toggle('active', mode === 'vk');
-    document.getElementById('add-mode-local').style.display = (mode === 'local') ? 'block' : 'none';
-    document.getElementById('add-mode-vk').style.display = (mode === 'vk') ? 'block' : 'none';
-}
-
-function handleLocalFiles(files) {
-    if (!files || !files.length) return;
-    for (var i = 0; i < files.length; i++) {
-        var f = files[i];
-        localSessionTracks.unshift({
-            type: 'audio',
-            title: f.name,
-            artist: 'С устройства',
-            pl: 'local',
-            url: URL.createObjectURL(f),
-            cover: defaultCover
-        });
-    }
-    tracks = localSessionTracks.concat(myMusic, savedTracks);
-    closeVideoModal();
-    selectMediaSection('all', 'Все треки');
-    play(0);
-}
-var lastVol = 100;
-
-function setVolume(val) {
-    var v = Number(val);
-    audio.volume = v / 100;
-    localStorage.setItem('fx_vol', v);
-    var valEl = document.getElementById('vol-val');
-    var icEl = document.getElementById('vol-icon');
-    if (valEl) valEl.textContent = v + '%';
-    if (icEl) icEl.textContent = (v === 0) ? '🔇' : (v < 50 ? '🔉' : '🔊');
-}
-
 function toggleMute() {
     var slider = document.getElementById('big-vol');
     if (!slider) return;
