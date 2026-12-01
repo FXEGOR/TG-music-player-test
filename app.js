@@ -372,8 +372,7 @@ function play(i) {
     document.getElementById('mini-title').textContent = tc; document.getElementById('big-title').textContent = tc;
     document.getElementById('big-artist').textContent = x.artist || '';
     var mp = document.getElementById('mini-progress'); if (mp) mp.style.width = '0%';
-    if (x.type === 'yt') {
-        audio.pause();     var tgVidBox = document.getElementById('tg-vid-box');
+    var tgVidBox = document.getElementById('tg-vid-box');
     var tgVid = document.getElementById('tg-video');
     if (x.type === 'tg_video' && tgVidBox && tgVid) {
         audio.pause();
@@ -389,7 +388,11 @@ function play(i) {
         tgVid.src = '';
         tgVidBox.style.display = 'none';
     }
-audio.src = ''; ytBox.style.display = 'block';
+
+    if (x.type === 'yt') {
+        audio.pause();
+        audio.src = ''; ytBox.style.display = 'block';
+
         var ids = x.ytId.split('_');
                         ytFrame.onload = function() {
             if (window.VK && VK.VideoPlayer) {
