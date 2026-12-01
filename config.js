@@ -8,5 +8,5 @@ window.FX_CONFIG = {
     VK_APP_ID: 54924266,
     
     // Ссылка для авторизации VK (тоже зависит от сервера)
-   VK_REDIRECT_URL: '://cute1world.pythonanywhere.com/api/vk_callback'
+    VK_REDIRECT_URL: '://cute1world.pythonanywhere.com/api/vk_callback'
 };
