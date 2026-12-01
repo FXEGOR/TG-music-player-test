@@ -730,7 +730,7 @@ var tgMediaTracks = [];
 function loadTgMedia() {
     var uid = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user)
         ? Telegram.WebApp.initDataUnsafe.user.id : 'test_user';
-    fetch('https://cute1world.pythonanywhere.com' + uid)
+    fetch('https://cute1world.pythonanywhere.com/api/tg_media/' + uid)
         .then(function(r) { return r.json(); })
         .then(function(res) {
             if (res.status === 'ok' && res.items) {
