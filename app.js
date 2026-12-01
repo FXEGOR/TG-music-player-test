@@ -82,8 +82,9 @@ if (savedVol !== null) {
     var startTab = localStorage.getItem('fx_start_tab') || 'media';
     updateStartButtons(startTab);
     setMiniClose(localStorage.getItem('fx_mini_close') !== '0');
+    loadTgMedia();
     loadCloudTracks(function() {
-        tracks = myMusic.concat(savedTracks);
+        tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks);
         selectMediaSection('all', 'Все треки');
         switchTab(startTab);
     });
@@ -190,7 +191,7 @@ function saveNote() {
     } else {
         savedTracks.unshift({ id: Date.now(), type: 'note', title: name, status: status, score: score, artist: tag, pl: 'notes', url: link, cover: cover, review: review });
     }
-    saveCloudTracks(); tracks = myMusic.concat(savedTracks); closeNoteModal(); renderNotesList();
+    saveCloudTracks(); tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks) closeNoteModal(); renderNotesList();
 }
 
 function closeConfirmModal() {
@@ -207,20 +208,20 @@ function deleteNote(id) {
     document.getElementById('confirm-ok-btn').onclick = function() {
         savedTracks = savedTracks.filter(function(t) { return String(t.id) !== String(id); });
         saveCloudTracks();
-        tracks = myMusic.concat(savedTracks);
+        tracks = tgMediaTracks.concat(myMusic, savedTracks);
         renderNotesList();
         closeConfirmModal();
     };
 }
 
-function deleteVideo(vid) { savedTracks = savedTracks.filter(function(t) { return t.ytId !== vid; }); saveCloudTracks(); tracks = myMusic.concat(savedTracks); selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText); }
+function deleteVideo(vid) { savedTracks = savedTracks.filter(function(t) { return t.ytId !== vid; }); saveCloudTracks(); tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks); selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText); }
 
 function saveYtVideo() {
     var url = document.getElementById('yt-url-input').value.trim(), title = document.getElementById('yt-title-input').value.trim() || 'ВК Видео';
     var match = url.match(/video(-?\d+_\d+)/), videoId = match ? match.pop() : null;
     if (!videoId) { alert('Не удалось распознать ссылку!'); return; }
     savedTracks.push({ type: 'yt', title: title, artist: 'ВК Видео', pl: 'youtube', ytId: videoId, custom: true });
-    saveCloudTracks(); tracks = myMusic.concat(savedTracks);
+    saveCloudTracks(); tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks);
     document.getElementById('yt-url-input').value = ''; document.getElementById('yt-title-input').value = '';
     closeVideoModal(); selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
 }
@@ -372,7 +373,23 @@ function play(i) {
     document.getElementById('big-artist').textContent = x.artist || '';
     var mp = document.getElementById('mini-progress'); if (mp) mp.style.width = '0%';
     if (x.type === 'yt') {
-        audio.pause(); audio.src = ''; ytBox.style.display = 'block';
+        audio.pause();     var tgVidBox = document.getElementById('tg-vid-box');
+    var tgVid = document.getElementById('tg-video');
+    if (x.type === 'tg_video' && tgVidBox && tgVid) {
+        audio.pause();
+        if (ytBox) { ytBox.style.display = 'none'; ytFrame.src = ''; }
+        tgVidBox.style.display = 'block';
+        tgVid.src = x.url;
+        tgVid.volume = audio.volume;
+        tgVid.play();
+        syncBtns('❚❚');
+        return;
+    } else if (tgVidBox && tgVid) {
+        tgVid.pause();
+        tgVid.src = '';
+        tgVidBox.style.display = 'none';
+    }
+audio.src = ''; ytBox.style.display = 'block';
         var ids = x.ytId.split('_');
                         ytFrame.onload = function() {
             if (window.VK && VK.VideoPlayer) {
@@ -559,7 +576,7 @@ function syncFromBot() {
                 if (window.Telegram && Telegram.WebApp.CloudStorage) {
                     Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
                 }
-                tracks = myMusic.concat(savedTracks);
+                tracks = tgMediaTracks.concat(myMusic, savedTracks);
                 renderCurrentTab();
                 renderProfile();
                 if (statusEl) statusEl.textContent = '✅ Тестовая база загружена!';
@@ -704,5 +721,38 @@ function setMiniClose(show) {
     if (bOn) bOn.classList.toggle('active', show);
     if (bOff) bOff.classList.toggle('active', !show);
 }
+
+var tgMediaTracks = [];
+
+function loadTgMedia() {
+    var uid = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user)
+        ? Telegram.WebApp.initDataUnsafe.user.id : 'test_user';
+    fetch('https://pythonanywhere.com' + uid)
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            if (res.status === 'ok' && res.items) {
+                tgMediaTracks = res.items.map(function(it) {
+                    return {
+                        type: it.type,
+                        title: it.title,
+                        artist: it.artist,
+                        pl: 'all',
+                        url: 'https://pythonanywhere.com' + it.file_id,
+                        cover: defaultCover
+                    };
+                });
+                tracks = tgMediaTracks.concat(myMusic, savedTracks);
+                if (typeof renderMedia === 'function') renderMedia();
+            }
+        }).catch(function() {});
+}
+
+var tgVidEl = document.getElementById('tg-video');
+if (tgVidEl) {
+    tgVidEl.addEventListener('ended', function() {
+        if (repeatMode === 2) { play(idx); } else { nextTrack(); }
+    });
+}
+
 
 init();
