@@ -191,7 +191,7 @@ function saveNote() {
     } else {
         savedTracks.unshift({ id: Date.now(), type: 'note', title: name, status: status, score: score, artist: tag, pl: 'notes', url: link, cover: cover, review: review });
     }
-    saveCloudTracks(); tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks) closeNoteModal(); renderNotesList();
+        saveCloudTracks(); tracks = tgMediaTracks.concat(myMusic, savedTracks); closeNoteModal(); renderNotesList();
 }
 
 function closeConfirmModal() {
