@@ -776,6 +776,4 @@ if (tgVidEl) {
     });
 }
 
-
-
 init();
