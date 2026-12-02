@@ -380,14 +380,20 @@ function play(i) {
         tgVidBox.style.display = 'block';
         tgVid.src = x.url;
         tgVid.volume = audio.volume;
-        tgVid.play();
+        tgVid.load();
+        tgVid.play().catch(function() {});
+        document.getElementById('mini-player').classList.add('visible');
+        document.getElementById('mini-title').textContent = x.title || 'Видео';
+        document.getElementById('mini-artist').textContent = x.artist || 'Видео ТГ';
         syncBtns('❚❚');
         return;
     } else if (tgVidBox && tgVid) {
         tgVid.pause();
-        tgVid.src = '';
+        tgVid.removeAttribute('src');
+        tgVid.load();
         tgVidBox.style.display = 'none';
     }
+
 
     if (x.type === 'yt') {
         audio.pause();
@@ -412,11 +418,20 @@ function play(i) {
 
         ytFrame.src = vkPrefix + ids.shift() + '&id=' + ids.shift() + '&hd=2&autoplay=1&js_api=1';
 
-        syncBtns('📺');
-    } else {
-        ytBox.style.display = 'none'; ytFrame.onload = null; ytFrame.src = '';
-        audio.src = x.url; audio.play(); syncBtns('⏸');
+    syncBtns('⏳');
+    audio.pause();
+    audio.src = x.url;
+    audio.currentTime = 0;
+    audio.load();
+    var playPromise = audio.play();
+    if (playPromise !== undefined) {
+        playPromise.then(function() {
+            syncBtns('❚❚');
+        }).catch(function() {
+            syncBtns('▶');
+        });
     }
+
     renderMediaList();
 }
 function syncBtns(ic) { document.getElementById('mini-play-btn').innerText = ic; document.getElementById('big-play-btn').innerText = ic; }
@@ -744,8 +759,9 @@ function loadTgMedia() {
                         cover: defaultCover
                     };
                 });
-                tracks = tgMediaTracks.concat(myMusic, savedTracks);
-                if (typeof renderMedia === 'function') renderMedia();
+                                tracks = tgMediaTracks.concat(myMusic, savedTracks);
+                if (typeof selectMediaSection === 'function') {
+                    selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
             }
         }).catch(function() {});
 }
@@ -753,9 +769,12 @@ function loadTgMedia() {
 var tgVidEl = document.getElementById('tg-video');
 if (tgVidEl) {
     tgVidEl.addEventListener('ended', function() {
-        if (repeatMode === 2) { play(idx); } else { nextTrack(); }
+        setTimeout(function() {
+            if (repeatMode === 2) { play(idx); } else { nextTrack(); }
+        }, 150);
     });
 }
+
 
 
 init();
