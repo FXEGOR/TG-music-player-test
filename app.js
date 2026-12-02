@@ -762,8 +762,8 @@ function loadTgMedia() {
                                 tracks = tgMediaTracks.concat(myMusic, savedTracks);
                 if (typeof selectMediaSection === 'function') {
                     selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
-            }
-        }).catch(function() {});
+                    }
+    }).catch(function() {});
 }
 
 var tgVidEl = document.getElementById('tg-video');
