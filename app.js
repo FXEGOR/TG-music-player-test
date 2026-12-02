@@ -416,8 +416,11 @@ function play(i) {
             }
         };
 
-        ytFrame.src = vkPrefix + ids.shift() + '&id=' + ids.shift() + '&hd=2&autoplay=1&js_api=1';
+                ytFrame.src = vkPrefix + ids.shift() + '&id=' + ids.shift() + '&hd=2&autoplay=1&js_api=1';
+        return;
+    }
 
+    if (ytBox) { ytBox.style.display = 'none'; ytFrame.src = ''; }
     syncBtns('⏳');
     audio.pause();
     audio.src = x.url;
@@ -431,6 +434,7 @@ function play(i) {
             syncBtns('▶');
         });
     }
+
 
     renderMediaList();
 }
