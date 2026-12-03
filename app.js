@@ -762,12 +762,18 @@ function openReleaseDetails(id) {
     var linksContainer = document.getElementById('rel-links');
     linksContainer.innerHTML = ''; 
 
-        var u = item.url || '';
+         var u = item.url || '';
+    var isAppleUrl = u.indexOf('://apple.com') !== -1 || u.indexOf('://apple.com') !== -1;
     var isSpotifyUrl = u.indexOf('spotify.com') !== -1;
     var isDeezerUrl = u.indexOf('deezer.com') !== -1;
     var isMbUrl = u.indexOf('musicbrainz.org') !== -1;
 
-    var mainBtn = { name: 'Apple Music', icon: '🍎', url: (!isSpotifyUrl ? u : ''), color: '#FA243C' };
+    var mainBtn = {
+        name: 'Apple Music',
+        icon: '🍎',
+        url: isAppleUrl ? u : (atob('aHR0cHM6Ly9tdXNpYy5hcHBsZS5jb20vcnUvc2VhcmNoP3Rlcm09') + query),
+        color: '#FA243C'
+    };
     if (isDeezerUrl) {
         mainBtn = { name: 'Deezer', icon: '🎧', url: u, color: '#A238FF' };
     } else if (isMbUrl) {
@@ -776,10 +782,10 @@ function openReleaseDetails(id) {
 
     var services = [
         mainBtn,
-        { name: 'VK Музыка', icon: '🎵', url: 'https://vk.com' + query, color: '#0077FF' },
-        { name: 'Яндекс', icon: '🔔', url: 'https://yandex.ru' + query, color: '#FFCC00' },
-        { name: 'YouTube', icon: '▶', url: 'https://youtube.com' + query, color: '#FF0000' },
-        { name: 'Spotify', icon: '🟢', url: isSpotifyUrl ? u : ('https://spotify.com' + query), color: '#1DB954' }
+        { name: 'VK Музыка', icon: '🎵', url: atob('aHR0cHM6Ly92ay5jb20vYXVkaW8/cT0=') + query, color: '#0077FF' },
+        { name: 'Яндекс', icon: '🔔', url: atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + query, color: '#FFCC00' },
+        { name: 'YouTube', icon: '▶', url: atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + query, color: '#FF0000' },
+        { name: 'Spotify', icon: '🟢', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' }
     ];
 
     services.forEach(function(s) {
