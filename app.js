@@ -465,45 +465,122 @@ audio.addEventListener('ended', function() { if (repeatMode === 2) { audio.curre
     document.getElementById('big-cur').innerText = c; document.getElementById('big-dur').innerText = d;
 });
 
-// --- ПОИСК ITUNES ---
+// --- ОБЪЕДИНЁННЫЙ ПОИСК: ITUNES + DEEZER + MUSICBRAINZ ---
 var searchTimer = null;
 var apiBase = atob('aHR0cHM6Ly9pdHVuZXMuYXBwbGUuY29tL3NlYXJjaD90ZXJtPQ==');
+
+function renderSearchItems(items, box) {
+    box.innerHTML = '';
+    if (!items.length) { box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    items.forEach(function(it) {
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex; align-items:center; gap:8px; padding:8px; border-bottom:1px solid var(--border); cursor:pointer;';
+        if (it.thumb || it.cover) {
+            var im = document.createElement('img');
+            im.src = it.thumb || it.cover;
+            im.style.cssText = 'width:36px; height:36px; border-radius:6px; object-fit:cover;';
+            im.onerror = function() { this.style.display = 'none'; };
+            row.appendChild(im);
+        }
+        var inf = document.createElement('div');
+        inf.style.cssText = 'min-width:0; flex:1;';
+        var meta = [it.source, it.artist, it.year, it.genre].filter(Boolean).join(' • ');
+        inf.innerHTML = '<div style="font-size:13px; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + it.title + '</div><div style="font-size:11px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + meta + '</div>';
+        row.appendChild(inf);
+        row.onclick = function() {
+            document.getElementById('note-name').value = it.fullName;
+            document.getElementById('note-tag').value = it.genre || it.artist || '';
+            document.getElementById('note-cover').value = it.cover || '';
+            if (it.link) document.getElementById('note-link').value = it.link;
+            box.style.display = 'none';
+        };
+        box.appendChild(row);
+    });
+}
+
 function searchCatalog(q) {
     clearTimeout(searchTimer);
     var box = document.getElementById('api-results');
     if (q.trim().length < 2) { box.style.display = 'none'; return; }
+
     searchTimer = setTimeout(function() {
-        var url = apiBase + encodeURIComponent(q) + '&entity=album,musicArtist&limit=6&country=ru';
-        fetch(url).then(function(r) { return r.json(); }).then(function(data) {
-            box.innerHTML = '';
-            if (!data.results || !data.results.length) { box.style.display = 'none'; return; }
-            box.style.display = 'block';
-            data.results.forEach(function(item) {
-                var row = document.createElement('div');
-                row.style.cssText = 'display:flex; align-items:center; gap:8px; padding:8px; border-bottom:1px solid var(--border); cursor:pointer;';
-                var title = item.collectionName || item.artistName;
-                var sub = item.collectionName ? (item.artistName + ' • ' + (item.primaryGenreName || '')) : (item.primaryGenreName || 'Исполнитель');
-                var cov = item.artworkUrl100 ? item.artworkUrl100.replace('100x100bb', '600x600bb') : '';
-                if (cov) {
-                    var im = document.createElement('img');
-                    im.src = item.artworkUrl100; im.style.cssText = 'width:36px; height:36px; border-radius:6px; object-fit:cover;';
-                    row.appendChild(im);
-                }
-                var inf = document.createElement('div');
-                inf.style.cssText = 'min-width:0; flex:1;';
-                inf.innerHTML = '<div style="font-size:13px; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + title + '</div><div style="font-size:11px; color:var(--text-sub);">' + sub + '</div>';
-                row.appendChild(inf);
-                row.onclick = function() {
-                    document.getElementById('note-name').value = item.collectionName ? (item.artistName + ' - ' + item.collectionName) : item.artistName;
-                    document.getElementById('note-tag').value = item.primaryGenreName || '';
-                    document.getElementById('note-cover').value = cov;
-                    if (item.collectionViewUrl || item.artistLinkUrl) document.getElementById('note-link').value = item.collectionViewUrl || item.artistLinkUrl;
-                    box.style.display = 'none';
-                };
-                box.appendChild(row);
-            });
-        }).catch(function() { box.style.display = 'none'; });
-    }, 400);
+        var all = [], seen = {};
+        function addUnique(obj) {
+            var k = (obj.fullName || obj.title).toLowerCase();
+            if (seen[k]) return;
+            seen[k] = true;
+            all.push(obj);
+            renderSearchItems(all, box);
+        }
+
+        // 1. iTunes Search API
+        fetch(apiBase + encodeURIComponent(q) + '&entity=album,musicArtist&limit=4&country=ru')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                (data.results || []).forEach(function(item) {
+                    var title = item.collectionName || item.artistName;
+                    if (!title) return;
+                    addUnique({
+                        source: '🍎 iTunes',
+                        title: title,
+                        artist: item.artistName || '',
+                        year: (item.releaseDate || '').slice(0, 4),
+                        genre: item.primaryGenreName || '',
+                        fullName: item.collectionName ? (item.artistName + ' - ' + item.collectionName) : item.artistName,
+                        thumb: item.artworkUrl100 || '',
+                        cover: item.artworkUrl100 ? item.artworkUrl100.replace('100x100bb', '600x600bb') : '',
+                        link: item.collectionViewUrl || item.artistLinkUrl || ''
+                    });
+                });
+            }).catch(function() {});
+
+        // 2. Deezer API (через CORS-прокси)
+        var dzUrl = 'https://deezer.com' + encodeURIComponent(q) + '&limit=4';
+        fetch('https://allorigins.win' + encodeURIComponent(dzUrl))
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                (data.data || []).forEach(function(alb) {
+                    if (!alb.title) return;
+                    var art = (alb.artist && alb.artist.name) ? alb.artist.name : '';
+                    addUnique({
+                        source: '🎧 Deezer',
+                        title: alb.title,
+                        artist: art,
+                        year: '',
+                        genre: '',
+                        fullName: art ? (art + ' - ' + alb.title) : alb.title,
+                        thumb: alb.cover_medium || '',
+                        cover: alb.cover_xl || alb.cover_big || alb.cover_medium || '',
+                        link: alb.link || ''
+                    });
+                });
+            }).catch(function() {});
+
+        // 3. MusicBrainz + Cover Art Archive
+        fetch('https://musicbrainz.org' + encodeURIComponent(q) + '&fmt=json&limit=4')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                (data['release-groups'] || []).forEach(function(rg) {
+                    if (!rg.title) return;
+                    var ac = rg['artist-credit'] || [];
+                    var art = ac.length ? (ac[0].name || '') : '';
+                    var tags = (rg.tags || []).slice(0, 2).map(function(t) { return t.name; }).join(', ');
+                    var mbid = rg.id || '';
+                    addUnique({
+                        source: '🎼 MB',
+                        title: rg.title,
+                        artist: art,
+                        year: (rg['first-release-date'] || '').slice(0, 4),
+                        genre: tags,
+                        fullName: art ? (art + ' - ' + rg.title) : rg.title,
+                        thumb: mbid ? ('https://coverartarchive.org' + mbid + '/front-250') : '',
+                        cover: mbid ? ('https://coverartarchive.org' + mbid + '/front-500') : '',
+                        link: mbid ? ('https://musicbrainz.org' + mbid) : ''
+                    });
+                });
+            }).catch(function() {});
+    }, 450);
 }
 
 // --- ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ ---
@@ -660,14 +737,24 @@ function openReleaseDetails(id) {
     var linksContainer = document.getElementById('rel-links');
     linksContainer.innerHTML = ''; 
 
-    var isSpotifyUrl = item.url && item.url.indexOf('spotify.com') !== -1;
-    
+        var u = item.url || '';
+    var isSpotifyUrl = u.indexOf('spotify.com') !== -1;
+    var isDeezerUrl = u.indexOf('deezer.com') !== -1;
+    var isMbUrl = u.indexOf('musicbrainz.org') !== -1;
+
+    var mainBtn = { name: 'Apple Music', icon: '🍎', url: (!isSpotifyUrl ? u : ''), color: '#FA243C' };
+    if (isDeezerUrl) {
+        mainBtn = { name: 'Deezer', icon: '🎧', url: u, color: '#A238FF' };
+    } else if (isMbUrl) {
+        mainBtn = { name: 'MusicBrainz', icon: '🎼', url: u, color: '#BA478F' };
+    }
+
     var services = [
-        { name: 'Apple Music', icon: '🍎', url: (!isSpotifyUrl ? item.url : ''), color: '#FA243C' },
-        { name: 'VK Музыка', icon: '🎵', url: 'https://vk.com/audio?q=' + query, color: '#0077FF' },
-        { name: 'Яндекс', icon: '🔔', url: 'https://music.yandex.ru/search?text=' + query, color: '#FFCC00' },
-        { name: 'YouTube', icon: '▶️', url: 'https://music.youtube.com/search?q=' + query, color: '#FF0000' },
-        { name: 'Spotify', icon: '🟢', url: isSpotifyUrl ? item.url : ('https://open.spotify.com/search/' + query), color: '#1DB954' }
+        mainBtn,
+        { name: 'VK Музыка', icon: '🎵', url: 'https://vk.com' + query, color: '#0077FF' },
+        { name: 'Яндекс', icon: '🔔', url: 'https://yandex.ru' + query, color: '#FFCC00' },
+        { name: 'YouTube', icon: '▶', url: 'https://youtube.com' + query, color: '#FF0000' },
+        { name: 'Spotify', icon: '🟢', url: isSpotifyUrl ? u : ('https://spotify.com' + query), color: '#1DB954' }
     ];
 
     services.forEach(function(s) {
