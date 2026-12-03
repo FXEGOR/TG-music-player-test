@@ -175,6 +175,16 @@
                 <button class="seg-btn" id="st-notes" onclick="setStartTab('notes')">📝 Заметки</button>
             </div>
         </div>
+        <div class="set-group">
+            <p class="set-title">Быстрый переход 🔗 в заметках</p>
+            <div class="seg-row" style="flex-wrap:wrap;">
+                <button class="seg-btn active" id="lnk-vk" onclick="setDefaultLinkSvc('vk')">VK Музыка</button>
+                <button class="seg-btn" id="lnk-yt" onclick="setDefaultLinkSvc('yt')">YouTube</button>
+                <button class="seg-btn" id="lnk-ya" onclick="setDefaultLinkSvc('ya')">Яндекс</button>
+                <button class="seg-btn" id="lnk-src" onclick="setDefaultLinkSvc('src')">Из поиска</button>
+            </div>
+        </div>
+
                 <div class="set-group">
             <p class="set-title">Крестик закрытия мини-плеера</p>
             <div class="seg-row">
@@ -323,6 +333,12 @@
             </div>
             <input type="text" id="note-tag" placeholder="Жанр или тег (пост-панк, мейдкор...)">
             <input type="text" id="note-link" placeholder="Ссылка на ВК, ТГ или YouTube">
+            <div style="display:flex; gap:6px; margin:-4px 0 10px 0; flex-wrap:wrap;">
+            <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('vk')">🎵 VK</button>
+            <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('yt')">▶ YouTube</button>
+            <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('ya')">🔔 Яндекс</button>
+            <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('src')">🌐 Оригинал</button>
+        </div>
             <textarea id="note-review" placeholder="Напиши свою рецензию на этот релиз..." style="height: 80px; resize: vertical;"></textarea>
             <div style="display:flex; gap:10px; justify-content:flex-end;">
                 <button class="btn-dark" onclick="closeNoteModal()">Отмена</button>
