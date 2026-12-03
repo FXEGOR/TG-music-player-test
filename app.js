@@ -81,6 +81,7 @@ if (savedVol !== null) {
 
     var startTab = localStorage.getItem('fx_start_tab') || 'media';
     updateStartButtons(startTab);
+    updateLinkSvcButtons(localStorage.getItem('fx_link_svc') || 'vk');
     setMiniClose(localStorage.getItem('fx_mini_close') !== '0');
     loadTgMedia();
     loadCloudTracks(function() {
@@ -135,6 +136,29 @@ function setTheme(t) {
     document.getElementById('th-amoled').classList.toggle('active', t === 'amoled');
 }
 function setStartTab(tab) { localStorage.setItem('fx_start_tab', tab); updateStartButtons(tab); }
+function setDefaultLinkSvc(svc) {
+    localStorage.setItem('fx_link_svc', svc);
+    updateLinkSvcButtons(svc);
+}
+
+function updateLinkSvcButtons(svc) {
+    ['vk', 'yt', 'ya', 'src'].forEach(function(k) {
+        var b = document.getElementById('lnk-' + k);
+        if (b) b.classList.toggle('active', k === svc);
+    });
+}
+
+function fillNoteLink(svc) {
+    var name = document.getElementById('note-name').value.trim();
+    var q = encodeURIComponent(name);
+    var inp = document.getElementById('note-link');
+    if (!inp) return;
+    if (svc === 'vk') inp.value = name ? (atob('aHR0cHM6Ly92ay5jb20vYXVkaW8/cT0=') + q) : '';
+    else if (svc === 'yt') inp.value = name ? (atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + q) : '';
+    else if (svc === 'ya') inp.value = name ? (atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + q) : '';
+    else if (svc === 'src') inp.value = window.lastFoundLink || inp.value;
+}
+
 function updateStartButtons(tab) { document.getElementById('st-media').classList.toggle('active', tab === 'media'); document.getElementById('st-notes').classList.toggle('active', tab === 'notes'); }
 function openFull() { document.getElementById('full-player').classList.add('open'); }
 function closeFull() { document.getElementById('full-player').classList.remove('open'); }
@@ -492,7 +516,8 @@ function renderSearchItems(items, box) {
             document.getElementById('note-name').value = it.fullName;
             document.getElementById('note-tag').value = it.genre || it.artist || '';
             document.getElementById('note-cover').value = it.cover || '';
-            if (it.link) document.getElementById('note-link').value = it.link;
+            window.lastFoundLink = it.link || '';
+            fillNoteLink(localStorage.getItem('fx_link_svc') || 'vk');
             box.style.display = 'none';
         };
         box.appendChild(row);
