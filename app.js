@@ -252,20 +252,57 @@ function saveYtVideo() {
 function selectMediaSection(id, name) {
     currentPl = id;
     document.getElementById('media-sub-title').innerText = name;
+    var box = document.getElementById('media-list');
+    box.innerHTML = '';
 
     if (id === 'recent') {
-        // Заглушка для недавних
-        document.getElementById('media-list').innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Здесь появится история ваших прослушиваний, как только вы начнете слушать музыку.</div>';
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Здесь появится история прослушиваний.</div>';
         return;
     } 
     
     if (id === 'playlists') {
-        // Заглушка для плейлистов
-        document.getElementById('media-list').innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Пока у вас нет плейлистов.<br><br><button class="btn-accent" onclick="alert(\'Создание плейлистов появится в будущих обновлениях!\')">+ Создать плейлист</button></div>';
+        if (!userPlaylists) userPlaylists = []; // Защита
+
+        // Кнопка создания
+        var createBtn = document.createElement('div');
+        createBtn.style.cssText = 'text-align:center; padding: 10px; margin-bottom: 10px;';
+        createBtn.innerHTML = '<button class="btn-accent" onclick="openPlaylistModal()">+ Создать плейлист</button>';
+        box.appendChild(createBtn);
+
+        if (userPlaylists.length === 0) {
+            var emptyMsg = document.createElement('div');
+            emptyMsg.style.cssText = 'text-align:center; color:var(--text-sub); font-size:13px; padding-top:10px;';
+            emptyMsg.innerText = 'У вас пока нет плейлистов.';
+            box.appendChild(emptyMsg);
+            return;
+        }
+
+        // Рисуем карточки плейлистов
+        userPlaylists.forEach(function(pl) {
+            var d = document.createElement('div');
+            d.className = 'track-item';
+            d.style.cssText = 'display:flex; justify-content:space-between; align-items:center;';
+            
+            var count = pl.tracks ? pl.tracks.length : 0;
+            
+            d.innerHTML = `
+                <div style="display:flex; align-items:center; gap:12px;">
+                    <div style="width:44px; height:44px; background:var(--bg-bar); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px;">🎵</div>
+                    <div>
+                        <div style="font-weight:600; font-size:14px;">${pl.name}</div>
+                        <div style="font-size:11px; color:var(--text-sub);">${count} треков</div>
+                    </div>
+                </div>
+                <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
+            `;
+            
+            d.onclick = function() { openPlaylistDetails(pl.id); };
+            box.appendChild(d);
+        });
         return;
     }
 
-    // Стандартная логика для остальных (если мы потом добавим другие папки)
+    // Для остальных разделов (all и т.д.)
     currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
 }
