@@ -1215,7 +1215,40 @@ function taAddToPlaylist() {
         closeTrackActions();
     }
 }
+
+function addTrackToPlaylist(track) {
+    if (!userPlaylists || userPlaylists.length === 0) {
+        alert('Сначала создайте плейлист в разделе Медиа!');
+        return;
+    }
     
+    // Для простоты берем первый плейлист. 
+    // В будущем можно сделать всплывающее окно с выбором плейлиста.
+    var pl = userPlaylists[0]; 
+    if (!pl.tracks) pl.tracks = []; 
+    
+    // Проверяем, нет ли уже этого трека в плейлисте
+    var exists = pl.tracks.find(function(t) { return t.title === track.title && t.artist === track.artist; });
+    
+    if (exists) {
+        alert('Этот трек уже есть в плейлисте "' + pl.name + '"');
+        return;
+    }
+
+    // Добавляем
+    pl.tracks.push({
+        title: track.title,
+        artist: track.artist,
+        url: track.url,
+        cover: track.cover,
+        type: track.type
+    });
+    
+    // Сохраняем и сообщаем
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    alert('Трек добавлен в плейлист "' + pl.name + '"!');
+}
+
 function taGoToArtist() {
     if (!currentActionTrack) return;
     var artist = currentActionTrack.artist || cleanName(currentActionTrack.title);
