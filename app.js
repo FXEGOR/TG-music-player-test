@@ -323,6 +323,49 @@ function selectMediaSection(id, name) {
     renderMediaList();
 }
 
+// --- ОТРИСОВКА СЕТКИ ПЛЕЙЛИСТОВ ---
+function renderPlaylistsGrid() {
+    var box = document.getElementById('media-list');
+    if(!box) return;
+    box.innerHTML = '';
+    if (!userPlaylists) userPlaylists = [];
+    
+    var q = document.getElementById('search-input').value.toLowerCase().trim();
+    var filtered = userPlaylists;
+    
+    // Фильтруем плейлисты по названию
+    if (q) {
+        filtered = userPlaylists.filter(function(pl) { 
+            return pl.name.toLowerCase().indexOf(q) !== -1; 
+        });
+    }
+
+    if (filtered.length === 0) {
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); font-size:13px; padding-top:20px;">Плейлистов не найдено.</div>';
+        return;
+    }
+    
+    var grid = document.createElement('div');
+    grid.className = 'playlists-grid';
+
+    filtered.forEach(function(pl) {
+        var d = document.createElement('div');
+        d.className = 'playlist-grid-item';
+        var count = pl.tracks ? pl.tracks.length : 0;
+        var imgSrc = pl.cover || defaultCover;
+        
+        d.innerHTML = `
+            <img src="${imgSrc}">
+            <div class="pl-title">${pl.name}</div>
+            <div class="pl-sub">${count} треков</div>
+        `;
+        
+        d.onclick = function() { openPlaylistDetails(pl.id); };
+        grid.appendChild(d);
+    });
+    box.appendChild(grid);
+}
+
 // --- ПЛЕЕР ---
 function play(i) {
     idx = i;
@@ -1129,17 +1172,11 @@ function closeTrackActions() {
 
 function taAddToPlaylist() {
     if (currentActionTrack) {
-        openSelectPlaylistModal(currentActionTrack); // Вызываем окно выбора
+        openSelectPlaylistModal(currentActionTrack); 
         closeTrackActions();
     }
 }
 
-function addTrackToPlaylist(track) {
-    if (!userPlaylists || userPlaylists.length === 0) {
-        alert('Сначала создайте плейлист в разделе Медиа!');
-        return;
-    }
-    
 // --- ВЫБОР ПЛЕЙЛИСТА ДЛЯ ДОБАВЛЕНИЯ ---
 var trackToAddToPlaylist = null;
 
@@ -1171,7 +1208,6 @@ function closeSelectPlaylistModal() {
     trackToAddToPlaylist = null;
 }
 
-// Сама функция добавления (теперь принимает конкретный plId)
 function addTrackToPlaylist(track, plId) {
     var pl = userPlaylists.find(function(p) { return p.id === plId; });
     if (!pl) return;
@@ -1211,31 +1247,6 @@ function deletePlaylist(id) {
         selectMediaSection('playlists', 'Плейлисты');
         closeConfirmModal();
     };
-}
-    
-    var pl = userPlaylists[0]; 
-    if (!pl.tracks) pl.tracks = []; 
-    
-    // Проверяем, нет ли уже этого трека в плейлисте
-    var exists = pl.tracks.find(function(t) { return t.title === track.title && t.artist === track.artist; });
-    
-    if (exists) {
-        alert('Этот трек уже есть в плейлисте "' + pl.name + '"');
-        return;
-    }
-
-    // Добавляем
-    pl.tracks.push({
-        title: track.title,
-        artist: track.artist,
-        url: track.url,
-        cover: track.cover,
-        type: track.type
-    });
-    
-    // Сохраняем и сообщаем
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
-    alert('Трек добавлен в плейлист "' + pl.name + '"!');
 }
 
 function taGoToArtist() {
