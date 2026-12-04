@@ -923,4 +923,105 @@ function closeImageViewer() {
     }, 200);
 }
 
+// --- ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ ---
+
+function openQueue() {
+    document.getElementById('queue-modal').classList.add('open');
+    renderQueueList();
+}
+
+function closeQueue() {
+    document.getElementById('queue-modal').classList.remove('open');
+}
+
+function renderQueueList() {
+    var box = document.getElementById('queue-list');
+    var stats = document.getElementById('queue-stats');
+    box.innerHTML = '';
+    
+    if (!currentList || !currentList.length) {
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); margin-top:20px;">Очередь пуста</div>';
+        stats.innerText = '0 треков';
+        return;
+    }
+
+    stats.innerText = currentList.length + ' треков';
+
+    // Ограничиваем отрисовку, чтобы не повесить браузер (макс 100 треков)
+    var limit = Math.min(currentList.length, 100);
+
+    for (var i = 0; i < limit; i++) {
+        (function(index) {
+            var x = currentList[index];
+            var isCur = (index === idx);
+            
+            var d = document.createElement('div');
+            d.style.cssText = 'display:flex; align-items:center; gap:12px; padding:10px 16px; cursor:pointer; background:' + (isCur ? 'rgba(255,255,255,0.1)' : 'transparent') + ';';
+            
+            var num = document.createElement('span');
+            num.innerText = (index + 1);
+            num.style.cssText = 'width: 20px; font-size: 13px; color:' + (isCur ? 'var(--accent)' : 'var(--text-sub)') + '; text-align:center;';
+            
+            var img = document.createElement('img');
+            img.src = x.cover || defaultCover;
+            img.style.cssText = 'width: 40px; height: 40px; border-radius: 6px; object-fit: cover;';
+            
+            var info = document.createElement('div');
+            info.style.cssText = 'flex:1; min-width:0;';
+            info.innerHTML = '<div style="font-size:14px; font-weight:600; color:' + (isCur ? 'var(--accent)' : 'var(--text-main)') + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + cleanName(x.title) + '</div>' +
+                             '<div style="font-size:12px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (x.artist || 'Исполнитель') + '</div>';
+            
+            d.appendChild(num);
+            d.appendChild(img);
+            d.appendChild(info);
+            
+            d.onclick = function() {
+                play(index);
+                closeQueue(); // Закрываем очередь после выбора
+            };
+            
+            box.appendChild(d);
+        })(i);
+    }
+
+    if (currentList.length > 100) {
+        var more = document.createElement('div');
+        more.style.cssText = 'text-align:center; padding:15px; font-size:12px; color:var(--text-sub);';
+        more.innerText = 'Показаны первые 100 треков (всего ' + currentList.length + ')';
+        box.appendChild(more);
+    }
+}
+
+// --- СВАЙПЫ ---
+var touchStartX = 0;
+var touchEndX = 0;
+
+function handleSwipe(elementId, onSwipeLeft, onSwipeRight) {
+    var el = document.getElementById(elementId);
+    if (!el) return;
+    
+    el.addEventListener('touchstart', function(e) {
+        // Игнорируем свайп, если пользователь трогает ползунок перемотки
+        if (e.target.type === 'range') return;
+        touchStartX = e.changedTouches[0].screenX;
+    }, {passive: true});
+
+    el.addEventListener('touchend', function(e) {
+        if (e.target.type === 'range') return;
+        touchEndX = e.changedTouches[0].screenX;
+        var diff = touchStartX - touchEndX;
+        
+        // Свайп влево (открыть)
+        if (diff > 60 && typeof onSwipeLeft === 'function') onSwipeLeft();
+        // Свайп вправо (закрыть)
+        if (diff < -60 && typeof onSwipeRight === 'function') onSwipeRight();
+    }, {passive: true});
+}
+
+// Подключаем свайпы в init() или в конце файла:
+setTimeout(function() {
+    handleSwipe('full-player', openQueue, null); // На плеере свайп влево открывает очередь
+    handleSwipe('queue-modal', null, closeQueue); // На очереди свайп вправо закрывает её
+}, 1000);
+
 init();
