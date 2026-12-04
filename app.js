@@ -263,22 +263,31 @@ function renderMediaList() {
     box.innerHTML = '';
     var q = document.getElementById('search-input').value.toLowerCase().trim();
     var list = !q ? currentList : currentList.filter(function(x) { return cleanName(x.title).toLowerCase().indexOf(q) !== -1; });
+    
     list.forEach(function(x) {
         var rIdx = currentList.indexOf(x), d = document.createElement('div');
         var isCur = (x.type === 'audio' && audio.src && decodeURI(audio.src).indexOf(x.url) !== -1) || (x.type === 'yt' && ytFrame.src && ytFrame.src.indexOf(x.ytId.split('_').pop()) !== -1);
         d.className = 'track-item' + (isCur ? ' active' : '');
+        d.style.position = 'relative'; // Важно для позиционирования меню
+        
         var img = document.createElement('img');
         img.className = 't-img'; img.loading = 'lazy'; img.src = x.cover ? x.cover : defaultCover;
         d.appendChild(img);
+        
         var sp = document.createElement('span');
-        sp.textContent = cleanName(x.title); sp.style.cssText = 'flex:1; font-size:14px;';
+        sp.textContent = cleanName(x.title); sp.style.cssText = 'flex:1; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
         d.appendChild(sp);
-        if (x.custom) {
-            var del = document.createElement('button');
-            del.innerText = '✖'; del.style.cssText = 'background:none; border:none; color:#777; font-size:16px; padding:6px; cursor:pointer;';
-            del.onclick = function(e) { e.stopPropagation(); deleteVideo(x.ytId); };
-            d.appendChild(del);
-        }
+        
+        // Кнопка Три точки
+        var dots = document.createElement('button');
+        dots.innerHTML = '⋮';
+        dots.style.cssText = 'background:none; border:none; color:var(--text-sub); font-size:20px; padding:0 8px; cursor:pointer; font-weight:bold;';
+        dots.onclick = function(e) {
+            e.stopPropagation(); // Чтобы не запускался трек
+            openTrackActions(x);
+        };
+        d.appendChild(dots);
+        
         d.onclick = function() { play(rIdx); };
         box.appendChild(d);
     });
@@ -1164,6 +1173,81 @@ function deleteCurrentTrack() {
         
         // 6. Закрываем окно подтверждения и обновляем UI
         closeConfirmModal();
+    };
+}
+
+// --- ЛОГИКА ШТОРКИ ДЕЙСТВИЙ ---
+var currentActionTrack = null;
+
+function openTrackActions(track) {
+    currentActionTrack = track;
+    document.getElementById('ta-cover').src = track.cover || defaultCover;
+    document.getElementById('ta-title').textContent = cleanName(track.title);
+    document.getElementById('ta-artist').textContent = track.artist || 'Исполнитель';
+    document.getElementById('track-actions-modal').style.display = 'flex';
+}
+
+function closeTrackActions() {
+    document.getElementById('track-actions-modal').style.display = 'none';
+    currentActionTrack = null;
+}
+
+function taAddToPlaylist() {
+    // Пока просто заглушка, так как системы плейлистов еще нет
+    alert('Добавление в плейлист появится в следующем обновлении!');
+    closeTrackActions();
+}
+
+function taGoToArtist() {
+    if (!currentActionTrack) return;
+    var artist = currentActionTrack.artist || cleanName(currentActionTrack.title);
+    var query = encodeURIComponent(artist);
+    // Открываем поиск в ВК по умолчанию (можно потом сделать выбор сервиса)
+    window.open('https://vk.com/audio?q=' + query, '_blank');
+    closeTrackActions();
+}
+
+function taDeleteTrack() {
+    if (!currentActionTrack) return;
+    
+    // Используем твое окно подтверждения
+    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(currentActionTrack.title) + '»?';
+    document.getElementById('confirm-modal').style.display = 'flex';
+    
+    document.getElementById('confirm-ok-btn').onclick = function() {
+        var trackToDelete = currentActionTrack;
+
+        // 1. Удаляем из заметок/карточек
+        if (trackToDelete.id) {
+            savedTracks = savedTracks.filter(function(t) { return String(t.id) !== String(trackToDelete.id); });
+            saveCloudTracks();
+        }
+        
+        // 2. Удаляем из локальных файлов (если добавлен с устройства)
+        if (trackToDelete.pl === 'local' && typeof localSessionTracks !== 'undefined') {
+            localSessionTracks = localSessionTracks.filter(function(t) { return t.url !== trackToDelete.url; });
+        }
+        
+        // 3. Удаляем из текущей очереди (если он там есть)
+        currentList = currentList.filter(function(t) { return t !== trackToDelete; });
+
+        // Обновляем общий список
+        tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
+        
+        // Перерисовываем списки
+        renderMediaList();
+        if (typeof renderNotesList === 'function') renderNotesList();
+        
+        // Закрываем окна
+        closeConfirmModal();
+        closeTrackActions();
+        
+        // Если удалили играющий трек — останавливаем плеер или включаем следующий
+        // (Для простоты пока просто остановим, если очередь опустела)
+        if (currentList.length === 0) {
+            if (typeof closeMiniPlayer === 'function') closeMiniPlayer();
+            if (typeof closeFull === 'function') closeFull();
+        }
     };
 }
 
