@@ -258,9 +258,28 @@ function saveYtVideo() {
 // --- МЕДИА ---
 function selectMediaSection(id, name) {
     currentPl = id;
-    document.getElementById('media-sub-title').innerText = name;
     var box = document.getElementById('media-list');
     box.innerHTML = '';
+
+    // --- ЛОГИКА ПЕРЕКЛЮЧЕНИЯ ЭКРАНОВ ---
+    var isSubPage = (id === 'playlists' || id === 'recent');
+    
+    if (isSubPage) {
+        // Скрываем главные карточки и главный заголовок
+        document.getElementById('vmp-playlists').style.display = 'none';
+        document.getElementById('media-main-header').style.display = 'none';
+        // Показываем шапку с кнопкой Назад
+        document.getElementById('media-back-header').style.display = 'flex';
+        document.getElementById('media-back-title').innerText = name;
+    } else {
+        // Возвращаем всё на место
+        document.getElementById('vmp-playlists').style.display = 'grid';
+        document.getElementById('media-main-header').style.display = 'flex';
+        document.getElementById('media-back-header').style.display = 'none';
+        document.getElementById('media-sub-title').innerText = name;
+    }
+
+    // --- ОТРИСОВКА КОНТЕНТА ---
 
     if (id === 'recent') {
         box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Здесь появится история прослушиваний.</div>';
@@ -268,9 +287,8 @@ function selectMediaSection(id, name) {
     } 
     
     if (id === 'playlists') {
-        if (!userPlaylists) userPlaylists = []; // Защита
+        if (!userPlaylists) userPlaylists = [];
 
-        // Кнопка создания
         var createBtn = document.createElement('div');
         createBtn.style.cssText = 'text-align:center; padding: 10px; margin-bottom: 10px;';
         createBtn.innerHTML = '<button class="btn-accent" onclick="openPlaylistModal()">+ Создать плейлист</button>';
@@ -284,11 +302,10 @@ function selectMediaSection(id, name) {
             return;
         }
 
-        // Рисуем карточки плейлистов
         userPlaylists.forEach(function(pl) {
             var d = document.createElement('div');
             d.className = 'track-item';
-            d.style.cssText = 'display:flex; justify-content:space-between; align-items:center;';
+            d.style.cssText = 'display:flex; justify-content:space-between; align-items:center; cursor:pointer;';
             
             var count = pl.tracks ? pl.tracks.length : 0;
             
@@ -303,15 +320,21 @@ function selectMediaSection(id, name) {
                 <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
             `;
             
+            // При клике на плейлист открываем его содержимое
             d.onclick = function() { openPlaylistDetails(pl.id); };
             box.appendChild(d);
         });
         return;
     }
 
-    // Для остальных разделов (all и т.д.)
+    // Стандартный режим ("Все треки")
     currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
+}
+
+// Функция для кнопки "Назад"
+function backToMainMedia() {
+    selectMediaSection('all', 'Все треки');
 }
 
 function renderMediaList() {
