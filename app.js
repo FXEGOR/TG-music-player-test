@@ -280,7 +280,106 @@ function saveYtVideo() {
     closeVideoModal(); selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
 }
 
+function renderNotesList() {
+    var box = document.getElementById('notes-list');
+    if(!box) return;
+    box.innerHTML = '';
+    var q = document.getElementById('search-input').value.toLowerCase().trim();
+    var notes = tracks.filter(function(x) {
+        if (x.type !== 'note') return false;
+        var st = x.status || (x.done ? 'done' : 'plan');
+        if (noteFilter !== 'all' && st !== noteFilter) return false;
+        if (q && cleanName(x.title).toLowerCase().indexOf(q) === -1 && (!x.artist || x.artist.toLowerCase().indexOf(q) === -1)) return false;
+        return true;
+    });
+    notes.forEach(function(x) {
+        var stKey = x.status || (x.done ? 'done' : 'plan'), stObj = statusMap[stKey] || statusMap.plan;
+        var d = document.createElement('div');
+        d.className = 'track-item'; d.style.borderLeft = '4px solid ' + stObj.color;
+        
+        var covSrc = x.cover ? x.cover : defaultCover;
+        var img = document.createElement('img');
+        img.className = 't-img note-cover-img'; img.src = covSrc; img.loading = 'lazy';
+        d.appendChild(img);
+
+        var info = document.createElement('div');
+        info.style.cssText = 'flex:1; min-width:0; width:100%;';
+        var top = document.createElement('div');
+        top.style.cssText = 'font-weight:700; font-size:14px; margin-bottom:4px;';
+        top.textContent = cleanName(x.title) + (x.score ? '  ★ ' + x.score + '/10' : '');
+        var sub = document.createElement('div');
+        sub.style.cssText = 'font-size:12px; color:var(--text-sub);';
+        sub.textContent = stObj.label + (x.artist ? ' • ' + x.artist : '');
+        info.appendChild(top); info.appendChild(sub); d.appendChild(info);
+        
+        var act = document.createElement('div');
+        act.style.cssText = 'display:flex; align-items:center; gap:2px;';
+        if (x.url) {
+            var a = document.createElement('a');
+            a.href = x.url; a.target = '_blank'; a.innerText = '🔗'; a.style.cssText = 'text-decoration:none; font-size:17px; padding:6px;';
+            a.onclick = function(e) { e.stopPropagation(); };
+            act.appendChild(a);
+        }
+        var ed = document.createElement('button');
+        ed.innerText = '✏️'; ed.style.cssText = 'background:none; border:none; font-size:16px; padding:6px; cursor:pointer;';
+        ed.onclick = function(e) { e.stopPropagation(); editNote(x.id); };
+        act.appendChild(ed);
+        var dl = document.createElement('button');
+        dl.innerText = '✖'; dl.style.cssText = 'background:none; border:none; color:#777; font-size:16px; padding:6px; cursor:pointer;';
+        dl.onclick = function(e) { e.stopPropagation(); deleteNote(x.id); };
+        act.appendChild(dl);
+        
+        d.appendChild(act); 
+        d.onclick = function() { openReleaseDetails(x.id); };
+        box.appendChild(d);
+    });
+}
+
 // --- МЕДИА ---
+// --- ОТРИСОВКА СПИСКА ТРЕКОВ ---
+function renderMediaList() {
+    var box = document.getElementById('media-list');
+    if (!box) return;
+    box.innerHTML = '';
+    
+    var q = document.getElementById('search-input').value.toLowerCase().trim();
+    var list = !q ? currentList : currentList.filter(function(x) { return cleanName(x.title).toLowerCase().indexOf(q) !== -1; });
+    
+    if (!list || list.length === 0) {
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">Треков не найдено.</div>';
+        return;
+    }
+
+    list.forEach(function(x) {
+        var rIdx = currentList.indexOf(x), d = document.createElement('div');
+        var isCur = (x.type === 'audio' && audio.src && decodeURI(audio.src).indexOf(x.url) !== -1) || (x.type === 'yt' && ytFrame.src && ytFrame.src.indexOf(x.ytId.split('_').pop()) !== -1);
+        
+        d.className = 'track-item' + (isCur ? ' active' : '');
+        d.style.position = 'relative';
+        
+        var img = document.createElement('img');
+        img.className = 't-img'; img.loading = 'lazy'; img.src = x.cover ? x.cover : defaultCover;
+        d.appendChild(img);
+        
+        var sp = document.createElement('span');
+        sp.textContent = cleanName(x.title); sp.style.cssText = 'flex:1; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
+        d.appendChild(sp);
+        
+        // Кнопка "Три точки" для шторки действий
+        var dots = document.createElement('button');
+        dots.innerHTML = '⋮';
+        dots.style.cssText = 'background:none; border:none; color:var(--text-sub); font-size:20px; padding:0 8px; cursor:pointer; font-weight:bold;';
+        dots.onclick = function(e) {
+            e.stopPropagation();
+            openTrackActions(x); 
+        };
+        d.appendChild(dots);
+        
+        d.onclick = function() { play(rIdx); };
+        box.appendChild(d);
+    });
+}
+
 function selectMediaSection(id, name) {
     currentPl = id;
     var box = document.getElementById('media-list'); 
@@ -920,7 +1019,6 @@ function closeImageViewer() {
 }
 
 // --- ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ ---
-
 function openQueue() {
     document.getElementById('queue-modal').classList.add('open');
     renderQueueList();
