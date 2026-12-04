@@ -380,6 +380,11 @@ function renderMediaList() {
     });
 }
 
+// --- ФУНКЦИЯ ВОЗВРАТА НА ГЛАВНЫЙ ЭКРАН МЕДИА ---
+function backToMainMedia() {
+    selectMediaSection('all', 'Все треки');
+}
+
 function selectMediaSection(id, name) {
     currentPl = id;
     var box = document.getElementById('media-list'); 
