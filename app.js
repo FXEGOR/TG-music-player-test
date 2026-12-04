@@ -137,20 +137,23 @@ function onAddClick() {
     if (activeTab === 'notes') {
         openNoteModal(); 
     } else if (currentPl === 'playlists') {
-        openPlaylistModal(); // Если мы в плейлистах — создаем плейлист
+        openPlaylistModal(); // Создаем плейлист, если мы в плейлистах
     } else {
-        openVideoModal(); // В остальных случаях — добавляем видео/аудио
+        openVideoModal(); 
     }
 }
+
 function renderCurrentTab() { 
     if (activeTab === 'media') {
         if (currentPl === 'playlists') {
-            renderPlaylistsGrid(); // Если мы в плейлистах — ищем по плейлистам
+            renderPlaylistsGrid(); // Ищем по плейлистам
         } else {
-            renderMediaList(); // В остальных случаях — по трекам
+            renderMediaList(); // Ищем по трекам
         }
     } 
-    else if (activeTab === 'notes') renderNotesList(); 
+    else if (activeTab === 'notes') {
+        renderNotesList(); 
+    }
 }
 
 // --- НАСТРОЙКИ И UI ---
@@ -280,14 +283,13 @@ function saveYtVideo() {
 // --- МЕДИА ---
 function selectMediaSection(id, name) {
     currentPl = id;
-    var box = document.getElementById('media-list');
-    box.innerHTML = '';
-
-    // --- ЛОГИКА ПЕРЕКЛЮЧЕНИЯ ЭКРАНОВ ---
+    var box = document.getElementById('media-list'); 
+    if(box) box.innerHTML = '';
+    
     var isSubPage = (id === 'playlists' || id === 'recent');
     
     if (isSubPage) {
-        document.querySelector('.header').style.display = 'none'; // Скрываем главную шапку "Медиа"
+        document.querySelector('.header').style.display = 'none'; // Прячем главную шапку "Медиа"
         document.getElementById('vmp-playlists').style.display = 'none';
         document.getElementById('media-main-header').style.display = 'none';
         
@@ -301,74 +303,24 @@ function selectMediaSection(id, name) {
         document.getElementById('media-back-header').style.display = 'none';
         document.getElementById('media-sub-title').innerText = name;
     }
-
-    // --- ОТРИСОВКА КОНТЕНТА ---
+    
     if (id === 'recent') {
-        if (recentTracks.length === 0) {
-            box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Вы пока ничего не слушали.</div>';
-            return;
+        if (recentTracks.length === 0) { 
+            if(box) box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Вы пока ничего не слушали.</div>'; 
+            return; 
         }
-        var clearBtn = document.createElement('div');
-        clearBtn.style.cssText = 'text-align:center; padding: 10px; margin-bottom: 10px;';
-        clearBtn.innerHTML = '<button class="btn-dark" onclick="clearRecent()" style="font-size:12px;">Очистить историю</button>';
-        box.appendChild(clearBtn);
         currentList = recentTracks.slice(); 
-        renderMediaList();
+        renderMediaList(); 
         return;
     } 
     
-    if (id === 'playlists') {
-        renderPlaylistsGrid(); // Вызываем новую функцию отрисовки сетки
-        return;
+    if (id === 'playlists') { 
+        renderPlaylistsGrid(); 
+        return; 
     }
-
-    // Стандартный режим
+    
     currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
-}
-
-// --- НОВАЯ ФУНКЦИЯ ДЛЯ ОТРИСОВКИ СЕТКИ ПЛЕЙЛИСТОВ С УЧЕТОМ ПОИСКА ---
-function renderPlaylistsGrid() {
-    var box = document.getElementById('media-list');
-    box.innerHTML = '';
-    if (!userPlaylists) userPlaylists = [];
-
-    var q = document.getElementById('search-input').value.toLowerCase().trim();
-    var filteredPlaylists = userPlaylists;
-    
-    // Если есть поисковый запрос, фильтруем плейлисты
-    if (q) {
-        filteredPlaylists = userPlaylists.filter(function(pl) {
-            return pl.name.toLowerCase().indexOf(q) !== -1;
-        });
-    }
-
-    if (filteredPlaylists.length === 0) {
-        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); font-size:13px; padding-top:20px;">Ничего не найдено (или у вас нет плейлистов).</div>';
-        return;
-    }
-
-    var grid = document.createElement('div');
-    grid.className = 'playlists-grid';
-
-    filteredPlaylists.forEach(function(pl) {
-        var d = document.createElement('div');
-        d.className = 'playlist-grid-item';
-        
-        var count = pl.tracks ? pl.tracks.length : 0;
-        var imgSrc = pl.cover || defaultCover;
-        
-        d.innerHTML = `
-            <img src="${imgSrc}">
-            <div class="pl-title">${pl.name}</div>
-            <div class="pl-sub">${count} треков</div>
-        `;
-        
-        d.onclick = function() { openPlaylistDetails(pl.id); };
-        grid.appendChild(d);
-    });
-    
-    box.appendChild(grid);
 }
 
 // --- ПЛЕЕР ---
