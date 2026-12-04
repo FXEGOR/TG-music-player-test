@@ -120,10 +120,35 @@
             cursor: default;
             animation: zoomIn 0.2s ease-out; /* Плавное появление */
         }
+        
         @keyframes zoomIn {
             from { transform: scale(0.9); opacity: 0; }
             to { transform: scale(1); opacity: 1; }
         }
+
+                /* Стили для шторки действий с треком */
+        @keyframes slideUp {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+        .modal-action-btn {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            background: none;
+            border: none;
+            color: var(--text-main);
+            font-size: 15px;
+            padding: 14px 10px;
+            text-align: left;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: background 0.1s;
+        }
+        .modal-action-btn:active {
+            background: rgba(255, 255, 255, 0.08);
+        }
+        
     </style>
 </head>
 <body>
@@ -424,6 +449,35 @@
         <!-- ПОЛНОЭКРАННЫЙ ПРОСМОТР ОБЛОЖКИ -->
     <div id="image-viewer" class="image-viewer-modal" onclick="closeImageViewer()">
         <img id="viewer-img" src="" onclick="event.stopPropagation()">
+    </div>
+
+    <!-- НИЖНЯЯ ШТОРКА ДЕЙСТВИЙ С ТРЕКОМ -->
+    <div class="modal" id="track-actions-modal" style="align-items: flex-end; padding: 0;">
+        <div class="modal-card" style="border-radius: 20px 20px 0 0; width: 100%; max-width: 480px; padding-bottom: 24px; margin-bottom: 0; animation: slideUp 0.2s ease-out;">
+            
+            <!-- Информация о треке -->
+            <div style="display:flex; align-items:center; gap:12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border);">
+                <img id="ta-cover" src="" style="width:56px; height:56px; border-radius:8px; object-fit:cover;">
+                <div style="min-width:0; flex:1;">
+                    <div id="ta-title" style="font-weight:bold; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Название</div>
+                    <div id="ta-artist" style="font-size:13px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Артист</div>
+                </div>
+            </div>
+
+            <!-- Кнопки действий -->
+            <button class="modal-action-btn" onclick="taAddToPlaylist()">
+                <span style="font-size:18px; margin-right:12px; color:var(--text-sub);">➕</span> Добавить в плейлист
+            </button>
+            <button class="modal-action-btn" onclick="taGoToArtist()">
+                <span style="font-size:18px; margin-right:12px; color:var(--text-sub);">👤</span> Перейти к артисту
+            </button>
+            <button class="modal-action-btn" style="color:#ef4444;" onclick="taDeleteTrack()">
+                <span style="font-size:18px; margin-right:12px;">🗑</span> Удалить трек
+            </button>
+            
+            <!-- Кнопка закрытия -->
+            <button class="btn-dark" style="width:100%; margin-top: 10px; padding: 12px;" onclick="closeTrackActions()">Отмена</button>
+        </div>
     </div>
     
     <audio id="audio"></audio>
