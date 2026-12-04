@@ -1340,6 +1340,17 @@ function taDeleteTrack() {
 }
 
 // --- ЛОГИКА ПЛЕЙЛИСТОВ ---
+<!-- МОДАЛКА СОЗДАНИЯ ПЛЕЙЛИСТА -->
+    <div class="modal" id="playlist-modal">
+        <div class="modal-card">
+            <h3 style="margin-top:0;">Новый плейлист</h3>
+            <input type="text" id="playlist-name-input" placeholder="Название (например: Для тренировки)">
+            <div style="display:flex; gap:10px; justify-content:flex-end;">
+                <button class="btn-dark" onclick="closePlaylistModal()">Отмена</button>
+                <button class="btn-accent" onclick="saveNewPlaylist()">Создать</button>
+            </div>
+        </div>
+    </div>
 
 function openPlaylistModal() {
     var input = document.getElementById('playlist-name-input');
