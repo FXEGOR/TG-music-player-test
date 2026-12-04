@@ -1,8 +1,6 @@
 var vmpSections = [
-    { id: 'all', name: 'Все треки', sub: 'Вся медиатека', icon: '🎧', bg: 'linear-gradient(135deg, #1b4332, #081c15)' },
-    { id: 'tyan', name: 'Тян', sub: 'Атмосферное', icon: '🌸', bg: 'linear-gradient(135deg, #590d22, #2b0912)' },
-    { id: 'postpunk', name: 'Пост-панк', sub: 'Холодный звук', icon: '🌧️', bg: 'linear-gradient(135deg, #1d3557, #0d1b2a)' },
-    { id: 'youtube', name: 'ВК Видео', sub: 'Миксы и клипы', icon: '📺', bg: 'linear-gradient(135deg, #003566, #001d3d)' }
+    { id: 'recent', name: 'Недавние треки', sub: 'История прослушивания', icon: '🕒', bg: 'linear-gradient(135deg, #1b4332, #081c15)' },
+    { id: 'playlists', name: 'Плейлисты', sub: 'Мои подборки', icon: '📂', bg: 'linear-gradient(135deg, #590d22, #2b0912)' }
 ];
 
 var defaultCover = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzI4MjgyOCIvPjx0ZXh0IHg9IjUwIiB5PSI2NSIgZm9udC1zaXplPSI0MCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+8J+OtTwvdGV4dD48L3N2Zz4=';
@@ -254,6 +252,20 @@ function saveYtVideo() {
 function selectMediaSection(id, name) {
     currentPl = id;
     document.getElementById('media-sub-title').innerText = name;
+
+    if (id === 'recent') {
+        // Заглушка для недавних
+        document.getElementById('media-list').innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Здесь появится история ваших прослушиваний, как только вы начнете слушать музыку.</div>';
+        return;
+    } 
+    
+    if (id === 'playlists') {
+        // Заглушка для плейлистов
+        document.getElementById('media-list').innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Пока у вас нет плейлистов.<br><br><button class="btn-accent" onclick="alert(\'Создание плейлистов появится в будущих обновлениях!\')">+ Создать плейлист</button></div>';
+        return;
+    }
+
+    // Стандартная логика для остальных (если мы потом добавим другие папки)
     currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
 }
