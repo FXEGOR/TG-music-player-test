@@ -16,6 +16,8 @@ var userPlaylists = rawPlaylists.filter(function(pl) {
 });
 // Перезаписываем очищенный список обратно в память
 localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+// Загружаем историю прослушиваний
+var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 var activeTab = 'media', currentPl = 'all', currentList = [], noteFilter = 'all', noteGrid = false, idx = 0, repeatMode = 0;
 var audio = document.getElementById('audio'), ytBox = document.getElementById('yt-container'), ytFrame = document.getElementById('yt-frame');
 var vkPlayerObj = null;
@@ -289,10 +291,23 @@ function selectMediaSection(id, name) {
 
     // --- ОТРИСОВКА КОНТЕНТА ---
 
-    if (id === 'recent') {
-        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Здесь появится история прослушиваний.</div>';
+       if (id === 'recent') {
+        if (recentTracks.length === 0) {
+            box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Вы пока ничего не слушали.</div>';
+            return;
+        }
+        
+        // Кнопка очистки истории
+        var clearBtn = document.createElement('div');
+        clearBtn.style.cssText = 'text-align:center; padding: 10px; margin-bottom: 10px;';
+        clearBtn.innerHTML = '<button class="btn-dark" onclick="clearRecent()" style="font-size:12px;">Очистить историю</button>';
+        box.appendChild(clearBtn);
+
+        // Копируем массив, чтобы не сломать саму историю при перемешивании
+        currentList = recentTracks.slice(); 
+        renderMediaList(); // Вызываем твою готовую функцию отрисовки списка треков!
         return;
-    } 
+    }
     
     if (id === 'playlists') {
         if (!userPlaylists) userPlaylists = [];
@@ -486,6 +501,7 @@ function play(i) {
     idx = i;
     var x = currentList[idx];
     if (!x || x.type === 'note') return;
+    addToRecent(x); 
     var cov = x.cover ? x.cover : defaultCover, tc = cleanName(x.title);
     document.getElementById('mini-player').classList.add('visible');
     document.getElementById('mini-cover').src = cov; document.getElementById('big-cover').src = cov;
@@ -1610,6 +1626,39 @@ function addTrackToPlaylist(track, plId) {
     
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
     alert('Трек добавлен в плейлист "' + (pl.name || 'Без названия') + '"!');
+}
+
+// --- ИСТОРИЯ ПРОСЛУШИВАНИЙ ---
+function addToRecent(track) {
+    // Удаляем трек, если он уже есть в истории (чтобы поднять его наверх)
+    recentTracks = recentTracks.filter(function(t) {
+        return !(t.title === track.title && t.artist === track.artist);
+    });
+
+    // Добавляем в начало
+    recentTracks.unshift({
+        title: track.title,
+        artist: track.artist,
+        url: track.url,
+        cover: track.cover,
+        type: track.type,
+        ytId: track.ytId // На случай, если это видео из ВК
+    });
+
+    // Оставляем только 100 последних
+    if (recentTracks.length > 100) {
+        recentTracks = recentTracks.slice(0, 100);
+    }
+
+    // Сохраняем в память телефона
+    localStorage.setItem('fx_recent', JSON.stringify(recentTracks));
+}
+
+function clearRecent() {
+    if (!confirm('Очистить историю прослушиваний?')) return;
+    recentTracks = [];
+    localStorage.setItem('fx_recent', '[]');
+    selectMediaSection('recent', 'Недавние треки');
 }
 
 init();
