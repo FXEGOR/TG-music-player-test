@@ -474,9 +474,12 @@ function shuffleQueue() {
 }
 function toggleRepeat() {
     repeatMode = (repeatMode + 1) % 3;
-    var b = document.getElementById('big-rep-btn');
-    b.innerText = (repeatMode === 2) ? '🔂' : '🔁';
-    b.classList.toggle('active', repeatMode > 0);
+    // Ищем правильный ID, который указан в твоем HTML
+    var b = document.getElementById('btn-repeat'); 
+    if (b) {
+        b.innerText = (repeatMode === 2) ? '🔂' : '🔁';
+        b.classList.toggle('active', repeatMode > 0);
+    }
 }
 audio.addEventListener('ended', function() { if (repeatMode === 2) { audio.currentTime = 0; audio.play(); } else nextTrack(); });
    audio.addEventListener('timeupdate', function() {
