@@ -350,7 +350,6 @@ function selectMediaSection(id, name) {
 // Стандартный режим ("Все треки")
 currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
-}
 
 // Функция для кнопки "Назад"
 function backToMainMedia() {
