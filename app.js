@@ -1269,7 +1269,7 @@ function taDeleteTrack() {
     };
 }
 
-// --- ЛОГИКА ПЛЕЙЛИСТОВ ---
+// --- ЛОГИКА ПЛЕЙЛИСТОВ (ИСПРАВЛЕННАЯ) ---
 
 function openPlaylistModal() {
     document.getElementById('playlist-name-input').value = '';
@@ -1284,11 +1284,13 @@ function saveNewPlaylist() {
     var name = document.getElementById('playlist-name-input').value.trim();
     if (!name) { alert('Введите название!'); return; }
 
-    // Создаем объект плейлиста
+    // Защита от undefined
+    if (!userPlaylists) userPlaylists = [];
+
     var newPl = {
         id: 'pl_' + Date.now(),
         name: name,
-        tracks: [] // Пока пустой
+        tracks: [] 
     };
 
     userPlaylists.push(newPl);
@@ -1298,7 +1300,6 @@ function saveNewPlaylist() {
     selectMediaSection('playlists', 'Плейлисты'); // Обновляем экран
 }
 
-// Обновляем функцию selectMediaSection, чтобы она показывала плейлисты
 function selectMediaSection(id, name) {
     currentPl = id;
     document.getElementById('media-sub-title').innerText = name;
@@ -1311,6 +1312,8 @@ function selectMediaSection(id, name) {
     } 
     
     if (id === 'playlists') {
+        if (!userPlaylists) userPlaylists = []; // Защита
+
         // Кнопка создания
         var createBtn = document.createElement('div');
         createBtn.style.cssText = 'text-align:center; padding: 10px; margin-bottom: 10px;';
@@ -1318,7 +1321,10 @@ function selectMediaSection(id, name) {
         box.appendChild(createBtn);
 
         if (userPlaylists.length === 0) {
-            box.innerHTML += '<div style="text-align:center; color:var(--text-sub); font-size:13px;">У вас пока нет плейлистов.</div>';
+            var emptyMsg = document.createElement('div');
+            emptyMsg.style.cssText = 'text-align:center; color:var(--text-sub); font-size:13px; padding-top:10px;';
+            emptyMsg.innerText = 'У вас пока нет плейлистов.';
+            box.appendChild(emptyMsg);
             return;
         }
 
@@ -1328,12 +1334,14 @@ function selectMediaSection(id, name) {
             d.className = 'track-item';
             d.style.cssText = 'display:flex; justify-content:space-between; align-items:center;';
             
+            var count = pl.tracks ? pl.tracks.length : 0;
+            
             d.innerHTML = `
                 <div style="display:flex; align-items:center; gap:12px;">
                     <div style="width:44px; height:44px; background:var(--bg-bar); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px;">🎵</div>
                     <div>
                         <div style="font-weight:600; font-size:14px;">${pl.name}</div>
-                        <div style="font-size:11px; color:var(--text-sub);">${pl.tracks.length} треков</div>
+                        <div style="font-size:11px; color:var(--text-sub);">${count} треков</div>
                     </div>
                 </div>
                 <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
@@ -1345,28 +1353,28 @@ function selectMediaSection(id, name) {
         return;
     }
 
-    // Для остальных разделов (all и т.д.)
+    // Для остальных разделов
     currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
 }
 
 function deletePlaylist(id) {
     if (!confirm('Удалить этот плейлист?')) return;
+    if (!userPlaylists) return;
     userPlaylists = userPlaylists.filter(function(p) { return p.id !== id; });
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
     selectMediaSection('playlists', 'Плейлисты');
 }
 
-// Функция добавления трека в плейлист (вызывается из шторки)
 function addTrackToPlaylist(track) {
-    if (!userPlaylists.length) {
-        alert('Сначала создайте плейлист!');
+    if (!userPlaylists || userPlaylists.length === 0) {
+        alert('Сначала создайте плейлист в разделе Медиа!');
         return;
     }
     
-    // Просто берем первый плейлист для теста (потом можно сделать выбор)
     var pl = userPlaylists[0]; 
-    // Проверка, нет ли уже этого трека
+    if (!pl.tracks) pl.tracks = []; // Защита
+    
     var exists = pl.tracks.find(function(t) { return t.title === track.title && t.artist === track.artist; });
     
     if (exists) {
@@ -1384,6 +1392,11 @@ function addTrackToPlaylist(track) {
     
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
     alert('Трек добавлен в плейлист "' + pl.name + '"!');
+}
+
+// Заглушка для открытия плейлиста (чтобы не было ошибок)
+function openPlaylistDetails(id) {
+    alert('Просмотр содержимого плейлиста появится в следующем обновлении!');
 }
 
 init();
