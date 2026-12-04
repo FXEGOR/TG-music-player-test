@@ -99,6 +99,7 @@ if (savedVol !== null) {
 // --- ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК ---
 function switchTab(tab) {
     activeTab = tab;
+    document.getElementById('page-title').style.display = 'block';
     var tabs = ['media', 'notes', 'settings'];
     tabs.forEach(function(t) {
         var el = document.getElementById('tab-' + t);
@@ -269,15 +270,17 @@ function selectMediaSection(id, name) {
     // --- ЛОГИКА ПЕРЕКЛЮЧЕНИЯ ЭКРАНОВ ---
     var isSubPage = (id === 'playlists' || id === 'recent');
     
+       // --- ЛОГИКА ПЕРЕКЛЮЧЕНИЯ ЭКРАНОВ ---
+    var isSubPage = (id === 'playlists' || id === 'recent');
+    
     if (isSubPage) {
-        // Скрываем главные карточки и главный заголовок
+        document.getElementById('page-title').style.display = 'none'; // Скрываем "Медиа"
         document.getElementById('vmp-playlists').style.display = 'none';
         document.getElementById('media-main-header').style.display = 'none';
-        // Показываем шапку с кнопкой Назад
         document.getElementById('media-back-header').style.display = 'flex';
         document.getElementById('media-back-title').innerText = name;
     } else {
-        // Возвращаем всё на место
+        document.getElementById('page-title').style.display = 'block'; // Возвращаем "Медиа"
         document.getElementById('vmp-playlists').style.display = 'grid';
         document.getElementById('media-main-header').style.display = 'flex';
         document.getElementById('media-back-header').style.display = 'none';
