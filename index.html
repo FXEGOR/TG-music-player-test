@@ -280,9 +280,18 @@
             </div>
         </div>
         <img id="big-cover" class="big-cover" src="" onclick="openImageViewer(this.src)">
-        <div style="text-align:center; width:100%;">
-            <h2 id="big-title" style="margin:0 0 4px; font-size:20px;">Название</h2>
-            <p id="big-artist" style="margin:0; font-size:15px; color:var(--text-sub);">Артист</p>
+                <!-- Блок названия и кнопки удаления -->
+        <div style="display:flex; justify-content:space-between; align-items:center; width:100%; padding: 0 10px; margin-bottom: 16px;">
+            <!-- Пустой блок для симметрии, чтобы текст оставался по центру -->
+            <div style="width: 28px;"></div> 
+            
+            <div style="text-align:center; flex:1; min-width:0;">
+                <h2 id="big-title" style="margin:0 0 4px; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Название</h2>
+                <p id="big-artist" style="margin:0; font-size:15px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Артист</p>
+            </div>
+            
+            <!-- Кнопка полного удаления -->
+            <button class="icon-btn" onclick="deleteCurrentTrack()" style="width: 28px; padding: 0; color: var(--text-sub); font-size: 20px;">✕</button>
         </div>
         <div style="width:100%;">
             <div class="progress-row">
