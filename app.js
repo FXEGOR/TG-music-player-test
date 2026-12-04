@@ -107,6 +107,11 @@ function switchTab(tab) {
         if (navEl) navEl.classList.toggle('active', t === tab);
     });
 
+// ЕСЛИ МЫ КЛИКНУЛИ НА "МЕДИА", СБРАСЫВАЕМ ПОДСТРАНИЦУ НА ГЛАВНУЮ
+    if (tab === 'media') {
+        backToMainMedia(); 
+    }
+    
     if (tab === 'settings') renderProfile();
 
     var titles = { media: 'Медиа', notes: 'Артисты и заметки', settings: 'Настройки' };
