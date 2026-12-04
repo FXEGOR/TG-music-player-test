@@ -258,15 +258,25 @@
     </div>
 
        <div class="full-player" id="full-player">
-        <div style="width:100%; display:flex; justify-content:space-between; align-items:center;">
+        <div style="width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px;">
+            <!-- Кнопка закрытия (слева) -->
             <button class="icon-btn" onclick="closeFull()" style="font-size:26px;">⌄</button>
+            
             <span style="font-size:12px; color:var(--text-sub); letter-spacing:1px;">СЕЙЧАС ИГРАЕТ</span>
-            <div style="position:relative;">
-                <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" style="font-size:20px;">🔊</button>
-                <div id="vol-popup" onclick="event.stopPropagation()" style="display:none; position:absolute; right:0; top:42px; background:var(--bg-card); border:1px solid var(--border); padding:10px 14px; border-radius:14px; align-items:center; gap:10px; z-index:520; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
-                    <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px; accent-color:var(--accent);" oninput="setVolume(this.value)">
-                    <span id="vol-val" style="font-size:12px; color:var(--text-sub); min-width:32px; text-align:right;">100%</span>
+            
+            <!-- Громкость (слева от очереди) и Очередь (справа) -->
+            <div style="display:flex; gap: 8px; align-items:center;">
+                <!-- Громкость -->
+                <div style="position:relative;">
+                    <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" style="font-size:20px;">🔊</button>
+                    <div id="vol-popup" onclick="event.stopPropagation()" style="display:none; position:absolute; right:0; top:42px; background:var(--bg-card); border:1px solid var(--border); padding:10px 14px; border-radius:14px; align-items:center; gap:10px; z-index:520; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
+                        <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px; accent-color:var(--accent);" oninput="setVolume(this.value)">
+                        <span id="vol-val" style="font-size:12px; color:var(--text-sub); min-width:32px; text-align:right;">100%</span>
+                    </div>
                 </div>
+                
+                <!-- Кнопка Очереди -->
+                <button class="icon-btn" onclick="openQueue()" style="font-size:22px;">☰</button>
             </div>
         </div>
         <img id="big-cover" class="big-cover" src="" onclick="openImageViewer(this.src)">
@@ -290,6 +300,24 @@
         </div>
     </div>
 
+        <!-- ЭКРАН ОЧЕРЕДИ -->
+    <div class="full-player" id="queue-modal" style="background: var(--bg-body); z-index: 540;">
+        <!-- Шапка очереди -->
+        <div style="width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px;">
+            <button class="icon-btn" onclick="closeQueue()" style="font-size:26px;">←</button>
+            <div style="text-align:center;">
+                <h2 style="margin:0; font-size:18px;">Сейчас играет</h2>
+                <div id="queue-stats" style="font-size:12px; color:var(--text-sub); margin-top:2px;">0 треков</div>
+            </div>
+            <div style="width:26px;"></div> <!-- Для симметрии -->
+        </div>
+
+        <!-- Список треков в очереди -->
+        <div id="queue-list" style="flex:1; width:100%; overflow-y:auto; padding-bottom: 20px;">
+            <!-- Сюда JS будет вставлять треки -->
+        </div>
+    </div>
+    
     <!-- КАРТОЧКА RYM -->
     <div class="full-player" id="release-modal" style="background: var(--bg-body); z-index: 550;">
         <div style="width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px;">
