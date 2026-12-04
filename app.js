@@ -296,6 +296,7 @@ function selectMediaSection(id, name) {
     }
 
     // --- ОТРИСОВКА КОНТЕНТА ---
+
     if (id === 'recent') {
         if (recentTracks.length === 0) {
             box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Вы пока ничего не слушали.</div>';
@@ -311,9 +312,9 @@ function selectMediaSection(id, name) {
     } 
     
     if (id === 'playlists') {
-    if (!userPlaylists) userPlaylists = [];
+        if (!userPlaylists) userPlaylists = [];
 
-    if (userPlaylists.length === 0) {
+        if (userPlaylists.length === 0) {
             var emptyMsg = document.createElement('div');
             emptyMsg.style.cssText = 'text-align:center; color:var(--text-sub); font-size:13px; padding-top:20px;';
             emptyMsg.innerText = 'У вас пока нет плейлистов. Нажмите "+" сверху, чтобы создать.';
@@ -321,7 +322,6 @@ function selectMediaSection(id, name) {
             return;
         }
 
-        // Создаем контейнер сетки
         var grid = document.createElement('div');
         grid.className = 'playlists-grid';
 
@@ -343,34 +343,6 @@ function selectMediaSection(id, name) {
         });
         
         box.appendChild(grid);
-        return;
-    }
-
-        userPlaylists.forEach(function(pl) {
-            var d = document.createElement('div');
-            d.className = 'track-item';
-            d.style.cssText = 'display:flex; justify-content:space-between; align-items:center; cursor:pointer;';
-            
-            var count = pl.tracks ? pl.tracks.length : 0;
-            
-            var imgHtml = pl.cover 
-                ? `<img src="${pl.cover}" style="width:44px; height:44px; border-radius:8px; object-fit:cover;">` 
-                : `<div style="width:44px; height:44px; background:var(--bg-bar); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px;">🎵</div>`;
-            
-            d.innerHTML = `
-                <div style="display:flex; align-items:center; gap:12px;">
-                    ${imgHtml}
-                    <div>
-                        <div style="font-weight:600; font-size:14px;">${pl.name}</div>
-                        <div style="font-size:11px; color:var(--text-sub);">${count} треков</div>
-                    </div>
-                </div>
-                <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
-            `;
-            
-            d.onclick = function() { openPlaylistDetails(pl.id); };
-            box.appendChild(d);
-        });
         return;
     }
 
