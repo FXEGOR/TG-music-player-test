@@ -946,10 +946,14 @@ function closeQueue() {
 function renderQueueList() {
     var box = document.getElementById('queue-list');
     var stats = document.getElementById('queue-stats');
+    
+    if (!box || !stats) return; // Защита от ошибок
+    
     box.innerHTML = '';
     
+    // Если очередь пуста — показываем текст и выходим
     if (!currentList || !currentList.length) {
-        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); margin-top:20px;">Очередь пуста</div>';
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); margin-top:40px; font-size:14px;">Очередь пуста.<br>Включите любой трек в разделе «Медиа».</div>';
         stats.innerText = '0 треков';
         return;
     }
@@ -966,19 +970,13 @@ function renderQueueList() {
     });
 
     var timeStr = '';
-    
-    // 1. Если мы знаем ВСЕ треки (100%)
     if (knownCount === currentList.length) {
         timeStr = ' • ' + formatDuration(totalDuration);
-    } 
-    // 2. Если мы знаем время ХОТЯ БЫ ОДНОГО трека
-    else if (knownCount > 0) {
+    } else if (knownCount > 0) {
         var avgTime = totalDuration / knownCount;
         var estimatedTotal = avgTime * currentList.length;
-        timeStr = ' • ~' + formatDuration(estimatedTotal); // Тильда означает "примерно"
-    } 
-    // 3. Если мы вообще ничего не знаем
-    else {
+        timeStr = ' • ~' + formatDuration(estimatedTotal);
+    } else {
         timeStr = ' • Время неизвестно';
     }
 
@@ -1006,7 +1004,6 @@ function renderQueueList() {
             var info = document.createElement('div');
             info.style.cssText = 'flex:1; min-width:0;';
             
-            // Показываем время у конкретного трека, только если мы его знаем
             var trackDur = (x.duration && !isNaN(x.duration)) ? ' • ' + formatDuration(x.duration) : '';
             
             info.innerHTML = '<div style="font-size:14px; font-weight:600; color:' + (isCur ? 'var(--accent)' : 'var(--text-main)') + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + cleanName(x.title) + '</div>' +
@@ -1018,7 +1015,7 @@ function renderQueueList() {
             
             d.onclick = function() {
                 play(index);
-                closeQueue();
+                closeQueue(); 
             };
             
             box.appendChild(d);
