@@ -274,23 +274,21 @@ function saveYtVideo() {
 // --- МЕДИА ---
 function selectMediaSection(id, name) {
     currentPl = id;
+    document.getElementById('media-sub-title').innerText = name;
     var box = document.getElementById('media-list');
     box.innerHTML = '';
 
     // --- ЛОГИКА ПЕРЕКЛЮЧЕНИЯ ЭКРАНОВ ---
     var isSubPage = (id === 'playlists' || id === 'recent');
     
-       // --- ЛОГИКА ПЕРЕКЛЮЧЕНИЯ ЭКРАНОВ ---
-    var isSubPage = (id === 'playlists' || id === 'recent');
-    
     if (isSubPage) {
-        document.getElementById('page-title').style.display = 'none'; // Скрываем "Медиа"
+        document.getElementById('page-title').style.display = 'none';
         document.getElementById('vmp-playlists').style.display = 'none';
         document.getElementById('media-main-header').style.display = 'none';
         document.getElementById('media-back-header').style.display = 'flex';
         document.getElementById('media-back-title').innerText = name;
     } else {
-        document.getElementById('page-title').style.display = 'block'; // Возвращаем "Медиа"
+        document.getElementById('page-title').style.display = 'block';
         document.getElementById('vmp-playlists').style.display = 'grid';
         document.getElementById('media-main-header').style.display = 'flex';
         document.getElementById('media-back-header').style.display = 'none';
@@ -298,25 +296,31 @@ function selectMediaSection(id, name) {
     }
 
     // --- ОТРИСОВКА КОНТЕНТА ---
-
-       if (id === 'recent') {
+    if (id === 'recent') {
         if (recentTracks.length === 0) {
             box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Вы пока ничего не слушали.</div>';
             return;
         }
-        
-        // Кнопка очистки истории
         var clearBtn = document.createElement('div');
         clearBtn.style.cssText = 'text-align:center; padding: 10px; margin-bottom: 10px;';
         clearBtn.innerHTML = '<button class="btn-dark" onclick="clearRecent()" style="font-size:12px;">Очистить историю</button>';
         box.appendChild(clearBtn);
-
-        // Копируем массив, чтобы не сломать саму историю при перемешивании
         currentList = recentTracks.slice(); 
-        renderMediaList(); // Вызываем твою готовую функцию отрисовки списка треков!
+        renderMediaList();
         return;
-    }
+    } 
     
+    if (id === 'playlists') {
+        if (!userPlaylists) userPlaylists = [];
+
+        if (userPlaylists.length === 0) {
+            var emptyMsg = document.createElement('div');
+            emptyMsg.style.cssText = 'text-align:center; color:var(--text-sub); font-size:13px; padding-top:10px;';
+            emptyMsg.innerText = 'У вас пока нет плейлистов. Нажмите "+" сверху, чтобы создать.';
+            box.appendChild(emptyMsg);
+            return;
+        }
+
         userPlaylists.forEach(function(pl) {
             var d = document.createElement('div');
             d.className = 'track-item';
@@ -324,32 +328,31 @@ function selectMediaSection(id, name) {
             
             var count = pl.tracks ? pl.tracks.length : 0;
             
-    // Проверяем, есть ли ссылка на обложку. Если есть - рисуем картинку, если нет - рисуем иконку ноты
-    var imgHtml = pl.cover 
-        ? `<img src="${pl.cover}" style="width:44px; height:44px; border-radius:8px; object-fit:cover;">` 
-        : `<div style="width:44px; height:44px; background:var(--bg-bar); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px;">🎵</div>`;
-
-    d.innerHTML = `
-        <div style="display:flex; align-items:center; gap:12px;">
-            ${imgHtml}
-            <div>
-                <div style="font-weight:600; font-size:14px;">${pl.name}</div>
-                <div style="font-size:11px; color:var(--text-sub);">${count} треков</div>
-            </div>
-        </div>
-        <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
-    `;
+            var imgHtml = pl.cover 
+                ? `<img src="${pl.cover}" style="width:44px; height:44px; border-radius:8px; object-fit:cover;">` 
+                : `<div style="width:44px; height:44px; background:var(--bg-bar); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px;">🎵</div>`;
             
-            // При клике на плейлист открываем его содержимое
+            d.innerHTML = `
+                <div style="display:flex; align-items:center; gap:12px;">
+                    ${imgHtml}
+                    <div>
+                        <div style="font-weight:600; font-size:14px;">${pl.name}</div>
+                        <div style="font-size:11px; color:var(--text-sub);">${count} треков</div>
+                    </div>
+                </div>
+                <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
+            `;
+            
             d.onclick = function() { openPlaylistDetails(pl.id); };
             box.appendChild(d);
         });
         return;
     }
 
-// Стандартный режим ("Все треки")
-currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
+    // Стандартный режим ("Все треки")
+    currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
+}
 
 // Функция для кнопки "Назад"
 function backToMainMedia() {
