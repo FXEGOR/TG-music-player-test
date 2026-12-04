@@ -98,6 +98,32 @@
         .card-menu.open { display: block; }
         .card-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 14px; background: none; border: none; color: var(--text-main); font-size: 13px; text-align: left; cursor: pointer; }
         .card-menu-item:active { background: rgba(255, 255, 255, 0.08); }
+
+                /* Стили для просмотра обложки */
+        .image-viewer-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.95); /* Темный фон */
+            z-index: 9999; /* Поверх всех окон */
+            align-items: center;
+            justify-content: center;
+            cursor: zoom-out; /* Курсор в виде лупы */
+        }
+        .image-viewer-modal.open {
+            display: flex;
+        }
+        .image-viewer-modal img {
+            max-width: 100vw;
+            max-height: 100vh;
+            object-fit: contain; /* Картинка вписывается целиком */
+            cursor: default;
+            animation: zoomIn 0.2s ease-out; /* Плавное появление */
+        }
+        @keyframes zoomIn {
+            from { transform: scale(0.9); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
     </style>
 </head>
 <body>
@@ -358,6 +384,11 @@
         </div>
     </div>
 
+        <!-- ПОЛНОЭКРАННЫЙ ПРОСМОТР ОБЛОЖКИ -->
+    <div id="image-viewer" class="image-viewer-modal" onclick="closeImageViewer()">
+        <img id="viewer-img" src="" onclick="event.stopPropagation()">
+    </div>
+    
     <audio id="audio"></audio>
     <script src="https://vk.com/js/api/openapi.js?169"></script>
     <script src="tracks.js?v=2"></script>
