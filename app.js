@@ -862,55 +862,27 @@ function setMiniClose(show) {
     if (bOff) bOff.classList.toggle('active', !show);
 }
 
-var tgMediaTracks = [];
-var tgCoverCache = JSON.parse(localStorage.getItem('fx_tg_covers') || '{}');
-
-function cleanMediaQuery(artist, title) {
-    var s = ((artist && artist !== 'Telegram' && artist !== 'Видео ТГ') ? (artist + ' ') : '') + (title || '');
-    s = s.replace(/\[.*?\]|\(.*?\)|\.(mp3|mp4|m4a|ogg|wav|flac|webm|mov)/gi, ' ');
-    return s.replace(/\s+/g, ' ').trim();
-}
-
-function findMediaCoverChain(track, onFound) {
-    var q = cleanMediaQuery(track.artist, track.title);
-    if (!q || q.length < 2) return;
-    if (tgCoverCache[q]) { onFound(tgCoverCache[q]); return; }
-
-    function saveAndApply(url) {
-        if (!url) return;
-        tgCoverCache[q] = url;
-        localStorage.setItem('fx_tg_covers', JSON.stringify(tgCoverCache));
-        onFound(url);
-    }
-
-    var itUrl = atob('aHR0cHM6Ly9pdHVuZXMuYXBwbGUuY29tL3NlYXJjaD90ZXJtPQ==') + encodeURIComponent(q) + '&media=music&limit=1';
-    fetch(itUrl).then(function(r) { return r.json(); }).then(function(d) {
-        if (d.results && d.results[0] && d.results[0].artworkUrl100) {
-            saveAndApply(d.results[0].artworkUrl100.replace('100x100bb', '300x300bb'));
-            return;
-        }
-        var dzUrl = atob('aHR0cHM6Ly9hcGkuZGVlemVyLmNvbS9zZWFyY2g/cT0=') + encodeURIComponent(q) + '&limit=1';
-        var pxUrl = atob('aHR0cHM6Ly9hcGkuYWxsb3JpZ2lucy53aW4vcmF3P3VybD0=') + encodeURIComponent(dzUrl);
-        return fetch(pxUrl).then(function(r) { return r.json(); }).then(function(dz) {
-            var alb = dz.data && dz.data[0] && dz.data[0].album;
-            if (alb && (alb.cover_big || alb.cover_medium)) {
-                saveAndApply(alb.cover_big || alb.cover_medium);
-                return;
-            }
-            var mbUrl = atob('aHR0cHM6Ly9tdXNpY2JyYWluei5vcmcvd3MvMi9yZWxlYXNlLWdyb3VwLz9xdWVyeT0=') + encodeURIComponent(q) + '&fmt=json&limit=1';
-            return fetch(mbUrl).then(function(r) { return r.json(); }).then(function(mb) {
-                var rg = mb['release-groups'] && mb['release-groups'][0];
-                if (rg && rg.id) {
-                    var caaUrl = atob('aHR0cHM6Ly9jb3ZlcmFydGFyY2hpdmUub3JnL3JlbGVhc2UtZ3JvdXAv') + rg.id + '/front-250';
-                    var img = new Image();
-                    img.onload = function() { saveAndApply(caaUrl); };
-                    img.src = caaUrl;
-                }
-            });
-        });
-    }).catch(function() {});
-}
-
+function loadTgMedia() {
+    var uid = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user)
+        ? Telegram.WebApp.initDataUnsafe.user.id : 'test_user';
+    fetch('https://cute1world.pythonanywhere.com/api/tg_media/' + uid)
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            if (res.status === 'ok' && res.items) {
+                tgMediaTracks = res.items.map(function(it) {
+                    return {
+                        type: it.type,
+                        title: it.title,
+                        artist: it.artist,
+                        pl: 'all',
+                        url: 'https://cute1world.pythonanywhere.com/api/stream/' + it.file_id,
+                        cover: defaultCover
+                    };
+                });
+                                tracks = tgMediaTracks.concat(myMusic, savedTracks);
+                if (typeof selectMediaSection === 'function') {
+                    selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
+              }
 
 var tgVidEl = document.getElementById('tg-video');
 if (tgVidEl) {
