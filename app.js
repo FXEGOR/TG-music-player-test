@@ -689,7 +689,12 @@ function syncToBot() {
         return;
     }
     var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
-    var dataStr = JSON.stringify(savedTracks);
+    // Мы отправляем объект, где и треки, и плейлисты
+var payload = {
+    tracks: savedTracks,
+    playlists: userPlaylists
+};
+var dataStr = JSON.stringify(payload);
     if (statusEl) statusEl.textContent = 'Сохранение в тестовое облако...';
 
     fetch(SYNC_URL + '/api/save', {
