@@ -8,7 +8,7 @@ var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
-
+var userPlaylists = JSON.parse(localStorage.getItem('fx_playlists') || '[]');
 var activeTab = 'media', currentPl = 'all', currentList = [], noteFilter = 'all', noteGrid = false, idx = 0, repeatMode = 0;
 var audio = document.getElementById('audio'), ytBox = document.getElementById('yt-container'), ytFrame = document.getElementById('yt-frame');
 var vkPlayerObj = null;
@@ -1205,11 +1205,12 @@ function closeTrackActions() {
 }
 
 function taAddToPlaylist() {
-    // Пока просто заглушка, так как системы плейлистов еще нет
-    alert('Добавление в плейлист появится в следующем обновлении!');
-    closeTrackActions();
+    if (currentActionTrack) {
+        addTrackToPlaylist(currentActionTrack);
+        closeTrackActions();
+    }
 }
-
+    
 function taGoToArtist() {
     if (!currentActionTrack) return;
     var artist = currentActionTrack.artist || cleanName(currentActionTrack.title);
@@ -1261,6 +1262,123 @@ function taDeleteTrack() {
             if (typeof closeFull === 'function') closeFull();
         }
     };
+}
+
+// --- ЛОГИКА ПЛЕЙЛИСТОВ ---
+
+function openPlaylistModal() {
+    document.getElementById('playlist-name-input').value = '';
+    document.getElementById('playlist-modal').style.display = 'flex';
+}
+
+function closePlaylistModal() {
+    document.getElementById('playlist-modal').style.display = 'none';
+}
+
+function saveNewPlaylist() {
+    var name = document.getElementById('playlist-name-input').value.trim();
+    if (!name) { alert('Введите название!'); return; }
+
+    // Создаем объект плейлиста
+    var newPl = {
+        id: 'pl_' + Date.now(),
+        name: name,
+        tracks: [] // Пока пустой
+    };
+
+    userPlaylists.push(newPl);
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    
+    closePlaylistModal();
+    selectMediaSection('playlists', 'Плейлисты'); // Обновляем экран
+}
+
+// Обновляем функцию selectMediaSection, чтобы она показывала плейлисты
+function selectMediaSection(id, name) {
+    currentPl = id;
+    document.getElementById('media-sub-title').innerText = name;
+    var box = document.getElementById('media-list');
+    box.innerHTML = '';
+
+    if (id === 'recent') {
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Здесь появится история прослушиваний.</div>';
+        return;
+    } 
+    
+    if (id === 'playlists') {
+        // Кнопка создания
+        var createBtn = document.createElement('div');
+        createBtn.style.cssText = 'text-align:center; padding: 10px; margin-bottom: 10px;';
+        createBtn.innerHTML = '<button class="btn-accent" onclick="openPlaylistModal()">+ Создать плейлист</button>';
+        box.appendChild(createBtn);
+
+        if (userPlaylists.length === 0) {
+            box.innerHTML += '<div style="text-align:center; color:var(--text-sub); font-size:13px;">У вас пока нет плейлистов.</div>';
+            return;
+        }
+
+        // Рисуем карточки плейлистов
+        userPlaylists.forEach(function(pl) {
+            var d = document.createElement('div');
+            d.className = 'track-item';
+            d.style.cssText = 'display:flex; justify-content:space-between; align-items:center;';
+            
+            d.innerHTML = `
+                <div style="display:flex; align-items:center; gap:12px;">
+                    <div style="width:44px; height:44px; background:var(--bg-bar); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px;">🎵</div>
+                    <div>
+                        <div style="font-weight:600; font-size:14px;">${pl.name}</div>
+                        <div style="font-size:11px; color:var(--text-sub);">${pl.tracks.length} треков</div>
+                    </div>
+                </div>
+                <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
+            `;
+            
+            d.onclick = function() { openPlaylistDetails(pl.id); };
+            box.appendChild(d);
+        });
+        return;
+    }
+
+    // Для остальных разделов (all и т.д.)
+    currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
+    renderMediaList();
+}
+
+function deletePlaylist(id) {
+    if (!confirm('Удалить этот плейлист?')) return;
+    userPlaylists = userPlaylists.filter(function(p) { return p.id !== id; });
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    selectMediaSection('playlists', 'Плейлисты');
+}
+
+// Функция добавления трека в плейлист (вызывается из шторки)
+function addTrackToPlaylist(track) {
+    if (!userPlaylists.length) {
+        alert('Сначала создайте плейлист!');
+        return;
+    }
+    
+    // Просто берем первый плейлист для теста (потом можно сделать выбор)
+    var pl = userPlaylists[0]; 
+    // Проверка, нет ли уже этого трека
+    var exists = pl.tracks.find(function(t) { return t.title === track.title && t.artist === track.artist; });
+    
+    if (exists) {
+        alert('Этот трек уже есть в плейлисте "' + pl.name + '"');
+        return;
+    }
+
+    pl.tracks.push({
+        title: track.title,
+        artist: track.artist,
+        url: track.url,
+        cover: track.cover,
+        type: track.type
+    });
+    
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    alert('Трек добавлен в плейлист "' + pl.name + '"!');
 }
 
 init();
