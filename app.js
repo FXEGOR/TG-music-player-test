@@ -898,4 +898,26 @@ if (tgVidEl) {
     });
 }
 
+// --- ПРОСМОТР ОБЛОЖЕК ---
+function openImageViewer(src) {
+    // Если картинки нет или это стандартная заглушка (по желанию), можно не открывать
+    if (!src) return; 
+    
+    var viewer = document.getElementById('image-viewer');
+    var img = document.getElementById('viewer-img');
+    
+    img.src = src;
+    viewer.classList.add('open');
+}
+
+function closeImageViewer() {
+    var viewer = document.getElementById('image-viewer');
+    viewer.classList.remove('open');
+    
+    // Очищаем ссылку, чтобы не грузить память
+    setTimeout(function() {
+        document.getElementById('viewer-img').src = '';
+    }, 200);
+}
+
 init();
