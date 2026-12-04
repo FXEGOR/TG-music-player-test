@@ -1525,4 +1525,60 @@ function removeTrackFromPlaylist(plId, trackIndex) {
     openPlaylistDetails(plId); // Перерисовываем экран
 }
 
+// --- ВЫБОР ПЛЕЙЛИСТА ДЛЯ ДОБАВЛЕНИЯ ---
+var trackToAddToPlaylist = null;
+
+function openSelectPlaylistModal(track) {
+    trackToAddToPlaylist = track;
+    var box = document.getElementById('playlist-choices');
+    box.innerHTML = '';
+    
+    if (!userPlaylists || userPlaylists.length === 0) {
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:10px;">У вас пока нет плейлистов. Создайте его в разделе Медиа.</div>';
+    } else {
+        userPlaylists.forEach(function(pl) {
+            var btn = document.createElement('button');
+            btn.className = 'modal-action-btn';
+            btn.style.cssText = 'border-bottom: 1px solid var(--border);';
+            btn.innerHTML = '🎵 ' + (pl.name || 'Без названия');
+            btn.onclick = function() {
+                addTrackToPlaylist(track, pl.id);
+                closeSelectPlaylistModal();
+            };
+            box.appendChild(btn);
+        });
+    }
+    document.getElementById('select-playlist-modal').style.display = 'flex';
+}
+
+function closeSelectPlaylistModal() {
+    document.getElementById('select-playlist-modal').style.display = 'none';
+    trackToAddToPlaylist = null;
+}
+
+function addTrackToPlaylist(track, plId) {
+    var pl = userPlaylists.find(function(p) { return p.id === plId; });
+    if (!pl) return;
+    
+    if (!pl.tracks) pl.tracks = [];
+    
+    var exists = pl.tracks.find(function(t) { return t.title === track.title && t.artist === track.artist; });
+    
+    if (exists) {
+        alert('Этот трек уже есть в плейлисте "' + (pl.name || 'Без названия') + '"');
+        return;
+    }
+
+    pl.tracks.push({
+        title: track.title,
+        artist: track.artist,
+        url: track.url,
+        cover: track.cover,
+        type: track.type
+    });
+    
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    alert('Трек добавлен в плейлист "' + (pl.name || 'Без названия') + '"!');
+}
+
 init();
