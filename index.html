@@ -269,7 +269,7 @@
                 </div>
             </div>
         </div>
-        <img id="big-cover" class="big-cover" src="">
+        <img id="big-cover" class="big-cover" src="" onclick="openImageViewer(this.src)">
         <div style="text-align:center; width:100%;">
             <h2 id="big-title" style="margin:0 0 4px; font-size:20px;">Название</h2>
             <p id="big-artist" style="margin:0; font-size:15px; color:var(--text-sub);">Артист</p>
@@ -299,7 +299,7 @@
         </div>
         <div style="flex:1; width:100%; overflow-y:auto; padding-bottom: 20px;">
             <div style="display:flex; gap:16px; margin-bottom: 20px; align-items: flex-end;">
-                <img id="rel-cover" src="" style="width: 120px; height: 120px; border-radius: 8px; object-fit: cover; box-shadow: 0 4px 12px rgba(0,0,0,0.5);">
+               <img id="rel-cover" src="" onclick="openImageViewer(this.src)" style="width: 120px; height: 120px; border-radius: 8px; object-fit: cover; box-shadow: 0 4px 12px rgba(0,0,0,0.5);">
                 <div style="flex:1; min-width:0;">
                     <div id="rel-type" style="font-size:11px; color:var(--text-sub); text-transform:uppercase; letter-spacing:1px; margin-bottom:4px;">Альбом</div>
                     <h1 id="rel-title" style="margin: 0 0 4px; font-size: 20px; line-height: 1.2;">Название</h1>
