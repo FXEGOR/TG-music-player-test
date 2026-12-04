@@ -148,6 +148,40 @@
         .modal-action-btn:active {
             background: rgba(255, 255, 255, 0.08);
         }
+
+        /* Стили для сетки плейлистов */
+        .playlists-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            padding-top: 10px;
+        }
+        .playlist-grid-item {
+            display: flex;
+            flex-direction: column;
+            cursor: pointer;
+        }
+        .playlist-grid-item img {
+            width: 100%;
+            aspect-ratio: 1/1;
+            object-fit: cover;
+            border-radius: 12px;
+            margin-bottom: 8px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+        }
+        .playlist-grid-item .pl-title {
+            font-weight: 600;
+            font-size: 14px;
+            margin-bottom: 2px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .playlist-grid-item .pl-sub {
+            font-size: 12px;
+            color: var(--text-sub);
+        }
         
     </style>
 </head>
