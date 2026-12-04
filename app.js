@@ -143,7 +143,13 @@ function onAddClick() {
     }
 }
 function renderCurrentTab() { 
-    if (activeTab === 'media') renderMediaList(); 
+    if (activeTab === 'media') {
+        if (currentPl === 'playlists') {
+            renderPlaylistsGrid(); // Если мы в плейлистах — ищем по плейлистам
+        } else {
+            renderMediaList(); // В остальных случаях — по трекам
+        }
+    } 
     else if (activeTab === 'notes') renderNotesList(); 
 }
 
@@ -274,7 +280,6 @@ function saveYtVideo() {
 // --- МЕДИА ---
 function selectMediaSection(id, name) {
     currentPl = id;
-    document.getElementById('media-sub-title').innerText = name;
     var box = document.getElementById('media-list');
     box.innerHTML = '';
 
@@ -282,21 +287,22 @@ function selectMediaSection(id, name) {
     var isSubPage = (id === 'playlists' || id === 'recent');
     
     if (isSubPage) {
-        document.getElementById('page-title').style.display = 'none';
+        document.querySelector('.header').style.display = 'none'; // Скрываем главную шапку "Медиа"
         document.getElementById('vmp-playlists').style.display = 'none';
         document.getElementById('media-main-header').style.display = 'none';
-        document.getElementById('media-back-header').style.display = 'flex';
+        
+        document.getElementById('media-back-header').style.display = 'flex'; // Показываем шапку подстраницы
         document.getElementById('media-back-title').innerText = name;
     } else {
-        document.getElementById('page-title').style.display = 'block';
+        document.querySelector('.header').style.display = 'flex'; // Возвращаем главную шапку
         document.getElementById('vmp-playlists').style.display = 'grid';
         document.getElementById('media-main-header').style.display = 'flex';
+        
         document.getElementById('media-back-header').style.display = 'none';
         document.getElementById('media-sub-title').innerText = name;
     }
 
     // --- ОТРИСОВКА КОНТЕНТА ---
-
     if (id === 'recent') {
         if (recentTracks.length === 0) {
             box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Вы пока ничего не слушали.</div>';
@@ -312,184 +318,57 @@ function selectMediaSection(id, name) {
     } 
     
     if (id === 'playlists') {
-        if (!userPlaylists) userPlaylists = [];
-
-        if (userPlaylists.length === 0) {
-            var emptyMsg = document.createElement('div');
-            emptyMsg.style.cssText = 'text-align:center; color:var(--text-sub); font-size:13px; padding-top:20px;';
-            emptyMsg.innerText = 'У вас пока нет плейлистов. Нажмите "+" сверху, чтобы создать.';
-            box.appendChild(emptyMsg);
-            return;
-        }
-
-        var grid = document.createElement('div');
-        grid.className = 'playlists-grid';
-
-        userPlaylists.forEach(function(pl) {
-            var d = document.createElement('div');
-            d.className = 'playlist-grid-item';
-            
-            var count = pl.tracks ? pl.tracks.length : 0;
-            var imgSrc = pl.cover || defaultCover;
-            
-            d.innerHTML = `
-                <img src="${imgSrc}">
-                <div class="pl-title">${pl.name}</div>
-                <div class="pl-sub">${count} треков</div>
-            `;
-            
-            d.onclick = function() { openPlaylistDetails(pl.id); };
-            grid.appendChild(d);
-        });
-        
-        box.appendChild(grid);
+        renderPlaylistsGrid(); // Вызываем новую функцию отрисовки сетки
         return;
     }
 
-    // Стандартный режим ("Все треки")
+    // Стандартный режим
     currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
 }
 
-// Функция для кнопки "Назад"
-function backToMainMedia() {
-    selectMediaSection('all', 'Все треки');
-}
-
-function renderMediaList() {
+// --- НОВАЯ ФУНКЦИЯ ДЛЯ ОТРИСОВКИ СЕТКИ ПЛЕЙЛИСТОВ С УЧЕТОМ ПОИСКА ---
+function renderPlaylistsGrid() {
     var box = document.getElementById('media-list');
     box.innerHTML = '';
+    if (!userPlaylists) userPlaylists = [];
+
     var q = document.getElementById('search-input').value.toLowerCase().trim();
-    var list = !q ? currentList : currentList.filter(function(x) { return cleanName(x.title).toLowerCase().indexOf(q) !== -1; });
+    var filteredPlaylists = userPlaylists;
     
-    list.forEach(function(x) {
-        var rIdx = currentList.indexOf(x), d = document.createElement('div');
-        var isCur = (x.type === 'audio' && audio.src && decodeURI(audio.src).indexOf(x.url) !== -1) || (x.type === 'yt' && ytFrame.src && ytFrame.src.indexOf(x.ytId.split('_').pop()) !== -1);
-        d.className = 'track-item' + (isCur ? ' active' : '');
-        d.style.position = 'relative'; // Важно для позиционирования меню
-        
-        var img = document.createElement('img');
-        img.className = 't-img'; img.loading = 'lazy'; img.src = x.cover ? x.cover : defaultCover;
-        d.appendChild(img);
-        
-        var sp = document.createElement('span');
-        sp.textContent = cleanName(x.title); sp.style.cssText = 'flex:1; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
-        d.appendChild(sp);
-        
-        // Кнопка Три точки
-        var dots = document.createElement('button');
-        dots.innerHTML = '⋮';
-        dots.style.cssText = 'background:none; border:none; color:var(--text-sub); font-size:20px; padding:0 8px; cursor:pointer; font-weight:bold;';
-        dots.onclick = function(e) {
-            e.stopPropagation(); // Чтобы не запускался трек
-            openTrackActions(x);
-        };
-        d.appendChild(dots);
-        
-        d.onclick = function() { play(rIdx); };
-        box.appendChild(d);
-    });
-}
+    // Если есть поисковый запрос, фильтруем плейлисты
+    if (q) {
+        filteredPlaylists = userPlaylists.filter(function(pl) {
+            return pl.name.toLowerCase().indexOf(q) !== -1;
+        });
+    }
 
-function setNoteFilter(st, btn) {
-    noteFilter = st;
-    document.querySelectorAll('#note-pills .pill').forEach(function(b) { b.classList.remove('active'); });
-    if (btn) btn.classList.add('active');
-    renderNotesList();
-}
+    if (filteredPlaylists.length === 0) {
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); font-size:13px; padding-top:20px;">Ничего не найдено (или у вас нет плейлистов).</div>';
+        return;
+    }
 
-function toggleNoteView() {
-    noteGrid = !noteGrid;
-    document.getElementById('notes-list').classList.toggle('grid-view', noteGrid);
-    document.getElementById('view-btn').innerText = noteGrid ? '☰' : '⊞';
-    renderNotesList();
-}
+    var grid = document.createElement('div');
+    grid.className = 'playlists-grid';
 
-function renderNotesList() {
-    var box = document.getElementById('notes-list');
-    box.innerHTML = '';
-    var q = document.getElementById('search-input').value.toLowerCase().trim();
-    var notes = tracks.filter(function(x) {
-        if (x.type !== 'note') return false;
-        var st = x.status || (x.done ? 'done' : 'plan');
-        if (noteFilter !== 'all' && st !== noteFilter) return false;
-        if (q && cleanName(x.title).toLowerCase().indexOf(q) === -1 && (!x.artist || x.artist.toLowerCase().indexOf(q) === -1)) return false;
-        return true;
-    });
-    notes.forEach(function(x) {
-        var stKey = x.status || (x.done ? 'done' : 'plan'), stObj = statusMap[stKey] || statusMap.plan;
+    filteredPlaylists.forEach(function(pl) {
         var d = document.createElement('div');
-        d.className = 'track-item'; d.style.borderLeft = '4px solid ' + stObj.color;
+        d.className = 'playlist-grid-item';
         
-        var covSrc = x.cover ? x.cover : defaultCover;
-        var img = document.createElement('img');
-        img.className = 't-img note-cover-img'; img.src = covSrc; img.loading = 'lazy';
-        d.appendChild(img);
-
-        var info = document.createElement('div');
-        info.style.cssText = 'flex:1; min-width:0; width:100%;';
-        var top = document.createElement('div');
-        top.style.cssText = 'font-weight:700; font-size:14px; margin-bottom:4px;';
-        top.textContent = cleanName(x.title) + (x.score ? '  ★ ' + x.score + '/10' : '');
-        var sub = document.createElement('div');
-        sub.style.cssText = 'font-size:12px; color:var(--text-sub);';
-        sub.textContent = stObj.label + (x.artist ? ' • ' + x.artist : '');
-        info.appendChild(top); info.appendChild(sub); d.appendChild(info);
-        var act = document.createElement('div');
-        act.style.cssText = 'display:flex; align-items:center; gap:2px;';
-        if (x.url) {
-            var a = document.createElement('a');
-            a.href = x.url; a.target = '_blank'; a.innerText = '🔗'; a.style.cssText = 'text-decoration:none; font-size:17px; padding:6px;';
-            a.onclick = function(e) { e.stopPropagation(); };
-            act.appendChild(a);
-        }
-                d.style.position = 'relative';
-
-        var dots = document.createElement('button');
-        dots.className = 'dots-btn';
-        dots.textContent = '⋮';
-
-        var menu = document.createElement('div');
-        menu.className = 'card-menu';
-
-        var itemEdit = document.createElement('button');
-        itemEdit.className = 'card-menu-item';
-        itemEdit.textContent = '✏️ Редактировать';
-        itemEdit.onclick = function(e) {
-            e.stopPropagation();
-            menu.classList.remove('open');
-            editNote(x.id);
-        };
-
-        var itemDel = document.createElement('button');
-        itemDel.className = 'card-menu-item';
-        itemDel.style.color = '#ef4444';
-        itemDel.textContent = '✖ Удалить';
-        itemDel.onclick = function(e) {
-            e.stopPropagation();
-            menu.className = 'card-menu';
-            deleteNote(x.id);
-        };
-
-        menu.appendChild(itemEdit);
-        menu.appendChild(itemDel);
-
-        dots.onclick = function(e) {
-            e.stopPropagation();
-            var isOpen = menu.classList.contains('open');
-            document.querySelectorAll('.card-menu.open').forEach(function(m) {
-                m.classList.remove('open');
-            });
-            if (!isOpen) menu.classList.add('open');
-        };
-
-        act.appendChild(dots);
-        d.appendChild(act);
-        d.appendChild(menu);
-        d.onclick = function() { openReleaseDetails(x.id); };
-        box.appendChild(d);
-
+        var count = pl.tracks ? pl.tracks.length : 0;
+        var imgSrc = pl.cover || defaultCover;
+        
+        d.innerHTML = `
+            <img src="${imgSrc}">
+            <div class="pl-title">${pl.name}</div>
+            <div class="pl-sub">${count} треков</div>
+        `;
+        
+        d.onclick = function() { openPlaylistDetails(pl.id); };
+        grid.appendChild(d);
     });
+    
+    box.appendChild(grid);
 }
 
 // --- ПЛЕЕР ---
