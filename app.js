@@ -1341,7 +1341,7 @@ function taDeleteTrack() {
 
 // --- ЛОГИКА ПЛЕЙЛИСТОВ ---
 <!-- МОДАЛКА СОЗДАНИЯ ПЛЕЙЛИСТА -->
-    <div class="modal" id="playlist-modal">
+<div class="modal" id="playlist-modal">
         <div class="modal-card">
             <h3 style="margin-top:0;">Новый плейлист</h3>
             <input type="text" id="playlist-name-input" placeholder="Название (например: Для тренировки)">
