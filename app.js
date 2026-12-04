@@ -133,7 +133,15 @@ function toggleSearch() {
     else { document.getElementById('search-input').value = ''; renderCurrentTab(); }
 }
 
-function onAddClick() { if (activeTab === 'notes') openNoteModal(); else openVideoModal(); }
+function onAddClick() { 
+    if (activeTab === 'notes') {
+        openNoteModal(); 
+    } else if (currentPl === 'playlists') {
+        openPlaylistModal(); // Если мы в плейлистах — создаем плейлист
+    } else {
+        openVideoModal(); // В остальных случаях — добавляем видео/аудио
+    }
+}
 function renderCurrentTab() { 
     if (activeTab === 'media') renderMediaList(); 
     else if (activeTab === 'notes') renderNotesList(); 
@@ -309,22 +317,6 @@ function selectMediaSection(id, name) {
         return;
     }
     
-    if (id === 'playlists') {
-        if (!userPlaylists) userPlaylists = [];
-
-        var createBtn = document.createElement('div');
-        createBtn.style.cssText = 'text-align:center; padding: 10px; margin-bottom: 10px;';
-        createBtn.innerHTML = '<button class="btn-accent" onclick="openPlaylistModal()">+ Создать плейлист</button>';
-        box.appendChild(createBtn);
-
-        if (userPlaylists.length === 0) {
-            var emptyMsg = document.createElement('div');
-            emptyMsg.style.cssText = 'text-align:center; color:var(--text-sub); font-size:13px; padding-top:10px;';
-            emptyMsg.innerText = 'У вас пока нет плейлистов.';
-            box.appendChild(emptyMsg);
-            return;
-        }
-
         userPlaylists.forEach(function(pl) {
             var d = document.createElement('div');
             d.className = 'track-item';
@@ -332,16 +324,21 @@ function selectMediaSection(id, name) {
             
             var count = pl.tracks ? pl.tracks.length : 0;
             
-            d.innerHTML = `
-                <div style="display:flex; align-items:center; gap:12px;">
-                    <div style="width:44px; height:44px; background:var(--bg-bar); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px;">🎵</div>
-                    <div>
-                        <div style="font-weight:600; font-size:14px;">${pl.name}</div>
-                        <div style="font-size:11px; color:var(--text-sub);">${count} треков</div>
-                    </div>
-                </div>
-                <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
-            `;
+    // Проверяем, есть ли ссылка на обложку. Если есть - рисуем картинку, если нет - рисуем иконку ноты
+    var imgHtml = pl.cover 
+        ? `<img src="${pl.cover}" style="width:44px; height:44px; border-radius:8px; object-fit:cover;">` 
+        : `<div style="width:44px; height:44px; background:var(--bg-bar); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:20px;">🎵</div>`;
+
+    d.innerHTML = `
+        <div style="display:flex; align-items:center; gap:12px;">
+            ${imgHtml}
+            <div>
+                <div style="font-weight:600; font-size:14px;">${pl.name}</div>
+                <div style="font-size:11px; color:var(--text-sub);">${count} треков</div>
+            </div>
+        </div>
+        <button class="icon-btn" onclick="event.stopPropagation(); deletePlaylist('${pl.id}')" style="color:#ef4444;">✕</button>
+    `;
             
             // При клике на плейлист открываем его содержимое
             d.onclick = function() { openPlaylistDetails(pl.id); };
@@ -1476,8 +1473,8 @@ function closePlaylistModal() {
 }
 
 function saveNewPlaylist() {
-    var inputEl = document.getElementById('playlist-name-input');
-    var name = inputEl ? inputEl.value.trim() : '';
+    var name = document.getElementById('playlist-name-input').value.trim();
+    var coverUrl = document.getElementById('playlist-cover-input').value.trim();
     if (!name) { alert('Введите название!'); return; }
 
     if (!userPlaylists) userPlaylists = [];
@@ -1485,8 +1482,16 @@ function saveNewPlaylist() {
     var newPl = {
         id: 'pl_' + Date.now(),
         name: name,
+        cover: coverUrl || '', // Сохраняем ссылку
         tracks: [] 
     };
+
+    userPlaylists.push(newPl);
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    
+    closePlaylistModal();
+    selectMediaSection('playlists', 'Плейлисты'); 
+}
 
     userPlaylists.push(newPl);
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
