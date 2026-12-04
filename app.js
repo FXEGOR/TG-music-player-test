@@ -311,15 +311,40 @@ function selectMediaSection(id, name) {
     } 
     
     if (id === 'playlists') {
-        if (!userPlaylists) userPlaylists = [];
+    if (!userPlaylists) userPlaylists = [];
 
-        if (userPlaylists.length === 0) {
+    if (userPlaylists.length === 0) {
             var emptyMsg = document.createElement('div');
-            emptyMsg.style.cssText = 'text-align:center; color:var(--text-sub); font-size:13px; padding-top:10px;';
+            emptyMsg.style.cssText = 'text-align:center; color:var(--text-sub); font-size:13px; padding-top:20px;';
             emptyMsg.innerText = 'У вас пока нет плейлистов. Нажмите "+" сверху, чтобы создать.';
             box.appendChild(emptyMsg);
             return;
         }
+
+        // Создаем контейнер сетки
+        var grid = document.createElement('div');
+        grid.className = 'playlists-grid';
+
+        userPlaylists.forEach(function(pl) {
+            var d = document.createElement('div');
+            d.className = 'playlist-grid-item';
+            
+            var count = pl.tracks ? pl.tracks.length : 0;
+            var imgSrc = pl.cover || defaultCover;
+            
+            d.innerHTML = `
+                <img src="${imgSrc}">
+                <div class="pl-title">${pl.name}</div>
+                <div class="pl-sub">${count} треков</div>
+            `;
+            
+            d.onclick = function() { openPlaylistDetails(pl.id); };
+            grid.appendChild(d);
+        });
+        
+        box.appendChild(grid);
+        return;
+    }
 
         userPlaylists.forEach(function(pl) {
             var d = document.createElement('div');
@@ -1517,24 +1542,43 @@ function openPlaylistDetails(id) {
     if (!pl) return;
     
     currentPl = id;
-    document.getElementById('media-sub-title').innerText = pl.name;
+    // Меняем заголовок в шапке (стрелочка уже есть)
+    document.getElementById('media-back-title').innerText = pl.name;
+    
     var box = document.getElementById('media-list');
     box.innerHTML = '';
+
+    // --- ШАПКА ПЛЕЙЛИСТА (как в VK) ---
+    var coverSrc = pl.cover || defaultCover;
+    var trackCount = pl.tracks ? pl.tracks.length : 0;
     
-    // Кнопка Назад
-    var backBtn = document.createElement('div');
-    backBtn.innerHTML = '<button class="btn-dark" style="width:100%; margin-bottom:10px;" onclick="selectMediaSection(\'playlists\', \'Плейлисты\')">← Назад к плейлистам</button>';
-    box.appendChild(backBtn);
-    
+    var header = document.createElement('div');
+    header.style.cssText = 'text-align:center; margin-bottom: 25px; margin-top: 10px;';
+    header.innerHTML = `
+        <img src="${coverSrc}" style="width: 160px; height: 160px; border-radius: 12px; object-fit: cover; box-shadow: 0 8px 24px rgba(0,0,0,0.5); margin-bottom: 15px;">
+        <h2 style="margin: 0 0 5px; font-size: 24px;">${pl.name}</h2>
+        <div style="font-size: 13px; color: var(--text-sub); margin-bottom: 15px;">${trackCount} треков</div>
+        
+        <!-- Кнопки управления -->
+        <div style="display:flex; justify-content:center; gap:15px; align-items:center;">
+            <button class="icon-btn" onclick="shufflePlaylist('${pl.id}')" style="background:var(--bg-card); width:50px; height:50px; border-radius:50%; font-size:20px;">🔀</button>
+            <button class="btn-accent" onclick="playPlaylist('${pl.id}')" style="width:60px; height:60px; border-radius:50%; font-size:24px; display:flex; align-items:center; justify-content:center;">▶</button>
+            
+            <!-- ВОТ ТА САМАЯ КНОПКА С ТРЕМЯ ТОЧКАМИ -->
+            <button class="icon-btn" onclick="openPlaylistSettings('${pl.id}')" style="background:var(--bg-card); width:50px; height:50px; border-radius:50%; font-size:20px;">⋮</button>
+        </div>
+    `;
+    box.appendChild(header);
+
+    // --- СПИСОК ТРЕКОВ ---
     if (!pl.tracks || pl.tracks.length === 0) {
         var empty = document.createElement('div');
         empty.style.cssText = 'text-align:center; color:var(--text-sub); padding:20px;';
-        empty.innerText = 'В этом плейлисте пока нет треков.\nДобавьте их через три точки (⋮) в разделе Медиа.';
+        empty.innerText = 'В этом плейлисте пока нет треков.';
         box.appendChild(empty);
         return;
     }
     
-    // Список треков плейлиста
     currentList = pl.tracks;
     
     pl.tracks.forEach(function(x, index) {
@@ -1549,7 +1593,6 @@ function openPlaylistDetails(id) {
         sp.textContent = cleanName(x.title); sp.style.cssText = 'flex:1; font-size:14px;';
         d.appendChild(sp);
         
-        // Кнопка удаления из плейлиста
         var delBtn = document.createElement('button');
         delBtn.innerText = '✖'; delBtn.style.cssText = 'background:none; border:none; color:#777; font-size:16px; padding:6px; cursor:pointer;';
         delBtn.onclick = function(e) {
@@ -1561,6 +1604,22 @@ function openPlaylistDetails(id) {
         d.onclick = function() { play(index); };
         box.appendChild(d);
     });
+}
+
+// Функция, которая открывается по клику на три точки внутри плейлиста
+function openPlaylistSettings(id) {
+    var pl = userPlaylists.find(function(p) { return p.id === id; });
+    if (!pl) return;
+
+    document.getElementById('confirm-text').textContent = 'Удалить плейлист «' + pl.name + '»?';
+    document.getElementById('confirm-modal').style.display = 'flex';
+    
+    document.getElementById('confirm-ok-btn').onclick = function() {
+        userPlaylists = userPlaylists.filter(function(p) { return p.id !== id; });
+        localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+        closeConfirmModal();
+        selectMediaSection('playlists', 'Плейлисты'); // Возвращаемся к сетке
+    };
 }
 
 // Удаление трека ИЗ плейлиста
