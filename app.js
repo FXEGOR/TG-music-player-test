@@ -1497,7 +1497,6 @@ function saveNewPlaylist() {
     
     closePlaylistModal();
     selectMediaSection('playlists', 'Плейлисты'); 
-}
 
 function deletePlaylist(id) {
     var pl = userPlaylists.find(function(p) { return p.id === id; });
