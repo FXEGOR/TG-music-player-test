@@ -482,7 +482,16 @@ function toggleRepeat() {
     }
 }
 audio.addEventListener('ended', function() { if (repeatMode === 2) { audio.currentTime = 0; audio.play(); } else nextTrack(); });
-   audio.addEventListener('timeupdate', function() {
+audio.addEventListener('timeupdate', function() {
+    if (!audio.duration) return;
+    
+    // --- СОХРАНЯЕМ ДЛИТЕЛЬНОСТЬ ---
+    if (currentList && currentList[idx] && !currentList[idx].duration) {
+        currentList[idx].duration = Math.round(audio.duration);
+    }
+    var pct = (audio.currentTime / audio.duration) * 100;
+    document.getElementById('big-seek').value = pct;
+    
     if (!audio.duration) return;
     var pct = (audio.currentTime / audio.duration) * 100;
     document.getElementById('big-seek').value = pct;
@@ -945,9 +954,37 @@ function renderQueueList() {
         return;
     }
 
-    stats.innerText = currentList.length + ' треков';
+    // --- УМНЫЙ ПОДСЧЕТ ВРЕМЕНИ ---
+    var totalDuration = 0;
+    var knownCount = 0;
 
-    // Ограничиваем отрисовку, чтобы не повесить браузер (макс 100 треков)
+    currentList.forEach(function(x) {
+        if (x.duration && !isNaN(x.duration)) { 
+            totalDuration += x.duration;
+            knownCount++;
+        }
+    });
+
+    var timeStr = '';
+    
+    // 1. Если мы знаем ВСЕ треки (100%)
+    if (knownCount === currentList.length) {
+        timeStr = ' • ' + formatDuration(totalDuration);
+    } 
+    // 2. Если мы знаем время ХОТЯ БЫ ОДНОГО трека
+    else if (knownCount > 0) {
+        var avgTime = totalDuration / knownCount;
+        var estimatedTotal = avgTime * currentList.length;
+        timeStr = ' • ~' + formatDuration(estimatedTotal); // Тильда означает "примерно"
+    } 
+    // 3. Если мы вообще ничего не знаем
+    else {
+        timeStr = ' • Время неизвестно';
+    }
+
+    stats.innerText = currentList.length + ' треков' + timeStr;
+    // --------------------------------
+
     var limit = Math.min(currentList.length, 100);
 
     for (var i = 0; i < limit; i++) {
@@ -968,8 +1005,12 @@ function renderQueueList() {
             
             var info = document.createElement('div');
             info.style.cssText = 'flex:1; min-width:0;';
+            
+            // Показываем время у конкретного трека, только если мы его знаем
+            var trackDur = (x.duration && !isNaN(x.duration)) ? ' • ' + formatDuration(x.duration) : '';
+            
             info.innerHTML = '<div style="font-size:14px; font-weight:600; color:' + (isCur ? 'var(--accent)' : 'var(--text-main)') + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + cleanName(x.title) + '</div>' +
-                             '<div style="font-size:12px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (x.artist || 'Исполнитель') + '</div>';
+                             '<div style="font-size:12px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (x.artist || 'Исполнитель') + trackDur + '</div>';
             
             d.appendChild(num);
             d.appendChild(img);
@@ -977,7 +1018,7 @@ function renderQueueList() {
             
             d.onclick = function() {
                 play(index);
-                closeQueue(); // Закрываем очередь после выбора
+                closeQueue();
             };
             
             box.appendChild(d);
