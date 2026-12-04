@@ -1122,4 +1122,49 @@ setTimeout(function() {
     handleSwipe('queue-modal', null, closeQueue); // На очереди свайп вправо закрывает её
 }, 1000);
 
+// --- ПОЛНОЕ УДАЛЕНИЕ ТРЕКА ИЗ БИБЛИОТЕКИ (Из плеера) ---
+function deleteCurrentTrack() {
+    var track = currentList[idx];
+    if (!track) return;
+
+    // Используем наше кастомное окно подтверждения
+    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» насовсем?';
+    document.getElementById('confirm-modal').style.display = 'flex';
+
+    document.getElementById('confirm-ok-btn').onclick = function() {
+        // 1. Удаляем из сохраненных заметок (если это карточка)
+        if (track.id) {
+            savedTracks = savedTracks.filter(function(t) { return String(t.id) !== String(track.id); });
+            saveCloudTracks();
+        }
+        
+        // 2. Удаляем из локальных файлов (если трек добавлен с устройства)
+        if (track.pl === 'local' && typeof localSessionTracks !== 'undefined') {
+            localSessionTracks = localSessionTracks.filter(function(t) { return t.url !== track.url; });
+        }
+
+        // 3. Удаляем из текущей очереди
+        currentList.splice(idx, 1);
+
+        // 4. Логика переключения после удаления
+        if (currentList.length === 0) {
+            // Если очередь пуста — полностью выключаем плеер
+            closeMiniPlayer();
+            closeFull();
+        } else {
+            // Если есть еще треки, включаем следующий (или первый)
+            if (idx >= currentList.length) idx = 0;
+            play(idx);
+        }
+
+        // 5. Обновляем списки в фоне
+        tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
+        if (typeof renderMediaList === 'function') renderMediaList();
+        if (typeof renderNotesList === 'function') renderNotesList();
+        
+        // 6. Закрываем окно подтверждения и обновляем UI
+        closeConfirmModal();
+    };
+}
+
 init();
