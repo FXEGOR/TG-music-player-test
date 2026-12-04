@@ -479,6 +479,18 @@
             <button class="btn-dark" style="width:100%; margin-top: 10px; padding: 12px;" onclick="closeTrackActions()">Отмена</button>
         </div>
     </div>
+
+    <!-- МОДАЛКА СОЗДАНИЯ ПЛЕЙЛИСТА -->
+    <div class="modal" id="playlist-modal">
+        <div class="modal-card">
+            <h3 style="margin-top:0;">Новый плейлист</h3>
+            <input type="text" id="playlist-name-input" placeholder="Название (например: Для тренировки)">
+            <div style="display:flex; gap:10px; justify-content:flex-end;">
+                <button class="btn-dark" onclick="closePlaylistModal()">Отмена</button>
+                <button class="btn-accent" onclick="saveNewPlaylist()">Создать</button>
+            </div>
+        </div>
+    </div>
     
     <audio id="audio"></audio>
     <script src="https://vk.com/js/api/openapi.js?169"></script>
