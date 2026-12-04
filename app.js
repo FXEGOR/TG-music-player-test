@@ -347,8 +347,8 @@ function selectMediaSection(id, name) {
         return;
     }
 
-    // Стандартный режим ("Все треки")
-    currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
+// Стандартный режим ("Все треки")
+currentList = (id === 'all') ? tracks.filter(function(x) { return x.type !== 'note'; }) : tracks.filter(function(x) { return x.pl === id; });
     renderMediaList();
 }
 
