@@ -943,6 +943,15 @@ function closeQueue() {
     document.getElementById('queue-modal').classList.remove('open');
 }
 
+function formatDuration(seconds) {
+    if (!seconds || isNaN(seconds)) return '';
+    if (seconds < 60) return Math.round(seconds) + ' сек.';
+    var hours = Math.floor(seconds / 3600);
+    var minutes = Math.floor((seconds % 3600) / 60);
+    if (hours > 0) return hours + ' ч. ' + minutes + ' мин.';
+    return minutes + ' мин.';
+}
+
 function renderQueueList() {
     var box = document.getElementById('queue-list');
     var stats = document.getElementById('queue-stats');
