@@ -956,18 +956,15 @@ function renderQueueList() {
     var box = document.getElementById('queue-list');
     var stats = document.getElementById('queue-stats');
     
-    if (!box || !stats) return; // Защита от ошибок
-    
+    if (!box || !stats) return;
     box.innerHTML = '';
     
-    // Если очередь пуста — показываем текст и выходим
     if (!currentList || !currentList.length) {
         box.innerHTML = '<div style="text-align:center; color:var(--text-sub); margin-top:40px; font-size:14px;">Очередь пуста.<br>Включите любой трек в разделе «Медиа».</div>';
         stats.innerText = '0 треков';
         return;
     }
 
-    // --- УМНЫЙ ПОДСЧЕТ ВРЕМЕНИ ---
     var totalDuration = 0;
     var knownCount = 0;
 
@@ -990,7 +987,6 @@ function renderQueueList() {
     }
 
     stats.innerText = currentList.length + ' треков' + timeStr;
-    // --------------------------------
 
     var limit = Math.min(currentList.length, 100);
 
@@ -1018,9 +1014,20 @@ function renderQueueList() {
             info.innerHTML = '<div style="font-size:14px; font-weight:600; color:' + (isCur ? 'var(--accent)' : 'var(--text-main)') + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + cleanName(x.title) + '</div>' +
                              '<div style="font-size:12px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (x.artist || 'Исполнитель') + trackDur + '</div>';
             
+            // --- КНОПКА УДАЛЕНИЯ ---
+            var delBtn = document.createElement('button');
+            delBtn.innerHTML = '✖'; // Можешь заменить на 🗑 или 🤍
+            delBtn.style.cssText = 'background:none; border:none; color:var(--text-sub); font-size:16px; padding:8px; cursor:pointer;';
+            delBtn.onclick = function(e) {
+                e.stopPropagation(); // Чтобы не запускался трек при клике на крестик
+                askDeleteFromQueue(index);
+            };
+            // ------------------------
+
             d.appendChild(num);
             d.appendChild(img);
             d.appendChild(info);
+            d.appendChild(delBtn); // Добавляем кнопку в строку
             
             d.onclick = function() {
                 play(index);
