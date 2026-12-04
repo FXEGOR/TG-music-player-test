@@ -862,6 +862,8 @@ function setMiniClose(show) {
     if (bOff) bOff.classList.toggle('active', !show);
 }
 
+var tgMediaTracks = [];
+var tgCoverCache = JSON.parse(localStorage.getItem('fx_tg_covers') || '{}');
 function loadTgMedia() {
     var uid = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user)
         ? Telegram.WebApp.initDataUnsafe.user.id : 'test_user';
@@ -883,7 +885,7 @@ function loadTgMedia() {
                 if (typeof selectMediaSection === 'function') {
                     selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
               }
-
+}).catch(function() {});
 var tgVidEl = document.getElementById('tg-video');
 if (tgVidEl) {
     tgVidEl.addEventListener('ended', function() {
