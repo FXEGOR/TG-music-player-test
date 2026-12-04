@@ -1046,6 +1046,50 @@ function renderQueueList() {
     }
 }
 
+// --- УДАЛЕНИЕ ИЗ ОЧЕРЕДИ ---
+function askDeleteFromQueue(index) {
+    var track = currentList[index];
+    if (!track) return;
+
+    // Используем существующее окно подтверждения
+    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» из очереди?';
+    document.getElementById('confirm-modal').style.display = 'flex';
+
+    // Привязываем действие к кнопке "Удалить" в модалке
+    document.getElementById('confirm-ok-btn').onclick = function() {
+        removeFromQueue(index);
+        closeConfirmModal();
+    };
+}
+
+function removeFromQueue(index) {
+    if (index < 0 || index >= currentList.length) return;
+
+    // 1. Удаляем трек из массива
+    currentList.splice(index, 1);
+
+    // 2. Корректируем индексы
+    if (index < idx) {
+        // Если удалили трек, который был ВЫШЕ играющего, сдвигаем текущий индекс
+        idx--;
+    } else if (index === idx) {
+        // Если удалили трек, который ИГРАЕТ СЕЙЧАС
+        if (currentList.length === 0) {
+            // Если очередь опустела — выключаем плеер
+            closeMiniPlayer();
+            closeQueue(); // Закрываем экран очереди
+            return;
+        } else {
+            // Если есть еще треки — запускаем следующий (или первый, если это был конец)
+            if (idx >= currentList.length) idx = 0;
+            play(idx);
+        }
+    }
+
+    // 3. Обновляем интерфейс очереди
+    renderQueueList();
+}
+
 // --- СВАЙПЫ ---
 var touchStartX = 0;
 var touchEndX = 0;
