@@ -203,9 +203,17 @@
     <div id="tab-media" style="display:none;">
         
         <!-- ШАПКА ПОДСТРАНИЦЫ (Стрелочка назад + Заголовок) -->
-        <div id="media-back-header" style="display:none; align-items:center; margin-bottom: 15px; gap: 10px;">
-            <button class="icon-btn" onclick="backToMainMedia()" style="font-size:28px; padding:0 10px 0 0;">←</button>
-            <h2 id="media-back-title" style="margin:0; font-size:22px;">Плейлисты</h2>
+        <div id="media-back-header" style="display:none; justify-content:space-between; align-items:center; margin-bottom: 12px; height: 38px;">
+            <!-- Левая часть: Стрелка и Заголовок -->
+            <div style="display:flex; align-items:center; gap: 5px;">
+                <button class="icon-btn" onclick="backToMainMedia()" style="font-size:26px; padding:0 5px 0 0;">←</button>
+                <h2 id="media-back-title" style="margin:0; font-size:22px;">Плейлисты</h2>
+            </div>
+            <!-- Правая часть: Кнопки + и Поиск -->
+            <div style="display:flex; gap:8px;">
+                <button class="h-btn accent" onclick="onAddClick()">＋</button>
+                <button class="h-btn" onclick="toggleSearch()">🔍</button>
+            </div>
         </div>
 
         <!-- ВЕРХНИЕ 2 КАРТОЧКИ (Скрываются внутри подстраницы) -->
