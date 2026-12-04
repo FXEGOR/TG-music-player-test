@@ -280,6 +280,21 @@ function saveYtVideo() {
     closeVideoModal(); selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
 }
 
+// --- ПЕРЕКЛЮЧЕНИЕ ВИДА ЗАМЕТОК (Список / Сетка) ---
+function toggleNoteView() {
+    noteGrid = !noteGrid;
+    document.getElementById('notes-list').classList.toggle('grid-view', noteGrid);
+    document.getElementById('view-btn').innerText = noteGrid ? '☰' : '⊞';
+    renderNotesList();
+}
+
+function setNoteFilter(st, btn) {
+    noteFilter = st;
+    document.querySelectorAll('#note-pills .pill').forEach(function(b) { b.classList.remove('active'); });
+    if (btn) btn.classList.add('active');
+    renderNotesList();
+}
+
 function renderNotesList() {
     var box = document.getElementById('notes-list');
     if(!box) return;
