@@ -8,7 +8,14 @@ var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
-var userPlaylists = JSON.parse(localStorage.getItem('fx_playlists') || '[]');
+// Загружаем плейлисты
+var rawPlaylists = JSON.parse(localStorage.getItem('fx_playlists') || '[]');
+// Оставляем только те, у которых есть имя и оно не равно "undefined"
+var userPlaylists = rawPlaylists.filter(function(pl) {
+    return pl.name && pl.name !== 'undefined' && pl.name !== '';
+});
+// Перезаписываем очищенный список обратно в память
+localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 var activeTab = 'media', currentPl = 'all', currentList = [], noteFilter = 'all', noteGrid = false, idx = 0, repeatMode = 0;
 var audio = document.getElementById('audio'), ytBox = document.getElementById('yt-container'), ytFrame = document.getElementById('yt-frame');
 var vkPlayerObj = null;
