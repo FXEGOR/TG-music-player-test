@@ -268,6 +268,15 @@ function deleteNote(id) {
     };
 }
 
+// --- УДАЛЕНИЕ ЗАМЕТКИ ИЗ КАРТОЧКИ RYM ---
+function deleteNoteFromDetails() {
+    // 1. Закрываем карточку
+    closeReleaseDetails(); 
+    
+    // 2. Вызываем существующую функцию удаления (она покажет окно подтверждения "Точно удалить?")
+    deleteNote(currentReleaseId); 
+}
+
 function deleteVideo(vid) { savedTracks = savedTracks.filter(function(t) { return t.ytId !== vid; }); saveCloudTracks(); tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks); selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText); }
 
 function saveYtVideo() {
@@ -339,10 +348,6 @@ function renderNotesList() {
         ed.innerText = '✏️'; ed.style.cssText = 'background:none; border:none; font-size:16px; padding:6px; cursor:pointer;';
         ed.onclick = function(e) { e.stopPropagation(); editNote(x.id); };
         act.appendChild(ed);
-        var dl = document.createElement('button');
-        dl.innerText = '✖'; dl.style.cssText = 'background:none; border:none; color:#777; font-size:16px; padding:6px; cursor:pointer;';
-        dl.onclick = function(e) { e.stopPropagation(); deleteNote(x.id); };
-        act.appendChild(dl);
         
         d.appendChild(act); 
         d.onclick = function() { openReleaseDetails(x.id); };
