@@ -1495,12 +1495,6 @@ function saveNewPlaylist() {
     selectMediaSection('playlists', 'Плейлисты'); 
 }
 
-    userPlaylists.push(newPl);
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
-    
-    closePlaylistModal();
-    selectMediaSection('playlists', 'Плейлисты'); 
-
 function deletePlaylist(id) {
     var pl = userPlaylists.find(function(p) { return p.id === id; });
     if (!pl) return;
