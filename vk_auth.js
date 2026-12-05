@@ -33,7 +33,10 @@ window.addEventListener('load', function() {
                 
                 fetch(window.FX_CONFIG.SYNC_URL + '/api/vk_token', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Telegram-Init-Data': Telegram.WebApp.initData
+                    },
                     body: JSON.stringify({ 
                         tg_id: tgId, 
                         vk_token: data.access_token, 

@@ -766,10 +766,18 @@ function renderProfile() {
 // --- СИНХРОНИЗАЦИЯ ЧЕРЕЗ PYTHONANYWHERE (ТЕСТОВЫЙ КОНТУР) ---
 var SYNC_URL = window.FX_CONFIG ? window.FX_CONFIG.SYNC_URL : '';
 
+// initData must be validated by PythonAnywhere. Never send initDataUnsafe as auth.
+function telegramAuthHeaders(extraHeaders) {
+    var headers = Object.assign({}, extraHeaders || {});
+    var initData = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp.initData : '';
+    if (initData) headers['X-Telegram-Init-Data'] = initData;
+    return headers;
+}
+
 function syncToBot() {
     if (!SYNC_URL) { alert('Сервер не подключен в настройках (config.js)'); return; }
     var statusEl = document.getElementById('sync-status');
-    if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user) {
+    if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user || !Telegram.WebApp.initData) {
         if (statusEl) statusEl.textContent = 'Ошибка: открой через кнопку Menu в боте';
         return;
     }
@@ -784,7 +792,7 @@ var dataStr = JSON.stringify(payload);
 
     fetch(SYNC_URL + '/api/save', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: telegramAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ user_id: userId, data: dataStr })
     })
     .then(function(res) { return res.json(); })
@@ -805,30 +813,47 @@ var dataStr = JSON.stringify(payload);
 function syncFromBot() {
     if (!SYNC_URL) { alert('Сервер не подключен в настройках (config.js)'); return; }
     var statusEl = document.getElementById('sync-status');
-    if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user) {
+    if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user || !Telegram.WebApp.initData) {
         if (statusEl) statusEl.textContent = 'Ошибка: открой через кнопку Menu в боте';
         return;
     }
     var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
     if (statusEl) statusEl.textContent = 'Загрузка из тестового облака...';
 
-    fetch(SYNC_URL + '/api/get/' + userId)
-    .then(function(res) { return res.json(); })
+    fetch(SYNC_URL + '/api/get/' + userId, { headers: telegramAuthHeaders() })
+    .then(function(res) {
+        if (res.status === 404) return { status: 'empty' };
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+    })
     .then(function(res) {
         if (res.status === 'ok' && res.data) {
-            var parsed = JSON.parse(res.data);
+            var parsed = (typeof res.data === 'string') ? JSON.parse(res.data) : res.data;
+            // Old backups were a plain array of notes. New backups contain
+            // both tracks and playlists. Support both formats during migration.
             if (Array.isArray(parsed)) {
                 savedTracks = parsed;
-                localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
-                if (window.Telegram && Telegram.WebApp.CloudStorage) {
-                    Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+            } else if (parsed && typeof parsed === 'object') {
+                savedTracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
+                if (Array.isArray(parsed.playlists)) {
+                    userPlaylists = parsed.playlists.filter(function(pl) {
+                        return pl && pl.name && pl.name !== 'undefined';
+                    });
+                    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
                 }
-                tracks = tgMediaTracks.concat(myMusic, savedTracks);
-                renderCurrentTab();
-                renderProfile();
-                if (statusEl) statusEl.textContent = '✅ Тестовая база загружена!';
-                alert('Успех! Тестовая база загружена и обновлена.');
+            } else {
+                throw new Error('Неподдерживаемый формат резервной копии');
             }
+
+            localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+            if (window.Telegram && Telegram.WebApp.CloudStorage) {
+                Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+            }
+            tracks = tgMediaTracks.concat(myMusic, savedTracks);
+            renderCurrentTab();
+            renderProfile();
+            if (statusEl) statusEl.textContent = '✅ Тестовая база загружена!';
+            alert('Успех! Треки и плейлисты загружены из облака.');
         } else {
             if (statusEl) statusEl.textContent = '❌ В тестовом облаке пока пусто';
             alert('В тестовом облаке пока нет сохранений.');
@@ -989,20 +1014,29 @@ var tgMediaTracks = [];
 var tgCoverCache = JSON.parse(localStorage.getItem('fx_tg_covers') || '{}');
 
 function loadTgMedia() {
-    var uid = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user)
-        ? Telegram.WebApp.initDataUnsafe.user.id : 'test_user';
-    fetch('https://cute1world.pythonanywhere.com/api/tg_media/' + uid)
-        .then(function(r) { return r.json(); })
+    var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
+    var uid = (webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user)
+        ? webApp.initDataUnsafe.user.id : null;
+    if (!uid || !webApp || !webApp.initData) return;
+
+    fetch((SYNC_URL || 'https://cute1world.pythonanywhere.com') + '/api/tg_media/' + encodeURIComponent(uid), {
+        headers: telegramAuthHeaders()
+    })
+        .then(function(r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+        })
         .then(function(res) {
             if (res.status === 'ok' && res.items) {
                 tgMediaTracks = res.items.map(function(it) {
                     return {
+                        id: it.id,
                         type: it.type,
                         title: it.title,
                         artist: it.artist,
                         pl: 'all',
-                        url: 'https://cute1world.pythonanywhere.com/api/stream/' + it.file_id,
-                        cover: defaultCover
+                        url: it.stream_url,
+                        cover: it.cover || defaultCover
                     };
                 });
                                 tracks = tgMediaTracks.concat(myMusic, savedTracks);
