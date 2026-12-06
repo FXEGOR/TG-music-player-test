@@ -190,7 +190,72 @@ function fillNoteLink(svc) {
 }
 
 function updateStartButtons(tab) { document.getElementById('st-media').classList.toggle('active', tab === 'media'); document.getElementById('st-notes').classList.toggle('active', tab === 'notes'); }
-function openFull() { document.getElementById('full-player').classList.add('open'); }
+
+// A full-size cover is looked up only when the user opens the full player.
+// Small Telegram thumbnails remain in the track list and mini-player.
+var largeCoverLookupInFlight = {};
+function applyTrackCovers(track) {
+    var smallCover = (track && (track.cover_small || track.cover)) || defaultCover;
+    var largeCover = (track && track.cover_large) || smallCover;
+    var mini = document.getElementById('mini-cover');
+    var big = document.getElementById('big-cover');
+    if (mini) mini.src = smallCover;
+    if (big) {
+        big.dataset.fallbackSrc = smallCover;
+        big.onerror = function() {
+            var fallback = this.dataset.fallbackSrc || defaultCover;
+            if (this.src !== fallback) this.src = fallback;
+        };
+        big.src = largeCover;
+    }
+}
+
+function resolveTelegramLargeCover(track) {
+    if (!track || track.type !== 'tg_audio' || !track.id || track.cover_large || track.cover_lookup_requested) return;
+    var mediaId = String(track.id);
+    if (largeCoverLookupInFlight[mediaId]) return;
+    track.cover_lookup_requested = true;
+
+    var base = (SYNC_URL || 'https://cute1world.pythonanywhere.com').replace(/\/$/, '');
+    largeCoverLookupInFlight[mediaId] = fetch(base + '/api/media-cover-large/' + encodeURIComponent(mediaId), {
+        method: 'GET',
+        headers: telegramAuthHeaders()
+    }).then(function(response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+    }).then(function(result) {
+        if (result && result.status === 'ok' && result.cover_large) {
+            track.cover_large = result.cover_large;
+            track.cover_source = result.source || '';
+            var active = currentList && currentList[idx];
+            var full = document.getElementById('full-player');
+            if (active && String(active.id) === mediaId && full && full.classList.contains('open')) {
+                applyTrackCovers(active);
+            }
+        }
+        // If no match was found, keep the Telegram thumbnail. The server
+        // caches the lookup result to avoid repeating provider searches.
+        return result;
+    }).catch(function(error) {
+        track.cover_lookup_requested = false;
+        console.warn('Не удалось получить большую обложку:', error.message);
+    }).then(function(result) {
+        delete largeCoverLookupInFlight[mediaId];
+        return result;
+    }, function(error) {
+        delete largeCoverLookupInFlight[mediaId];
+        throw error;
+    });
+}
+
+function openFull() {
+    document.getElementById('full-player').classList.add('open');
+    var currentTrack = currentList && currentList[idx];
+    if (currentTrack) {
+        applyTrackCovers(currentTrack);
+        resolveTelegramLargeCover(currentTrack);
+    }
+}
 function closeFull() { document.getElementById('full-player').classList.remove('open'); }
 function openVideoModal() { document.getElementById('video-modal').style.display = 'flex'; }
 function closeVideoModal() { document.getElementById('video-modal').style.display = 'none'; }
@@ -496,11 +561,13 @@ function play(i) {
     var x = currentList[idx];
     if (!x || x.type === 'note') return;
     addToRecent(x); 
-    var cov = x.cover ? x.cover : defaultCover, tc = cleanName(x.title);
+    var tc = cleanName(x.title);
     document.getElementById('mini-player').classList.add('visible');
-    document.getElementById('mini-cover').src = cov; document.getElementById('big-cover').src = cov;
+    applyTrackCovers(x);
     document.getElementById('mini-title').textContent = tc; document.getElementById('big-title').textContent = tc;
     document.getElementById('big-artist').textContent = x.artist || '';
+    var fullPlayerEl = document.getElementById('full-player');
+    if (fullPlayerEl && fullPlayerEl.classList.contains('open')) resolveTelegramLargeCover(x);
     var mp = document.getElementById('mini-progress'); if (mp) mp.style.width = '0%';
     var tgVidBox = document.getElementById('tg-vid-box');
     var tgVid = document.getElementById('tg-video');
@@ -1036,7 +1103,10 @@ function loadTgMedia() {
                         artist: it.artist,
                         pl: 'all',
                         url: it.stream_url,
-                        cover: it.cover || defaultCover
+                        cover: it.cover_small || it.cover || defaultCover,
+                        cover_small: it.cover_small || it.cover || defaultCover,
+                        cover_large: it.cover_large || null,
+                        cover_source: it.cover_source || ''
                     };
                 });
                                 tracks = tgMediaTracks.concat(myMusic, savedTracks);
