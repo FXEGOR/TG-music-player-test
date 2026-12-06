@@ -1985,7 +1985,7 @@ function renderQueueList() {
             var isCurrent = index === idx;
 
             var row = document.createElement('div');
-            row.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:10px 10px;cursor:pointer;overflow:hidden;background:' + (isCurrent ? 'rgba(255,255,255,0.1)' : 'transparent') + ';';
+            row.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:11px 10px;margin:0 0 9px;border-radius:12px;cursor:pointer;overflow:hidden;background:' + (isCurrent ? 'rgba(255,255,255,0.1)' : 'transparent') + ';';
 
             var number = document.createElement('span');
             number.textContent = String(visibleIndex + 1);
