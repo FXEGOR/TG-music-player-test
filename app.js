@@ -29,6 +29,11 @@ repeatMode = queueSlots[activeQueueSlot].repeatMode;
 var audio = document.getElementById('audio'), ytBox = document.getElementById('yt-container'), ytFrame = document.getElementById('yt-frame');
 var vkPlayerObj = null;
 var currentReleaseId = null;
+var fxPlaybackSession = null;
+var fxPlaybackSessionId = 0;
+var fxNextPreflightController = null;
+var fxNextPreflightTimer = null;
+var fxPreflightedTracks = {};
 
 function createEmptyQueue(name) {
     return {
@@ -39,7 +44,9 @@ function createEmptyQueue(name) {
         repeatMode: 0,
         shuffleOn: false,
         insertCursor: 1,
-        source: ''
+        source: '',
+        isPlaying: false,
+        playbackState: 'idle'
     };
 }
 
@@ -58,7 +65,10 @@ function loadDualQueueState() {
                 repeatMode: [0, 1, 2].indexOf(Number(item.repeatMode)) >= 0 ? Number(item.repeatMode) : 0,
                 shuffleOn: !!item.shuffleOn,
                 insertCursor: Math.max(0, Number(item.insertCursor) || 0),
-                source: String(item.source || '')
+                source: String(item.source || ''),
+                // A restored queue is always paused; playback never resumes automatically.
+                isPlaying: false,
+                playbackState: 'paused'
             };
         });
     } catch (e) {
@@ -124,6 +134,8 @@ function restoreLocalQueuePlayerUI() {
     }
     var track = currentList[idx];
     if (!track) return;
+    queueSlots[activeQueueSlot].isPlaying = false;
+    queueSlots[activeQueueSlot].playbackState = 'paused';
     var mini = document.getElementById('mini-player');
     if (mini) mini.classList.add('visible');
     applyTrackCovers(track);
@@ -170,12 +182,21 @@ function refreshQueuedTelegramLinks() {
 }
 
 function pauseCurrentMediaAndRememberPosition() {
+    if (fxNextPreflightTimer) {
+        clearTimeout(fxNextPreflightTimer);
+        fxNextPreflightTimer = null;
+    }
+    if (fxNextPreflightController) {
+        try { fxNextPreflightController.abort(); } catch (e) {}
+        fxNextPreflightController = null;
+    }
     var q = getActiveQueue();
     if (audio && audio.src && window._fxPlaybackQueueSlot === activeQueueSlot && window._fxPlaybackKind !== 'tg_video' && window._fxPlaybackKind !== 'yt') q.position = Math.max(0, Number(audio.currentTime) || 0);
     var video = document.getElementById('tg-video');
     var videoBox = document.getElementById('tg-vid-box');
     if (video && videoBox && videoBox.style.display === 'block' && video.src && window._fxPlaybackQueueSlot === activeQueueSlot && window._fxPlaybackKind === 'tg_video') q.position = Math.max(0, Number(video.currentTime) || 0);
     q.isPlaying = false;
+    q.playbackState = q.tracks && q.tracks.length ? 'paused' : 'idle';
     try { if (audio) audio.pause(); } catch (e) {}
     try { if (video) video.pause(); } catch (e) {}
     try { if (vkPlayerObj && typeof vkPlayerObj.pause === 'function') vkPlayerObj.pause(); } catch (e) {}
@@ -283,6 +304,8 @@ function switchQueueSlot(slot) {
     if (currentList.length) {
         playQueueTrack(Math.min(idx, currentList.length - 1), { resume: true });
     } else {
+        fxPlaybackSession = null;
+        window._fxPlaybackSession = null;
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
@@ -859,14 +882,18 @@ function playQueueTrack(i, options) {
     var x = currentList[idx];
     if (!x || x.type === 'note') return;
     window._fxPlaybackKind = x.type || 'audio';
+    var playbackSession = beginPlaybackSession(x);
+    q.isPlaying = false;
+    q.playbackState = 'loading';
     if ((x.type === 'tg_audio' || x.type === 'tg_video') && !x.url) {
+        setPlaybackState('error', playbackSession);
         alert('Ссылка на этот Telegram-файл ещё не обновилась. Проверьте подключение и повторите запуск.');
         return;
     }
     var resumeAt = options.resume ? Math.max(0, Number(q.position) || 0) : 0;
     if (!options.resume) q.position = 0;
     q.insertCursor = idx + 1;
-    q.isPlaying = true;
+    q.isPlaying = false;
     addToRecent(x);
     var tc = cleanName(x.title);
     document.getElementById('mini-player').classList.add('visible');
@@ -893,15 +920,15 @@ function playQueueTrack(i, options) {
         if (resumeAt > 0) {
             tgVid.addEventListener('loadedmetadata', function restoreVideoPosition() {
                 try { tgVid.currentTime = Math.min(resumeAt, Math.max(0, tgVid.duration - 1)); } catch (e) {}
-                tgVid.play().catch(function() {});
+                tgVid.play().catch(function() { setPlaybackState('error', playbackSession); });
             }, { once: true });
         } else {
-            tgVid.play().catch(function() {});
+            tgVid.play().catch(function() { setPlaybackState('error', playbackSession); });
         }
         document.getElementById('mini-player').classList.add('visible');
         document.getElementById('mini-title').textContent = x.title || 'Видео';
         document.getElementById('mini-artist').textContent = x.artist || 'Видео ТГ';
-        syncBtns('❚❚');
+        syncBtns('⏳');
         persistDualQueues();
         renderQueueList();
         return;
@@ -922,6 +949,7 @@ function playQueueTrack(i, options) {
                 vkPlayerObj = VK.VideoPlayer(ytFrame);
                 vkPlayerObj.on('started', function() {
                     try { vkPlayerObj.unmute(); vkPlayerObj.setVolume(audio.volume || 1); } catch (e) {}
+                    setPlaybackState('playing', playbackSession);
                 });
                 setTimeout(function() {
                     try { vkPlayerObj.unmute(); vkPlayerObj.setVolume(audio.volume || 1); } catch(e) {}
@@ -949,13 +977,13 @@ function playQueueTrack(i, options) {
         var playPromise = audio.play();
         if (playPromise !== undefined) {
             playPromise.then(function() {
-                syncBtns('❚❚');
-                q.isPlaying = true;
-                persistDualQueues();
+                // The actual 'playing' event, not the Promise alone, changes the UI to pause.
+                if (fxPlaybackSession === playbackSession && audio.paused) setPlaybackState('loading', playbackSession);
             }).catch(function() {
-                syncBtns('▶');
-                q.isPlaying = false;
-                persistDualQueues();
+                if (fxPlaybackSession === playbackSession) {
+                    setPlaybackState(audio.error ? 'error' : 'paused', playbackSession);
+                    persistDualQueues();
+                }
             });
         }
     };
@@ -976,6 +1004,183 @@ function syncBtns(ic) {
     if (big) big.innerText = ic;
 }
 
+function setPlaybackState(state, session) {
+    var activeSession = session || fxPlaybackSession;
+    if (!activeSession || activeSession !== fxPlaybackSession || activeSession.slot !== activeQueueSlot) return;
+    var q = queueSlots[activeSession.slot];
+    if (!q) return;
+
+    q.playbackState = state;
+    q.isPlaying = (state === 'playing' || state === 'buffering');
+    var icons = {
+        loading: '⏳',
+        buffering: '⏳',
+        playing: '❚❚',
+        paused: '▶',
+        error: '!',
+        idle: '▶'
+    };
+    syncBtns(icons[state] || '▶');
+    updateQueueTabsDisplay();
+
+    if (state === 'playing') {
+        if (!activeSession.firstPlayingAt) {
+            activeSession.firstPlayingAt = Date.now();
+            var startupMs = activeSession.firstPlayingAt - activeSession.startedAt;
+            console.info('[FX playback] first playing', {
+                slot: activeSession.slot + 1,
+                mediaId: activeSession.trackId || null,
+                startupMs: startupMs,
+                type: activeSession.type
+            });
+        } else if (activeSession.bufferingStartedAt) {
+            console.info('[FX playback] buffering ended', {
+                slot: activeSession.slot + 1,
+                mediaId: activeSession.trackId || null,
+                bufferingMs: Date.now() - activeSession.bufferingStartedAt
+            });
+            activeSession.bufferingStartedAt = 0;
+        }
+        scheduleNextTrackPreflight(activeSession);
+    } else if (state === 'buffering') {
+        activeSession.waitingCount = (activeSession.waitingCount || 0) + 1;
+        activeSession.bufferingStartedAt = Date.now();
+        console.warn('[FX playback] buffering', {
+            slot: activeSession.slot + 1,
+            mediaId: activeSession.trackId || null,
+            count: activeSession.waitingCount
+        });
+    } else if (state === 'error') {
+        console.error('[FX playback] media error', {
+            slot: activeSession.slot + 1,
+            mediaId: activeSession.trackId || null
+        });
+    }
+}
+
+function beginPlaybackSession(track) {
+    if (fxNextPreflightTimer) {
+        clearTimeout(fxNextPreflightTimer);
+        fxNextPreflightTimer = null;
+    }
+    if (fxNextPreflightController) {
+        try { fxNextPreflightController.abort(); } catch (e) {}
+        fxNextPreflightController = null;
+    }
+    fxPlaybackSessionId++;
+    fxPlaybackSession = {
+        id: fxPlaybackSessionId,
+        slot: activeQueueSlot,
+        type: track && track.type ? track.type : 'audio',
+        url: track && track.url ? track.url : '',
+        trackId: track && track.id !== undefined ? track.id : null,
+        trackKey: trackIdentity(track),
+        startedAt: Date.now(),
+        firstPlayingAt: 0,
+        bufferingStartedAt: 0,
+        waitingCount: 0
+    };
+    window._fxPlaybackSession = fxPlaybackSession;
+    setPlaybackState('loading', fxPlaybackSession);
+    return fxPlaybackSession;
+}
+
+// A metadata-only HEAD check for the single next Telegram item. It does not
+// download audio bytes and is skipped on data-saver / very slow connections.
+function scheduleNextTrackPreflight(session) {
+    if (!session || session !== fxPlaybackSession || session.slot !== activeQueueSlot) return;
+    var connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (connection && (connection.saveData || connection.effectiveType === '2g' || connection.effectiveType === 'slow-2g')) return;
+
+    if (fxNextPreflightTimer) clearTimeout(fxNextPreflightTimer);
+    fxNextPreflightTimer = setTimeout(function() {
+        fxNextPreflightTimer = null;
+        if (session !== fxPlaybackSession || session.slot !== activeQueueSlot) return;
+        var q = queueSlots[session.slot];
+        var next = q && q.tracks[q.index + 1];
+        if (!next || (next.type !== 'tg_audio' && next.type !== 'tg_video') || !next.url) return;
+
+        var key = String(session.slot) + '|' + trackIdentity(next);
+        if (fxPreflightedTracks[key]) return;
+        fxPreflightedTracks[key] = true;
+
+        if (typeof AbortController === 'undefined') return;
+        var controller = new AbortController();
+        fxNextPreflightController = controller;
+        var started = Date.now();
+        var timeoutId = setTimeout(function() { controller.abort(); }, 8000);
+
+        fetch(next.url, {
+            method: 'HEAD',
+            cache: 'no-store',
+            credentials: 'omit',
+            signal: controller.signal
+        }).then(function(response) {
+            console.info('[FX playback] next-track preflight', {
+                slot: session.slot + 1,
+                status: response.status,
+                elapsedMs: Date.now() - started,
+                mediaId: next.id || null
+            });
+        }).catch(function(error) {
+            if (error && error.name !== 'AbortError') {
+                console.warn('[FX playback] next-track preflight failed', {
+                    slot: session.slot + 1,
+                    elapsedMs: Date.now() - started,
+                    mediaId: next.id || null,
+                    error: error.name || 'NetworkError'
+                });
+            }
+        }).then(function() {
+            clearTimeout(timeoutId);
+            if (fxNextPreflightController === controller) fxNextPreflightController = null;
+        });
+    }, 1400);
+}
+
+function mediaEventMatchesSession(mediaElement, expectedType) {
+    var session = fxPlaybackSession;
+    if (!session || session.slot !== activeQueueSlot) return false;
+    if (expectedType && session.type !== expectedType) return false;
+    if (session.url) {
+        var current = mediaElement.currentSrc || mediaElement.src || '';
+        try { current = new URL(current, document.baseURI).href; } catch (e) {}
+        var expected = session.url;
+        try { expected = new URL(expected, document.baseURI).href; } catch (e) {}
+        if (current && current !== expected) return false;
+    }
+    return true;
+}
+
+function bindMediaPlaybackEvents(mediaElement, expectedType) {
+    if (!mediaElement || mediaElement.dataset.fxQueueEventsBound === '1') return;
+    mediaElement.dataset.fxQueueEventsBound = '1';
+    mediaElement.addEventListener('loadstart', function() {
+        if (mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('loading', fxPlaybackSession);
+    });
+    mediaElement.addEventListener('playing', function() {
+        if (mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('playing', fxPlaybackSession);
+    });
+    mediaElement.addEventListener('waiting', function() {
+        if (!mediaElement.paused && mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('buffering', fxPlaybackSession);
+    });
+    mediaElement.addEventListener('stalled', function() {
+        if (!mediaElement.paused && mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('buffering', fxPlaybackSession);
+    });
+    mediaElement.addEventListener('pause', function() {
+        // The native Telegram video controls can pause without using our custom button.
+        if (expectedType === 'tg_video' && !mediaElement.ended && mediaEventMatchesSession(mediaElement, expectedType)) {
+            setPlaybackState('paused', fxPlaybackSession);
+        }
+    });
+    mediaElement.addEventListener('error', function() {
+        if (mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('error', fxPlaybackSession);
+    });
+}
+
+bindMediaPlaybackEvents(audio, null);
+bindMediaPlaybackEvents(document.getElementById('tg-video'), 'tg_video');
+
 function togglePlay() {
     var q = getActiveQueue();
     var video = document.getElementById('tg-video');
@@ -985,13 +1190,19 @@ function togglePlay() {
             else if (vkPlayerObj && typeof vkPlayerObj.play === 'function') vkPlayerObj.play();
         } catch (e) {}
         q.isPlaying = !q.isPlaying;
-        syncBtns(q.isPlaying ? '❚❚' : '▶');
+        setPlaybackState(q.isPlaying ? 'playing' : 'paused', fxPlaybackSession);
         persistDualQueues();
         return;
     }
     if (video && document.getElementById('tg-vid-box') && document.getElementById('tg-vid-box').style.display === 'block' && video.src) {
-        if (video.paused) { video.play().catch(function() {}); syncBtns('❚❚'); q.isPlaying = true; }
-        else { q.position = video.currentTime || 0; video.pause(); syncBtns('▶'); q.isPlaying = false; }
+        if (video.paused) {
+            setPlaybackState('loading', fxPlaybackSession);
+            video.play().catch(function() { setPlaybackState('error', fxPlaybackSession); });
+        } else {
+            q.position = video.currentTime || 0;
+            video.pause();
+            setPlaybackState('paused', fxPlaybackSession);
+        }
         persistDualQueues();
         return;
     }
@@ -1000,12 +1211,14 @@ function togglePlay() {
         return;
     }
     if (audio.paused) {
-        audio.play().then(function() { syncBtns('❚❚'); q.isPlaying = true; persistDualQueues(); }).catch(function() { syncBtns('▶'); });
+        setPlaybackState('loading', fxPlaybackSession);
+        audio.play().then(function() {}).catch(function() {
+            setPlaybackState(audio.error ? 'error' : 'paused', fxPlaybackSession);
+        });
     } else {
         q.position = audio.currentTime || 0;
         audio.pause();
-        syncBtns('▶');
-        q.isPlaying = false;
+        setPlaybackState('paused', fxPlaybackSession);
         persistDualQueues();
     }
 }
@@ -1019,10 +1232,12 @@ function nextTrack() {
         var q = getActiveQueue();
         q.position = 0;
         q.isPlaying = false;
+        q.playbackState = 'paused';
         audio.pause();
         var video = document.getElementById('tg-video');
         if (video) video.pause();
         syncBtns('▶');
+        updateQueueTabsDisplay();
         persistDualQueues();
         renderQueueList();
     }
@@ -1611,21 +1826,94 @@ function closeImageViewer() {
 function ensureQueueTabs() {
     var modal = document.getElementById('queue-modal');
     var list = document.getElementById('queue-list');
-    if (!modal || !list || document.getElementById('dual-queue-tabs')) return;
-    var tabs = document.createElement('div');
-    tabs.id = 'dual-queue-tabs';
-    tabs.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin:0 0 12px;';
+    if (!modal || !list) return;
+
+    var tabs = document.getElementById('dual-queue-tabs');
+    if (!tabs) {
+        tabs = document.createElement('div');
+        tabs.id = 'dual-queue-tabs';
+        tabs.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin:0 0 12px;';
+        modal.insertBefore(tabs, list);
+    }
+
     [0, 1].forEach(function(slot) {
-        var button = document.createElement('button');
-        button.type = 'button';
-        button.id = 'dual-queue-tab-' + slot;
-        button.style.cssText = 'border:1px solid var(--border);border-radius:12px;padding:10px 8px;background:var(--bg-card);color:var(--text-main);font:inherit;text-align:left;';
-        button.onclick = function() { switchQueueSlot(slot); };
-        tabs.appendChild(button);
+        var card = document.getElementById('dual-queue-card-' + slot);
+        if (!card) {
+            card = document.createElement('div');
+            card.id = 'dual-queue-card-' + slot;
+            card.style.cssText = 'position:relative;min-width:0;max-width:100%;overflow:hidden;box-sizing:border-box;border:1px solid var(--border);border-radius:14px;background:var(--bg-card);';
+
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.id = 'dual-queue-tab-' + slot;
+            button.style.cssText = 'display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;border:0;border-radius:13px;padding:10px 38px 10px 11px;background:transparent;color:var(--text-main);font:inherit;text-align:left;overflow:hidden;';
+            button.onclick = function() { switchQueueSlot(slot); };
+
+            var title = document.createElement('div');
+            title.className = 'dual-queue-card-title';
+            title.style.cssText = 'font-weight:700;font-size:13px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+
+            var subtitle = document.createElement('div');
+            subtitle.className = 'dual-queue-card-subtitle';
+            subtitle.style.cssText = 'font-size:11px;color:var(--text-sub);margin-top:4px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+
+            button.appendChild(title);
+            button.appendChild(subtitle);
+
+            var clearButton = document.createElement('button');
+            clearButton.type = 'button';
+            clearButton.id = 'dual-queue-clear-' + slot;
+            clearButton.setAttribute('aria-label', 'Очистить очередь ' + (slot + 1));
+            clearButton.title = 'Очистить очередь';
+            clearButton.style.cssText = 'position:absolute;right:5px;top:50%;transform:translateY(-50%);width:29px;height:29px;padding:0;border:0;border-radius:9px;background:rgba(127,127,127,0.12);color:var(--text-sub);font-size:15px;line-height:29px;cursor:pointer;';
+            clearButton.textContent = '🗑';
+            clearButton.onclick = function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                clearQueueSlot(slot);
+            };
+
+            card.appendChild(button);
+            card.appendChild(clearButton);
+            tabs.appendChild(card);
+        }
     });
-    modal.insertBefore(tabs, list);
+    updateQueueTabsDisplay();
 }
 
+function updateQueueTabsDisplay() {
+    [0, 1].forEach(function(slot) {
+        var q = queueSlots[slot];
+        var card = document.getElementById('dual-queue-card-' + slot);
+        var button = document.getElementById('dual-queue-tab-' + slot);
+        var clearButton = document.getElementById('dual-queue-clear-' + slot);
+        if (!q || !card || !button) return;
+
+        var active = slot === activeQueueSlot;
+        var current = q.tracks[q.index];
+        var title = button.querySelector('.dual-queue-card-title');
+        var subtitle = button.querySelector('.dual-queue-card-subtitle');
+        var stateLabel = 'На паузе';
+        if (active) {
+            if (q.playbackState === 'playing') stateLabel = 'Сейчас играет';
+            else if (q.playbackState === 'loading') stateLabel = 'Загружается';
+            else if (q.playbackState === 'buffering') stateLabel = 'Буферизация';
+            else if (q.playbackState === 'error') stateLabel = 'Ошибка загрузки';
+            else if (q.tracks.length) stateLabel = 'Активна · пауза';
+            else stateLabel = 'Активная · пустая';
+        }
+        if (title) title.textContent = 'Очередь ' + (slot + 1) + (active ? ' ●' : '');
+        if (subtitle) subtitle.textContent = current ? stateLabel + ': ' + cleanName(current.title) : (q.tracks.length ? stateLabel : 'Пустая очередь');
+
+        card.style.borderColor = active ? 'var(--accent)' : 'var(--border)';
+        card.style.background = active ? 'var(--bg-card)' : 'var(--bg-body)';
+        if (clearButton) {
+            clearButton.disabled = !q.tracks.length;
+            clearButton.style.opacity = q.tracks.length ? '1' : '0.35';
+            clearButton.style.cursor = q.tracks.length ? 'pointer' : 'default';
+        }
+    });
+}
 function openQueue() {
     ensureQueueTabs();
     document.getElementById('queue-modal').classList.add('open');
@@ -1648,27 +1936,19 @@ function formatDuration(seconds) {
 function renderQueueList() {
     var box = document.getElementById('queue-list');
     var stats = document.getElementById('queue-stats');
-    
     if (!box || !stats) return;
+
     ensureQueueTabs();
     syncActiveQueueAliases();
+    updateQueueTabsDisplay();
     box.innerHTML = '';
+    box.style.cssText += ';width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:hidden;';
+
     var title = document.querySelector('#queue-modal h2');
     if (title) title.innerText = 'Очередь ' + (activeQueueSlot + 1);
-    queueSlots.forEach(function(q, slot) {
-        var tab = document.getElementById('dual-queue-tab-' + slot);
-        if (!tab) return;
-        var active = slot === activeQueueSlot;
-        var current = q.tracks[q.index];
-        tab.style.borderColor = active ? 'var(--accent)' : 'var(--border)';
-        tab.style.background = active ? 'var(--bg-card)' : 'var(--bg-body)';
-        tab.innerHTML = '<div style="font-weight:700;font-size:13px;">Очередь ' + (slot + 1) + (active ? ' <span style="color:var(--accent)">●</span>' : '') + '</div>' +
-            '<div style="font-size:11px;color:var(--text-sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' +
-            (current ? (active ? 'Сейчас играет: ' : 'На паузе: ') + cleanName(current.title) : 'Пустая очередь') + '</div>';
-    });
 
     if (!currentList || !currentList.length) {
-        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); margin-top:40px; font-size:14px;">Очередь пуста.<br>Выберите трек или плейлист в разделе «Медиа».</div>';
+        box.innerHTML = '<div style="text-align:center;color:var(--text-sub);margin-top:40px;font-size:14px;padding:0 12px;">Очередь пуста.<br>Выберите трек или плейлист в разделе «Медиа».</div>';
         stats.innerText = '0 треков';
         return;
     }
@@ -1676,24 +1956,17 @@ function renderQueueList() {
     var visibleQueue = currentList.slice(idx);
     var totalDuration = 0;
     var knownCount = 0;
-
-    visibleQueue.forEach(function(x) {
-        if (x.duration && !isNaN(x.duration)) {
-            totalDuration += x.duration;
+    visibleQueue.forEach(function(track) {
+        if (track.duration && !isNaN(track.duration)) {
+            totalDuration += track.duration;
             knownCount++;
         }
     });
 
     var timeStr = '';
-    if (knownCount === visibleQueue.length) {
-        timeStr = ' • ' + formatDuration(totalDuration);
-    } else if (knownCount > 0) {
-        var avgTime = totalDuration / knownCount;
-        var estimatedTotal = avgTime * visibleQueue.length;
-        timeStr = ' • ~' + formatDuration(estimatedTotal);
-    } else {
-        timeStr = ' • Время неизвестно';
-    }
+    if (knownCount === visibleQueue.length) timeStr = ' • ' + formatDuration(totalDuration);
+    else if (knownCount > 0) timeStr = ' • ~' + formatDuration((totalDuration / knownCount) * visibleQueue.length);
+    else timeStr = ' • Время неизвестно';
 
     stats.innerText = 'В очереди: ' + visibleQueue.length + ' трек(ов)' + timeStr;
     var shuffleButton = document.getElementById('btn-shuffle');
@@ -1705,62 +1978,114 @@ function renderQueueList() {
     }
 
     var limit = Math.min(visibleQueue.length, 101);
-
     for (var i = 0; i < limit; i++) {
         (function(visibleIndex) {
             var index = idx + visibleIndex;
-            var x = currentList[index];
-            var isCur = (index === idx);
-            
-            var d = document.createElement('div');
-            d.style.cssText = 'display:flex; align-items:center; gap:12px; padding:10px 16px; cursor:pointer; background:' + (isCur ? 'rgba(255,255,255,0.1)' : 'transparent') + ';';
-            
-            var num = document.createElement('span');
-            num.innerText = (visibleIndex + 1);
-            num.style.cssText = 'width: 20px; font-size: 13px; color:' + (isCur ? 'var(--accent)' : 'var(--text-sub)') + '; text-align:center;';
-            
-            var img = document.createElement('img');
-            img.src = x.cover || defaultCover;
-            img.style.cssText = 'width: 40px; height: 40px; border-radius: 6px; object-fit: cover;';
-            
+            var track = currentList[index];
+            var isCurrent = index === idx;
+
+            var row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:10px 10px;cursor:pointer;overflow:hidden;background:' + (isCurrent ? 'rgba(255,255,255,0.1)' : 'transparent') + ';';
+
+            var number = document.createElement('span');
+            number.textContent = String(visibleIndex + 1);
+            number.style.cssText = 'flex:0 0 20px;width:20px;font-size:13px;color:' + (isCurrent ? 'var(--accent)' : 'var(--text-sub)') + ';text-align:center;';
+
+            var image = document.createElement('img');
+            image.src = track.cover_small || track.cover || defaultCover;
+            image.loading = 'lazy';
+            image.style.cssText = 'flex:0 0 40px;width:40px;height:40px;border-radius:7px;object-fit:cover;';
+
             var info = document.createElement('div');
-            info.style.cssText = 'flex:1; min-width:0;';
-            
-            var trackDur = (x.duration && !isNaN(x.duration)) ? ' • ' + formatDuration(x.duration) : '';
-            
-            info.innerHTML = '<div style="font-size:14px; font-weight:600; color:' + (isCur ? 'var(--accent)' : 'var(--text-main)') + '; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + cleanName(x.title) + '</div>' +
-                             '<div style="font-size:12px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + (x.artist || 'Исполнитель') + trackDur + '</div>';
-            
-            // --- КНОПКА УДАЛЕНИЯ ---
-            var delBtn = document.createElement('button');
-            delBtn.innerHTML = '✖'; // Можешь заменить на 🗑 или 🤍
-            delBtn.style.cssText = 'background:none; border:none; color:var(--text-sub); font-size:16px; padding:8px; cursor:pointer;';
-            delBtn.onclick = function(e) {
-                e.stopPropagation(); // Чтобы не запускался трек при клике на крестик
+            info.style.cssText = 'flex:1 1 auto;min-width:0;max-width:100%;overflow:hidden;';
+
+            var trackDuration = (track.duration && !isNaN(track.duration)) ? ' • ' + formatDuration(track.duration) : '';
+            var name = document.createElement('div');
+            name.textContent = cleanName(track.title);
+            name.style.cssText = 'font-size:14px;font-weight:600;color:' + (isCurrent ? 'var(--accent)' : 'var(--text-main)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';
+            var artist = document.createElement('div');
+            artist.textContent = (track.artist || 'Исполнитель') + trackDuration;
+            artist.style.cssText = 'font-size:12px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';
+            info.appendChild(name);
+            info.appendChild(artist);
+
+            var deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.textContent = '✕';
+            deleteButton.setAttribute('aria-label', 'Удалить трек из очереди');
+            deleteButton.style.cssText = 'flex:0 0 34px;width:34px;background:none;border:0;color:var(--text-sub);font-size:17px;padding:6px;cursor:pointer;';
+            deleteButton.onclick = function(e) {
+                e.preventDefault();
+                e.stopPropagation();
                 askDeleteFromQueue(index);
             };
-            // ------------------------
 
-            d.appendChild(num);
-            d.appendChild(img);
-            d.appendChild(info);
-            d.appendChild(delBtn); // Добавляем кнопку в строку
-            
-            d.onclick = function() {
+            row.appendChild(number);
+            row.appendChild(image);
+            row.appendChild(info);
+            row.appendChild(deleteButton);
+            row.onclick = function() {
                 playQueueTrack(index, { resume: false });
-                closeQueue(); 
+                closeQueue();
             };
-            
-            box.appendChild(d);
+            box.appendChild(row);
         })(i);
     }
 
     if (visibleQueue.length > 101) {
         var more = document.createElement('div');
-        more.style.cssText = 'text-align:center; padding:15px; font-size:12px; color:var(--text-sub);';
+        more.style.cssText = 'text-align:center;padding:15px;font-size:12px;color:var(--text-sub);';
         more.innerText = 'Показаны текущий и следующие 100 треков (всего впереди ' + visibleQueue.length + ')';
         box.appendChild(more);
     }
+}
+function clearQueueSlot(slot) {
+    var target = (slot === 1) ? 1 : 0;
+    var q = queueSlots[target];
+    if (!q || !q.tracks.length) return;
+
+    var message = 'Очистить очередь ' + (target + 1) + '? Все ' + q.tracks.length + ' композиций будут удалены только из этой очереди. Библиотека и плейлисты останутся без изменений.';
+    confirmQueueReplace(message, function() {
+        q.tracks = [];
+        q.index = 0;
+        q.position = 0;
+        q.repeatMode = 0;
+        q.shuffleOn = false;
+        q.insertCursor = 1;
+        q.source = '';
+        q.isPlaying = false;
+        q.playbackState = 'idle';
+
+        if (target === activeQueueSlot) {
+            fxPlaybackSession = null;
+            window._fxPlaybackSession = null;
+            if (fxNextPreflightController) {
+                try { fxNextPreflightController.abort(); } catch (e) {}
+                fxNextPreflightController = null;
+            }
+            if (fxNextPreflightTimer) {
+                clearTimeout(fxNextPreflightTimer);
+                fxNextPreflightTimer = null;
+            }
+            try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+            var video = document.getElementById('tg-video');
+            if (video) { try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {} }
+            if (ytBox) ytBox.style.display = 'none';
+            if (ytFrame) ytFrame.src = '';
+            var videoBox = document.getElementById('tg-vid-box');
+            if (videoBox) videoBox.style.display = 'none';
+            var mini = document.getElementById('mini-player');
+            if (mini) mini.classList.remove('visible');
+            closeFull();
+            window._fxPlaybackKind = null;
+            syncBtns('▶');
+        }
+
+        syncActiveQueueAliases();
+        persistDualQueues();
+        renderQueueList();
+        renderMediaList();
+    });
 }
 
 // --- УДАЛЕНИЕ ИЗ ОЧЕРЕДИ ---
