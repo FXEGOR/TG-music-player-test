@@ -86,6 +86,40 @@
         .play-circle { background: var(--accent); color: #000; width: 60px; height: 60px; border-radius: 50%; border: none; font-size: 24px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .yt-box { display: none; width: 100%; aspect-ratio: 16 / 9; margin-bottom: 14px; border-radius: 12px; overflow: hidden; background: #000; }
         .yt-box iframe { width: 100%; height: 100%; border: none; }
+        /* Видео — часть полноразмерного плеера, на месте обложки */
+.full-player.video-mode #big-cover { display: none !important; }
+.fp-video-stage {
+    align-self: center;
+    flex: 0 1 auto;
+    max-width: 100%;
+    background: #000;
+    border-radius: 12px;
+    overflow: hidden;
+    margin: 0 auto 12px;
+}
+#yt-container.fp-video-stage {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 46vh;
+}
+#yt-container iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+#tg-vid-box.fp-video-stage {
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+#tg-video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+}
 
         /* Модалки */
         .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 600; align-items: center; justify-content: center; padding: 16px; }
@@ -219,11 +253,6 @@
         <!-- ВЕРХНИЕ 2 КАРТОЧКИ (Скрываются внутри подстраницы) -->
         <div class="vmp-grid" id="vmp-playlists"></div>
 
-        <div class="yt-box" id="yt-container"><iframe id="yt-frame" allow="autoplay; encrypted-media" allowfullscreen></iframe></div>
-        <div id="tg-vid-box" style="display:none; position:relative; width:100%; background:#000; border-radius:12px; overflow:hidden; margin-bottom:12px;">
-            <video id="tg-video" controls playsinline style="width:100%; max-height:240px; display:block;"></video>
-        </div>
-        
         <!-- ЗАГОЛОВОК СПИСКА ТРЕКОВ И КНОПКА ПЕРЕМЕШАТЬ -->
         <div id="media-main-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <span id="media-sub-title" style="font-weight:700; font-size:16px;">Все треки</span>
@@ -360,6 +389,13 @@
     </div>
 
     <img id="big-cover" class="big-cover" src="" onclick="openImageViewer(this.src)">
+         <!-- Видео занимает место обложки внутри полноразмерного плеера -->
+<div class="yt-box fp-video-stage" id="yt-container" style="display:none;">
+    <iframe id="yt-frame" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+</div>
+<div id="tg-vid-box" class="fp-video-stage" style="display:none;">
+    <video id="tg-video" playsinline preload="metadata" style="width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;display:block;background:#000;"></video>
+</div>
 
     <!-- Название трека: крестик слева, меню действий справа -->
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:0 10px;margin-bottom:16px;">
