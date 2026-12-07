@@ -1516,7 +1516,6 @@ if (dualQueueVideo) {
             persistDualQueues();
         }
     });
-}
         var slotIndex = (typeof window._fxPlaybackQueueSlot === 'number') ? window._fxPlaybackQueueSlot : activeQueueSlot;
         var q = queueSlots[slotIndex];
         if (!q || window._fxPlaybackKind !== 'tg_video') return;
