@@ -1942,7 +1942,7 @@ function renderQueueList() {
     syncActiveQueueAliases();
     updateQueueTabsDisplay();
     box.innerHTML = '';
-    box.style.cssText += ';display:flex;flex-direction:column;gap:7px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:hidden;padding:4px 2px 20px;';
+    box.style.cssText += ';display:flex;flex-direction:column;gap:7px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;';
 
     var title = document.querySelector('#queue-modal h2');
     if (title) title.innerText = 'Очередь ' + (activeQueueSlot + 1);
@@ -1985,7 +1985,7 @@ function renderQueueList() {
             var isCurrent = index === idx;
 
             var row = document.createElement('div');
-            row.style.cssText = 'display:flex;align-items:center;gap:11px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:9px 11px;margin:0;border:1px solid var(--border);border-radius:12px;cursor:pointer;overflow:hidden;background:' + (isCurrent ? 'rgba(255,255,255,0.08)' : 'var(--bg-card)') + ';';
+            row.style.cssText = 'display:flex;flex:0 0 auto;align-items:center;gap:11px;width:100%;min-width:0;min-height:62px;box-sizing:border-box;padding:9px 10px;margin:0;border:1px solid var(--border);border-radius:12px;cursor:pointer;overflow:hidden;background:' + (isCurrent ? 'rgba(255,255,255,0.08)' : 'var(--bg-card)') + ';';
 
             var number = document.createElement('span');
             number.textContent = String(visibleIndex + 1);
@@ -2002,10 +2002,10 @@ function renderQueueList() {
             var trackDuration = (track.duration && !isNaN(track.duration)) ? ' • ' + formatDuration(track.duration) : '';
             var name = document.createElement('div');
             name.textContent = cleanName(track.title);
-            name.style.cssText = 'font-size:14px;font-weight:600;color:' + (isCurrent ? 'var(--accent)' : 'var(--text-main)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';
+            name.style.cssText = 'font-size:14px;font-weight:600;color:' + (isCurrent ? 'var(--accent)' : 'var(--text-main)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';line-height:1.35;
             var artist = document.createElement('div');
             artist.textContent = (track.artist || 'Исполнитель') + trackDuration;
-            artist.style.cssText = 'font-size:12px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';
+            artist.style.cssText = 'font-size:12px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';line-height:1.3;margin-top:3px;
             info.appendChild(name);
             info.appendChild(artist);
 
