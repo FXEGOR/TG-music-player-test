@@ -183,6 +183,12 @@ function refreshQueuedTelegramLinks() {
 }
 
 function pauseCurrentMediaAndRememberPosition() {
+    if (window._fxPlaybackKind === 'yt' && vkPlayerObj && window._fxPlaybackQueueSlot === activeQueueSlot && typeof vkPlayerObj.getCurrentTime === 'function') {
+    try {
+        var vkPosition = Number(vkPlayerObj.getCurrentTime());
+        if (Number.isFinite(vkPosition) && vkPosition >= 0) q.position = vkPosition;
+    } catch (e) {}
+}
     if (fxNextPreflightTimer) {
         clearTimeout(fxNextPreflightTimer);
         fxNextPreflightTimer = null;
@@ -1275,13 +1281,30 @@ function nextTrack() {
 function prevTrack() {
     syncActiveQueueAliases();
     if (!currentList.length) return;
+
     var video = document.getElementById('tg-video');
-    var pos = (video && document.getElementById('tg-vid-box') && document.getElementById('tg-vid-box').style.display === 'block' && video.src) ? video.currentTime : audio.currentTime;
+    var kind = window._fxPlaybackKind || 'audio';
+    var pos = 0;
+
+    if (kind === 'tg_video' && video && video.src) {
+        pos = Number(video.currentTime) || 0;
+    } else if (kind === 'yt' && vkPlayerObj && typeof vkPlayerObj.getCurrentTime === 'function') {
+        try { pos = Number(vkPlayerObj.getCurrentTime()) || 0; } catch (e) {}
+    } else {
+        pos = Number(audio.currentTime) || 0;
+    }
+
     if (pos > 3) {
-        if (video && document.getElementById('tg-vid-box') && document.getElementById('tg-vid-box').style.display === 'block' && video.src) video.currentTime = 0;
-        else audio.currentTime = 0;
+        if (kind === 'tg_video' && video) {
+            try { video.currentTime = 0; } catch (e) {}
+        } else if (kind === 'yt' && vkPlayerObj && typeof vkPlayerObj.seek === 'function') {
+            try { vkPlayerObj.seek(0); } catch (e) {}
+        } else if (audio) {
+            try { audio.currentTime = 0; } catch (e) {}
+        }
         return;
     }
+
     playQueueTrack(Math.max(0, idx - 1), { resume: false });
 }
 
