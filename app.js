@@ -1516,7 +1516,8 @@ if (dualQueueVideo) {
             persistDualQueues();
         }
     });
-       
+}    
+
 audio.addEventListener('timeupdate', function() {
     if (window._fxPlaybackQueueSlot !== activeQueueSlot || window._fxPlaybackKind === 'tg_video' || window._fxPlaybackKind === 'yt') return;
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
