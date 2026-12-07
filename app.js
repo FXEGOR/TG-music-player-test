@@ -2002,10 +2002,10 @@ function renderQueueList() {
             var trackDuration = (track.duration && !isNaN(track.duration)) ? ' • ' + formatDuration(track.duration) : '';
             var name = document.createElement('div');
             name.textContent = cleanName(track.title);
-            name.style.cssText = 'font-size:14px;font-weight:600;color:' + (isCurrent ? 'var(--accent)' : 'var(--text-main)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;'line-height:1.35;
+            name.style.cssText = 'font-size:14px;font-weight:600;line-height:1.35;color:' + (isCurrent ? 'var(--accent)' : 'var(--text-main)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';
             var artist = document.createElement('div');
             artist.textContent = (track.artist || 'Исполнитель') + trackDuration;
-            artist.style.cssText = 'font-size:12px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;'line-height:1.3;margin-top:3px;
+            artist.style.cssText = 'font-size:12px;line-height:1.3;margin-top:3px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';
             info.appendChild(name);
             info.appendChild(artist);
 
