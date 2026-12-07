@@ -127,6 +127,7 @@ function isTrackPlaying(track) {
 
 function restoreLocalQueuePlayerUI() {
     syncActiveQueueAliases();
+    updateFullPlayerSourceLabel();
     if (!currentList.length) {
         var emptyMini = document.getElementById('mini-player');
         if (emptyMini) emptyMini.classList.remove('visible');
@@ -550,6 +551,24 @@ function resolveTelegramLargeCover(track) {
     });
 }
 
+function updateFullPlayerSourceLabel() {
+    var label = document.getElementById('big-source');
+    if (!label) return;
+    var q = getActiveQueue();
+    label.textContent = (q && q.source) ? q.source : 'Медиатека';
+}
+
+function openCurrentTrackActions(event) {
+    if (event) event.stopPropagation();
+    syncActiveQueueAliases();
+    var track = currentList && currentList[idx];
+    if (!track) return;
+    var q = getActiveQueue();
+    openTrackActions(track, currentList, idx, {
+        sourceName: (q && q.source) ? q.source : 'Медиатека'
+    });
+}
+
 function openFull() {
     document.getElementById('full-player').classList.add('open');
     var currentTrack = currentList && currentList[idx];
@@ -860,7 +879,15 @@ function renderPlaylistsGrid() {
 // --- ПЛЕЕР И ДВЕ НЕЗАВИСИМЫЕ ОЧЕРЕДИ ---
 // Public play(index): starts a NEW queue from the currently browsed list.
 function play(i) {
-    return startQueueFromList(browseList, i, activeQueueSlot, currentPl === 'all' ? 'Все треки' : (currentPl || 'Медиатека'));
+    var playlist = userPlaylists.find(function(pl) {
+        return String(pl.id) === String(currentPl);
+    });
+    var sourceName = 'Медиатека';
+    if (currentPl === 'all') sourceName = 'Все треки';
+    else if (currentPl === 'recent') sourceName = 'Недавние треки';
+    else if (playlist) sourceName = playlist.name || 'Плейлист';
+    else if (currentPl) sourceName = String(currentPl);
+    return startQueueFromList(browseList, i, activeQueueSlot, sourceName);
 }
 
 // Internal playback: moves inside the already active queue without replacing it.
@@ -871,6 +898,7 @@ function playQueueTrack(i, options) {
     if (i < 0 || i >= currentList.length) return;
     idx = i;
     var q = getActiveQueue();
+    updateFullPlayerSourceLabel();
     q.index = idx;
     if (q.index > 20) {
         var trimHistory = q.index - 20;
@@ -2213,9 +2241,10 @@ function deleteCurrentTrack() {
 
 // --- ЛОГИКА ШТОРКИ ДЕЙСТВИЙ ---
 var currentActionTrack = null;
-
 var currentActionSourceList = [];
 var currentActionSourceIndex = -1;
+var currentActionPlaylistId = null;
+var currentActionSourceName = '';
 
 function ensureTrackQueueActionButtons() {
     var panel = document.querySelector('#track-actions-modal .modal-card');
@@ -2241,27 +2270,38 @@ function ensureTrackQueueActionButtons() {
     else panel.insertBefore(group, panel.firstChild);
 }
 
-function openTrackActions(track, sourceList, sourceIndex) {
+function openTrackActions(track, sourceList, sourceIndex, context) {
+    context = context || {};
     currentActionTrack = track;
     currentActionSourceList = Array.isArray(sourceList) ? sourceList.slice() : browseList.slice();
     currentActionSourceIndex = (typeof sourceIndex === 'number' && sourceIndex >= 0) ? sourceIndex : currentActionSourceList.findIndex(function(x) { return trackIdentity(x) === trackIdentity(track); });
+    currentActionPlaylistId = (context.playlistId !== undefined && context.playlistId !== null) ? context.playlistId : null;
+    currentActionSourceName = context.sourceName || '';
+
     document.getElementById('ta-cover').src = track.cover || defaultCover;
     document.getElementById('ta-title').textContent = cleanName(track.title);
     document.getElementById('ta-artist').textContent = track.artist || 'Исполнитель';
+
+    var deleteLabel = document.getElementById('ta-delete-track-label');
+    if (deleteLabel) {
+        deleteLabel.textContent = currentActionPlaylistId !== null ? 'Удалить из плейлиста' : 'Удалить трек';
+    }
+
     ensureTrackQueueActionButtons();
     var actionModal = document.getElementById('track-actions-modal');
     var cancelButton = actionModal.querySelector('button[onclick="closeTrackActions()"]');
     if (cancelButton) cancelButton.style.display = 'none';
     actionModal.onclick = function(e) { if (e.target === actionModal) closeTrackActions(); };
-    document.getElementById('track-actions-modal').style.display = 'flex';
+    actionModal.style.display = 'flex';
 }
 
 function taPlayNow() {
     if (!currentActionTrack) return;
     var source = currentActionSourceList.length ? currentActionSourceList : [currentActionTrack];
     var at = currentActionSourceIndex >= 0 ? currentActionSourceIndex : 0;
+    var sourceName = currentActionSourceName || 'Новая очередь';
     closeTrackActions();
-    startQueueFromList(source, at, activeQueueSlot, 'Новая очередь');
+    startQueueFromList(source, at, activeQueueSlot, sourceName);
 }
 
 function taAddNext() {
@@ -2274,8 +2314,9 @@ function taStartOtherQueue() {
     if (!currentActionTrack) return;
     var source = currentActionSourceList.length ? currentActionSourceList : [currentActionTrack];
     var at = currentActionSourceIndex >= 0 ? currentActionSourceIndex : 0;
+    var sourceName = currentActionSourceName || 'Вторая очередь';
     closeTrackActions();
-    startQueueInOtherSlot(source, at, 'Вторая очередь');
+    startQueueInOtherSlot(source, at, sourceName);
 }
 
 function closeTrackActions() {
@@ -2283,6 +2324,8 @@ function closeTrackActions() {
     currentActionTrack = null;
     currentActionSourceList = [];
     currentActionSourceIndex = -1;
+    currentActionPlaylistId = null;
+    currentActionSourceName = '';
 }
 
 function taAddToPlaylist() {
@@ -2380,6 +2423,36 @@ function taGoToArtist() {
 
 function taDeleteTrack() {
     if (!currentActionTrack) return;
+    if (currentActionPlaylistId !== null) {
+    var playlistId = currentActionPlaylistId;
+    var trackToRemove = currentActionTrack;
+    var originalIndex = currentActionSourceIndex;
+    var playlist = userPlaylists.find(function(pl) { return String(pl.id) === String(playlistId); });
+    var playlistName = playlist ? (playlist.name || 'Плейлист') : 'плейлист';
+
+    closeTrackActions();
+    document.getElementById('confirm-text').textContent =
+        'Удалить «' + cleanName(trackToRemove.title) + '» из плейлиста «' + playlistName + '»? Трек останется в общей медиатеке.';
+    document.getElementById('confirm-modal').style.display = 'flex';
+
+    document.getElementById('confirm-ok-btn').onclick = function() {
+        var livePlaylist = userPlaylists.find(function(pl) { return String(pl.id) === String(playlistId); });
+        if (livePlaylist && Array.isArray(livePlaylist.tracks)) {
+            var removeAt = -1;
+            if (originalIndex >= 0 && livePlaylist.tracks[originalIndex] &&
+                trackIdentity(livePlaylist.tracks[originalIndex]) === trackIdentity(trackToRemove)) {
+                removeAt = originalIndex;
+            } else {
+                removeAt = livePlaylist.tracks.findIndex(function(item) {
+                    return trackIdentity(item) === trackIdentity(trackToRemove);
+                });
+            }
+            if (removeAt >= 0) removeTrackFromPlaylist(playlistId, removeAt);
+        }
+        closeConfirmModal();
+    };
+    return;
+}
     
     // Используем твое окно подтверждения
     document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(currentActionTrack.title) + '»?';
@@ -2547,13 +2620,21 @@ function openPlaylistDetails(id) {
         sp.textContent = cleanName(x.title); sp.style.cssText = 'flex:1; font-size:14px;';
         d.appendChild(sp);
         
-        var delBtn = document.createElement('button');
-        delBtn.innerText = '✖'; delBtn.style.cssText = 'background:none; border:none; color:#777; font-size:16px; padding:6px; cursor:pointer;';
-        delBtn.onclick = function(e) {
-            e.stopPropagation();
-            removeTrackFromPlaylist(id, index);
-        };
-        d.appendChild(delBtn);
+      var dotsBtn = document.createElement('button');
+dotsBtn.type = 'button';
+dotsBtn.className = 'icon-btn';
+dotsBtn.textContent = '⋮';
+dotsBtn.setAttribute('aria-label', 'Действия с треком');
+dotsBtn.style.cssText = 'flex:0 0 34px;width:34px;background:none;border:0;color:var(--text-sub);font-size:22px;padding:4px;cursor:pointer;';
+dotsBtn.onclick = function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    openTrackActions(x, pl.tracks, index, {
+        playlistId: id,
+        sourceName: pl.name || 'Плейлист'
+    });
+};
+d.appendChild(dotsBtn);
         
         d.onclick = function() { play(index); };
         box.appendChild(d);
