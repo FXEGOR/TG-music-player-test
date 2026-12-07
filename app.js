@@ -1942,7 +1942,7 @@ function renderQueueList() {
     syncActiveQueueAliases();
     updateQueueTabsDisplay();
     box.innerHTML = '';
-    box.style.cssText += ';width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:hidden;';
+    box.style.cssText += ';display:flex;flex-direction:column;gap:7px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:hidden;padding:4px 2px 20px;';
 
     var title = document.querySelector('#queue-modal h2');
     if (title) title.innerText = 'Очередь ' + (activeQueueSlot + 1);
@@ -1985,7 +1985,7 @@ function renderQueueList() {
             var isCurrent = index === idx;
 
             var row = document.createElement('div');
-            row.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:11px 10px;margin:0 0 9px;border-radius:12px;cursor:pointer;overflow:hidden;background:' + (isCurrent ? 'rgba(255,255,255,0.1)' : 'transparent') + ';';
+            row.style.cssText = 'display:flex;align-items:center;gap:11px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:9px 11px;margin:0;border:1px solid var(--border);border-radius:12px;cursor:pointer;overflow:hidden;background:' + (isCurrent ? 'rgba(255,255,255,0.08)' : 'var(--bg-card)') + ';';
 
             var number = document.createElement('span');
             number.textContent = String(visibleIndex + 1);
