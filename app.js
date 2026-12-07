@@ -1516,16 +1516,7 @@ if (dualQueueVideo) {
             persistDualQueues();
         }
     });
-        var slotIndex = (typeof window._fxPlaybackQueueSlot === 'number') ? window._fxPlaybackQueueSlot : activeQueueSlot;
-        var q = queueSlots[slotIndex];
-        if (!q || window._fxPlaybackKind !== 'tg_video') return;
-        q.position = Math.max(0, Number(dualQueueVideo.currentTime) || 0);
-        if (!window._fxVideoQueueSaveAt || Date.now() - window._fxVideoQueueSaveAt > 15000) {
-            window._fxVideoQueueSaveAt = Date.now();
-            persistDualQueues();
-        }
-    });
-
+       
 audio.addEventListener('timeupdate', function() {
     if (window._fxPlaybackQueueSlot !== activeQueueSlot || window._fxPlaybackKind === 'tg_video' || window._fxPlaybackKind === 'yt') return;
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
