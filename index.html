@@ -340,10 +340,25 @@
        <div class="full-player" id="full-player">
         <div style="width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px;">
             <!-- Кнопка закрытия (слева) -->
-            <button class="icon-btn" onclick="closeFull()" style="font-size:26px;">⌄</button>
-            
-            <span style="font-size:12px; color:var(--text-sub); letter-spacing:1px;">СЕЙЧАС ИГРАЕТ</span>
-            
+            <div style="width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
+    <button class="icon-btn" onclick="closeFull()" style="font-size:26px; flex:0 0 34px;">⌄</button>
+
+    <div style="display:flex; flex:1; min-width:0; flex-direction:column; align-items:center; gap:3px;">
+        <span style="font-size:12px; color:var(--text-sub); letter-spacing:1px;">СЕЙЧАС ИГРАЕТ</span>
+        <div id="big-source" style="width:100%; max-width:190px; text-align:center; font-size:14px; font-weight:600; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Медиатека</div>
+    </div>
+
+    <div style="display:flex; flex:0 0 auto; gap:8px; align-items:center;">
+        <div style="position:relative;">
+            <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" style="font-size:20px;">🔊</button>
+            <div id="vol-popup" onclick="event.stopPropagation()" style="display:none; position:absolute; right:0; top:42px; background:var(--bg-card); border:1px solid var(--border); padding:10px 14px; border-radius:14px; align-items:center; gap:10px; z-index:520; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
+                <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px; accent-color:var(--accent);" oninput="setVolume(this.value)">
+                <span id="vol-val" style="font-size:12px; color:var(--text-sub); min-width:32px; text-align:right;">100%</span>
+            </div>
+        </div>
+        <button class="icon-btn" onclick="openQueue()" style="font-size:22px;">☰</button>
+    </div>
+</div>
             <!-- Громкость (слева от очереди) и Очередь (справа) -->
             <div style="display:flex; gap: 8px; align-items:center;">
                 <!-- Громкость -->
@@ -361,7 +376,16 @@
         </div>
         <img id="big-cover" class="big-cover" src="" onclick="openImageViewer(this.src)">
                 <!-- Блок названия и кнопки удаления -->
-        <div style="display:flex; justify-content:space-between; align-items:center; width:100%; padding: 0 10px; margin-bottom: 16px;">
+       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; padding:0 10px; margin-bottom:16px;">
+    <button class="icon-btn" onclick="deleteCurrentTrack()" aria-label="Удалить трек" style="flex:0 0 34px; width:34px; padding:0; color:var(--text-sub); font-size:20px;">✕</button>
+
+    <div style="text-align:center; flex:1; min-width:0;">
+        <h2 id="big-title" style="margin:0 0 4px; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Название</h2>
+        <p id="big-artist" style="margin:0; font-size:15px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Артист</p>
+    </div>
+
+    <button class="icon-btn" onclick="openCurrentTrackActions(event)" aria-label="Действия с треком" style="flex:0 0 34px; width:34px; height:38px; padding:0; color:var(--text-main); font-size:24px;">⋮</button>
+</div>
             <!-- Пустой блок для симметрии, чтобы текст оставался по центру -->
             <div style="width: 28px;"></div> 
             
@@ -530,9 +554,9 @@
             <button class="modal-action-btn" onclick="taGoToArtist()">
                 <span style="font-size:18px; margin-right:12px; color:var(--text-sub);">👤</span> Перейти к артисту
             </button>
-            <button class="modal-action-btn" style="color:#ef4444;" onclick="taDeleteTrack()">
-                <span style="font-size:18px; margin-right:12px;">🗑</span> Удалить трек
-            </button>
+           <button class="modal-action-btn" style="color:#ef4444;" onclick="taDeleteTrack()">
+    <span style="font-size:18px; margin-right:12px;">🗑</span><span id="ta-delete-track-label">Удалить трек</span>
+</button>
             
             <!-- Кнопка закрытия -->
             <button class="btn-dark" style="width:100%; margin-top: 10px; padding: 12px;" onclick="closeTrackActions()">Отмена</button>
