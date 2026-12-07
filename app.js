@@ -565,8 +565,9 @@ function openCurrentTrackActions(event) {
     if (!track) return;
     var q = getActiveQueue();
     openTrackActions(track, currentList, idx, {
-        sourceName: (q && q.source) ? q.source : 'Медиатека'
-    });
+    sourceName: (q && q.source) ? q.source : 'Медиатека',
+    isCurrentTrack: true
+});
 }
 
 function openFull() {
@@ -2248,13 +2249,21 @@ var currentActionSourceName = '';
 
 function ensureTrackQueueActionButtons() {
     var panel = document.querySelector('#track-actions-modal .modal-card');
-    if (!panel || document.getElementById('ta-play-now')) return;
+    if (!panel) return;
+
+    // На случай, если в DOM осталась старая динамически созданная кнопка.
+    var obsoletePlayNow = document.getElementById('ta-play-now');
+    if (obsoletePlayNow) obsoletePlayNow.remove();
+
+    if (document.getElementById('ta-queue-actions')) return;
+
     var firstAction = panel.querySelector('button[onclick="taAddToPlaylist()"]');
     var group = document.createElement('div');
     group.id = 'ta-queue-actions';
     group.style.cssText = 'margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--border);';
+
+    // «Воспроизвести сейчас» удалено из всех модальных меню.
     [
-        ['ta-play-now', '▶', 'Воспроизвести сейчас', 'taPlayNow()'],
         ['ta-add-next', '＋', 'Добавить следующим', 'taAddNext()'],
         ['ta-second-queue', 'Ⅱ', 'Запустить во второй очереди', 'taStartOtherQueue()']
     ].forEach(function(item) {
@@ -2266,6 +2275,7 @@ function ensureTrackQueueActionButtons() {
         button.setAttribute('onclick', item[3]);
         group.appendChild(button);
     });
+
     if (firstAction) panel.insertBefore(group, firstAction);
     else panel.insertBefore(group, panel.firstChild);
 }
@@ -2288,20 +2298,15 @@ function openTrackActions(track, sourceList, sourceIndex, context) {
     }
 
     ensureTrackQueueActionButtons();
+    var addNextButton = document.getElementById('ta-add-next');
+if (addNextButton) {
+    addNextButton.style.display = context.isCurrentTrack ? 'none' : '';
+}
     var actionModal = document.getElementById('track-actions-modal');
     var cancelButton = actionModal.querySelector('button[onclick="closeTrackActions()"]');
     if (cancelButton) cancelButton.style.display = 'none';
     actionModal.onclick = function(e) { if (e.target === actionModal) closeTrackActions(); };
     actionModal.style.display = 'flex';
-}
-
-function taPlayNow() {
-    if (!currentActionTrack) return;
-    var source = currentActionSourceList.length ? currentActionSourceList : [currentActionTrack];
-    var at = currentActionSourceIndex >= 0 ? currentActionSourceIndex : 0;
-    var sourceName = currentActionSourceName || 'Новая очередь';
-    closeTrackActions();
-    startQueueFromList(source, at, activeQueueSlot, sourceName);
 }
 
 function taAddNext() {
