@@ -337,81 +337,58 @@
         <div class="mini-progress" id="mini-progress"></div>
     </div>
 
-       <div class="full-player" id="full-player">
-        <div style="width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px;">
-            <!-- Кнопка закрытия (слева) -->
-            <div style="width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
-    <button class="icon-btn" onclick="closeFull()" style="font-size:26px; flex:0 0 34px;">⌄</button>
+     <div class="full-player" id="full-player">
+    <!-- Верхняя строка: закрыть, источник воспроизведения, громкость и очередь -->
+    <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <button class="icon-btn" onclick="closeFull()" aria-label="Закрыть плеер" style="font-size:26px;flex:0 0 34px;">⌄</button>
 
-    <div style="display:flex; flex:1; min-width:0; flex-direction:column; align-items:center; gap:3px;">
-        <span style="font-size:12px; color:var(--text-sub); letter-spacing:1px;">СЕЙЧАС ИГРАЕТ</span>
-        <div id="big-source" style="width:100%; max-width:190px; text-align:center; font-size:14px; font-weight:600; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Медиатека</div>
-    </div>
-
-    <div style="display:flex; flex:0 0 auto; gap:8px; align-items:center;">
-        <div style="position:relative;">
-            <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" style="font-size:20px;">🔊</button>
-            <div id="vol-popup" onclick="event.stopPropagation()" style="display:none; position:absolute; right:0; top:42px; background:var(--bg-card); border:1px solid var(--border); padding:10px 14px; border-radius:14px; align-items:center; gap:10px; z-index:520; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
-                <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px; accent-color:var(--accent);" oninput="setVolume(this.value)">
-                <span id="vol-val" style="font-size:12px; color:var(--text-sub); min-width:32px; text-align:right;">100%</span>
-            </div>
+        <div style="display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;gap:3px;">
+            <span style="font-size:12px;color:var(--text-sub);letter-spacing:1px;">СЕЙЧАС ИГРАЕТ</span>
+            <div id="big-source" style="width:100%;max-width:190px;text-align:center;font-size:14px;font-weight:600;color:var(--text-main);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Медиатека</div>
         </div>
-        <button class="icon-btn" onclick="openQueue()" style="font-size:22px;">☰</button>
-    </div>
-</div>
-            <!-- Громкость (слева от очереди) и Очередь (справа) -->
-            <div style="display:flex; gap: 8px; align-items:center;">
-                <!-- Громкость -->
-                <div style="position:relative;">
-                    <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" style="font-size:20px;">🔊</button>
-                    <div id="vol-popup" onclick="event.stopPropagation()" style="display:none; position:absolute; right:0; top:42px; background:var(--bg-card); border:1px solid var(--border); padding:10px 14px; border-radius:14px; align-items:center; gap:10px; z-index:520; box-shadow:0 8px 24px rgba(0,0,0,0.6);">
-                        <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px; accent-color:var(--accent);" oninput="setVolume(this.value)">
-                        <span id="vol-val" style="font-size:12px; color:var(--text-sub); min-width:32px; text-align:right;">100%</span>
-                    </div>
+
+        <div style="display:flex;flex:0 0 auto;gap:8px;align-items:center;">
+            <div style="position:relative;">
+                <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" aria-label="Громкость" style="font-size:20px;">🔊</button>
+                <div id="vol-popup" onclick="event.stopPropagation()" style="display:none;position:absolute;right:0;top:42px;background:var(--bg-card);border:1px solid var(--border);padding:10px 14px;border-radius:14px;align-items:center;gap:10px;z-index:520;box-shadow:0 8px 24px rgba(0,0,0,0.6);">
+                    <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px;accent-color:var(--accent);" oninput="setVolume(this.value)">
+                    <span id="vol-val" style="font-size:12px;color:var(--text-sub);min-width:32px;text-align:right;">100%</span>
                 </div>
-                
-                <!-- Кнопка Очереди -->
-                <button class="icon-btn" onclick="openQueue()" style="font-size:22px;">☰</button>
             </div>
+            <button class="icon-btn" onclick="openQueue()" aria-label="Открыть очередь" style="font-size:22px;">☰</button>
         </div>
-        <img id="big-cover" class="big-cover" src="" onclick="openImageViewer(this.src)">
-                <!-- Блок названия и кнопки удаления -->
-       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; padding:0 10px; margin-bottom:16px;">
-    <button class="icon-btn" onclick="deleteCurrentTrack()" aria-label="Удалить трек" style="flex:0 0 34px; width:34px; padding:0; color:var(--text-sub); font-size:20px;">✕</button>
-
-    <div style="text-align:center; flex:1; min-width:0;">
-        <h2 id="big-title" style="margin:0 0 4px; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Название</h2>
-        <p id="big-artist" style="margin:0; font-size:15px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Артист</p>
     </div>
 
-    <button class="icon-btn" onclick="openCurrentTrackActions(event)" aria-label="Действия с треком" style="flex:0 0 34px; width:34px; height:38px; padding:0; color:var(--text-main); font-size:24px;">⋮</button>
+    <img id="big-cover" class="big-cover" src="" onclick="openImageViewer(this.src)">
+
+    <!-- Название трека: крестик слева, меню действий справа -->
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:0 10px;margin-bottom:16px;">
+        <button class="icon-btn" onclick="deleteCurrentTrack()" aria-label="Удалить текущий трек" style="flex:0 0 34px;width:34px;padding:0;color:var(--text-sub);font-size:20px;">✕</button>
+
+        <div style="text-align:center;flex:1;min-width:0;">
+            <h2 id="big-title" style="margin:0 0 4px;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Название</h2>
+            <p id="big-artist" style="margin:0;font-size:15px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Артист</p>
+        </div>
+
+        <button class="icon-btn" onclick="openCurrentTrackActions(event)" aria-label="Действия с треком" style="flex:0 0 34px;width:34px;height:38px;padding:0;color:var(--text-main);font-size:24px;">⋮</button>
+    </div>
+
+    <!-- Перемотка и управление остаются внутри полноразмерного плеера -->
+    <div style="width:100%;">
+        <div class="progress-row">
+            <span id="big-cur">0:00</span>
+            <input type="range" id="big-seek" value="0" min="0" max="100" oninput="seekAudio(this.value)">
+            <span id="big-dur">0:00</span>
+        </div>
+        <div class="fp-controls">
+            <button class="icon-btn" id="btn-shuffle" onclick="toggleShuffle()">🔀</button>
+            <button class="icon-btn" onclick="prevTrack()" style="font-size:28px;">⏮</button>
+            <button class="fp-play" onclick="togglePlay()" id="big-play-btn">▶</button>
+            <button class="icon-btn" onclick="nextTrack()" style="font-size:28px;">⏭</button>
+            <button class="icon-btn" id="btn-repeat" onclick="toggleRepeat()">🔁</button>
+        </div>
+    </div>
 </div>
-            <!-- Пустой блок для симметрии, чтобы текст оставался по центру -->
-            <div style="width: 28px;"></div> 
-            
-            <div style="text-align:center; flex:1; min-width:0;">
-                <h2 id="big-title" style="margin:0 0 4px; font-size:20px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Название</h2>
-                <p id="big-artist" style="margin:0; font-size:15px; color:var(--text-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Артист</p>
-            </div>
-            
-            <!-- Кнопка полного удаления -->
-            <button class="icon-btn" onclick="deleteCurrentTrack()" style="width: 28px; padding: 0; color: var(--text-sub); font-size: 20px;">✕</button>
-        </div>
-        <div style="width:100%;">
-            <div class="progress-row">
-                <span id="big-cur">0:00</span>
-                <input type="range" id="big-seek" value="0" min="0" max="100" oninput="seekAudio(this.value)">
-                <span id="big-dur">0:00</span>
-            </div>
-            <div class="fp-controls">
-                <button class="icon-btn" id="btn-shuffle" onclick="toggleShuffle()">🔀</button>
-                <button class="icon-btn" onclick="prevTrack()" style="font-size:28px;">⏮</button>
-                <button class="fp-play" onclick="togglePlay()" id="big-play-btn">▶</button>
-                <button class="icon-btn" onclick="nextTrack()" style="font-size:28px;">⏭</button>
-                <button class="icon-btn" id="btn-repeat" onclick="toggleRepeat()">🔁</button>
-            </div>
-        </div>
-    </div>
 
           <!-- ЭКРАН ОЧЕРЕДИ -->
     <div class="full-player" id="queue-modal" style="background: var(--bg-body); z-index: 540;">
