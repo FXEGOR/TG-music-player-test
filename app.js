@@ -1035,7 +1035,9 @@ function openFull() {
 }
 
 function closeFull() { document.getElementById('full-player').classList.remove('open'); }
-function openVideoModal() { document.getElementById('video-modal').style.display = 'flex'; }
+function openVideoModal() { document.getElementById('video-modal').style.display = 'flex'; 
+    applyLanguage(fxLanguage);
+}
 function closeVideoModal() { document.getElementById('video-modal').style.display = 'none'; }
 
 function openNoteModal() {
@@ -1452,6 +1454,7 @@ function renderMediaList() {
     if (!list || list.length === 0) {
         box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">' +
             (fxLanguage === 'en' ? 'No tracks found.' : 'Треков не найдено.') + '</div>';
+        applyLanguage(fxLanguage);
         return;
     }
 
@@ -1505,6 +1508,8 @@ function renderMediaList() {
         d.onclick = function() { play(rIdx); };
         box.appendChild(d);
     });
+
+    applyLanguage(fxLanguage);
 }
 
 // --- ВОЗВРАТ ИЗ ПОДСТРАНИЦЫ МЕДИА ---
@@ -2639,6 +2644,8 @@ function openReleaseDetails(id) {
     });
     var actBtn = document.getElementById('rel-action-btn');
     if (actBtn) actBtn.onclick = editNoteFromDetails;document.getElementById('release-modal').classList.add('open');
+
+    applyLanguage(fxLanguage);
 }
 
 
@@ -3262,6 +3269,8 @@ if (addNextButton) {
     if (cancelButton) cancelButton.style.display = 'none';
     actionModal.onclick = function(e) { if (e.target === actionModal) closeTrackActions(); };
     actionModal.style.display = 'flex';
+
+    applyLanguage(fxLanguage);
 }
 
 function taAddNext() {
@@ -3922,6 +3931,8 @@ function openPlaylistSettings(id) {
 
     overlay.appendChild(card);
     document.body.appendChild(overlay);
+
+    applyLanguage(fxLanguage);
 }
 
 function playPlaylist(id) {
@@ -4050,6 +4061,8 @@ function renderPlaylistChoices() {
             ? (selectedCount ? 'Track is in playlists: ' + selectedCount : 'This track is not in a playlist yet')
             : (selectedCount ? 'Трек находится в плейлистах: ' + selectedCount : 'Трек пока не добавлен ни в один плейлист');
     }
+
+    applyLanguage(fxLanguage);
 }
 
 function openSelectPlaylistModal(track) {
@@ -4060,6 +4073,8 @@ function openSelectPlaylistModal(track) {
 
     renderPlaylistChoices();
     document.getElementById('select-playlist-modal').style.display = 'flex';
+
+    applyLanguage(fxLanguage);
 }
 
 function closeSelectPlaylistModal() {
