@@ -581,12 +581,12 @@ function enqueueTrackNext(track) {
     if (!track || track.type === 'note') return;
     var q = getActiveQueue();
     if (!q.tracks.length) {
-        startQueueFromList([track], 0, activeQueueSlot, 'Добавленный трек');
+        startQueueFromList([track], 0, activeQueueSlot, fxLanguage === 'en' ? 'Added track' : 'Добавленный трек');
         return;
     }
     var upcoming = Math.max(0, q.tracks.length - q.index - 1);
     if (upcoming >= 100) {
-        alert('В этой очереди уже есть 100 следующих треков.');
+        alert(fxLanguage === 'en' ? 'This queue already has 100 upcoming tracks.' : 'В этой очереди уже есть 100 следующих треков.');
         return;
     }
     var insertAt = Math.max(q.index + 1, Math.min(q.insertCursor || q.index + 1, q.tracks.length));
@@ -1075,7 +1075,7 @@ function closeNoteModal() {
 function editNote(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
     if (!item) return;
-    document.getElementById('note-modal-title').innerText = 'Редактировать карточку';
+    document.getElementById('note-modal-title').innerText = fxLanguage === 'en' ? 'Edit card' : 'Редактировать карточку';
     document.getElementById('note-edit-id').value = item.id;
     document.getElementById('note-name').value = item.title || '';
     document.getElementById('note-status').value = item.status || (item.done ? 'done' : 'plan');
@@ -1124,7 +1124,7 @@ function closeConfirmModal() {
 
 function deleteNote(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
-    var title = item ? cleanName(item.title) : 'эту карточку';
+    var title = item ? cleanName(item.title) : (fxLanguage === 'en' ? 'this card' : 'эту карточку');
 
     document.getElementById('confirm-text').textContent = fxLanguage === 'en'
         ? 'Delete “' + title + '”?'
@@ -1152,10 +1152,10 @@ function deleteNoteFromDetails() {
 function deleteVideo(vid) { savedTracks = savedTracks.filter(function(t) { return t.ytId !== vid; }); saveCloudTracks(); tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks); selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText); }
 
 function saveYtVideo() {
-    var url = document.getElementById('yt-url-input').value.trim(), title = document.getElementById('yt-title-input').value.trim() || 'ВК Видео';
+    var url = document.getElementById('yt-url-input').value.trim(), title = document.getElementById('yt-title-input').value.trim() || (fxLanguage === 'en' ? 'VK Video' : 'ВК Видео');
     var match = url.match(/video(-?\d+_\d+)/), videoId = match ? match.pop() : null;
-    if (!videoId) { alert('Не удалось распознать ссылку!'); return; }
-    savedTracks.push({ type: 'yt', title: title, artist: 'ВК Видео', pl: 'youtube', ytId: videoId, custom: true });
+    if (!videoId) { alert(fxLanguage === 'en' ? 'Could not recognize the link.' : 'Не удалось распознать ссылку!'); return; }
+    savedTracks.push({ type: 'yt', title: title, artist: fxLanguage === 'en' ? 'VK Video' : 'ВК Видео', pl: 'youtube', ytId: videoId, custom: true });
     saveCloudTracks(); tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks);
     document.getElementById('yt-url-input').value = ''; document.getElementById('yt-title-input').value = '';
     closeVideoModal(); selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
@@ -1323,7 +1323,7 @@ function getTrackDuration(track) {
 }
 
 function trackMetaText(track) {
-    var artist = String((track && track.artist) || 'Неизвестный исполнитель').trim();
+    var artist = String((track && track.artist) || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель')).trim();
     var duration = getTrackDuration(track);
     return duration ? artist + ' · ' + fmtTime(duration) : artist;
 }
@@ -1779,7 +1779,9 @@ function playQueueTrack(i, options) {
     q.playbackState = 'loading';
     if ((x.type === 'tg_audio' || x.type === 'tg_video') && !x.url) {
         setPlaybackState('error', playbackSession);
-        alert('Ссылка на этот Telegram-файл ещё не обновилась. Проверьте подключение и повторите запуск.');
+        alert(fxLanguage === 'en'
+            ? 'The link for this Telegram file has not refreshed yet. Check your connection and try again.'
+            : 'Ссылка на этот Telegram-файл ещё не обновилась. Проверьте подключение и повторите запуск.');
         return;
     }
     // Обновляем активную строку для любого типа аудио/видео, не сбрасывая экран плейлиста.
@@ -1825,8 +1827,8 @@ tgVid.load();
             tgVid.play().catch(function() { setPlaybackState('error', playbackSession); });
         }
         document.getElementById('mini-player').classList.add('visible');
-        document.getElementById('mini-title').textContent = x.title || 'Видео';
-        document.getElementById('mini-artist').textContent = x.artist || 'Видео ТГ';
+        document.getElementById('mini-title').textContent = x.title || (fxLanguage === 'en' ? 'Video' : 'Видео');
+        document.getElementById('mini-artist').textContent = x.artist || (fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ');
         syncBtns('⏳');
         persistDualQueues();
         renderQueueList();
@@ -2897,17 +2899,17 @@ function updateQueueTabsDisplay() {
         var current = q.tracks[q.index];
         var title = button.querySelector('.dual-queue-card-title');
         var subtitle = button.querySelector('.dual-queue-card-subtitle');
-        var stateLabel = 'На паузе';
+        var stateLabel = fxLanguage === 'en' ? 'Paused' : 'На паузе';
         if (active) {
-            if (q.playbackState === 'playing') stateLabel = 'Сейчас играет';
-            else if (q.playbackState === 'loading') stateLabel = 'Загружается';
-            else if (q.playbackState === 'buffering') stateLabel = 'Буферизация';
-            else if (q.playbackState === 'error') stateLabel = 'Ошибка загрузки';
-            else if (q.tracks.length) stateLabel = 'Активна · пауза';
-            else stateLabel = 'Активная · пустая';
+            if (q.playbackState === 'playing') stateLabel = fxLanguage === 'en' ? 'Now playing' : 'Сейчас играет';
+            else if (q.playbackState === 'loading') stateLabel = fxLanguage === 'en' ? 'Loading' : 'Загружается';
+            else if (q.playbackState === 'buffering') stateLabel = fxLanguage === 'en' ? 'Buffering' : 'Буферизация';
+            else if (q.playbackState === 'error') stateLabel = fxLanguage === 'en' ? 'Playback error' : 'Ошибка загрузки';
+            else if (q.tracks.length) stateLabel = fxLanguage === 'en' ? 'Active · paused' : 'Активна · пауза';
+            else stateLabel = fxLanguage === 'en' ? 'Active · empty' : 'Активная · пустая';
         }
-        if (title) title.textContent = 'Очередь ' + (slot + 1) + (active ? ' ●' : '');
-        if (subtitle) subtitle.textContent = current ? stateLabel + ': ' + cleanName(current.title) : (q.tracks.length ? stateLabel : 'Пустая очередь');
+        if (title) title.textContent = (fxLanguage === 'en' ? 'Queue ' : 'Очередь ') + (slot + 1) + (active ? ' ●' : '');
+        if (subtitle) subtitle.textContent = current ? stateLabel + ': ' + cleanName(current.title) : (q.tracks.length ? stateLabel : (fxLanguage === 'en' ? 'Empty queue' : 'Пустая очередь'));
 
         card.style.borderColor = active ? 'var(--accent)' : 'var(--border)';
         card.style.background = active ? 'var(--bg-card)' : 'var(--bg-body)';
@@ -2930,11 +2932,11 @@ function closeQueue() {
 
 function formatDuration(seconds) {
     if (!seconds || isNaN(seconds)) return '';
-    if (seconds < 60) return Math.round(seconds) + ' сек.';
+    if (seconds < 60) return Math.round(seconds) + (fxLanguage === 'en' ? ' sec' : ' сек.');
     var hours = Math.floor(seconds / 3600);
     var minutes = Math.floor((seconds % 3600) / 60);
-    if (hours > 0) return hours + ' ч. ' + minutes + ' мин.';
-    return minutes + ' мин.';
+    if (hours > 0) return fxLanguage === 'en' ? hours + ' hr ' + minutes + ' min' : hours + ' ч. ' + minutes + ' мин.';
+    return fxLanguage === 'en' ? minutes + ' min' : minutes + ' мин.';
 }
 
 function renderQueueList() {
@@ -2949,7 +2951,7 @@ function renderQueueList() {
     box.style.cssText += ';display:flex;flex-direction:column;gap:7px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;';
 
     var title = document.querySelector('#queue-modal h2');
-    if (title) title.innerText = 'Очередь ' + (activeQueueSlot + 1);
+    if (title) title.innerText = (fxLanguage === 'en' ? 'Queue ' : 'Очередь ') + (activeQueueSlot + 1);
 
     var queueShuffleActive = !!getActiveQueue().shuffleOn;
     var shuffleButton = document.getElementById('btn-shuffle');
@@ -2958,8 +2960,10 @@ function renderQueueList() {
     if (mediaShuffleButton) mediaShuffleButton.classList.toggle('active', queueShuffleActive);
 
     if (!currentList || !currentList.length) {
-        box.innerHTML = '<div style="text-align:center;color:var(--text-sub);margin-top:40px;font-size:14px;padding:0 12px;">Очередь пуста.<br>Выберите трек или плейлист в разделе «Медиа».</div>';
-        stats.innerText = '0 треков';
+        box.innerHTML = fxLanguage === 'en'
+            ? '<div style="text-align:center;color:var(--text-sub);margin-top:40px;font-size:14px;padding:0 12px;">Queue is empty.<br>Choose a track or playlist in Media.</div>'
+            : '<div style="text-align:center;color:var(--text-sub);margin-top:40px;font-size:14px;padding:0 12px;">Очередь пуста.<br>Выберите трек или плейлист в разделе «Медиа».</div>';
+        stats.innerText = fxLanguage === 'en' ? '0 tracks' : '0 треков';
         return;
     }
 
@@ -2976,9 +2980,11 @@ function renderQueueList() {
     var timeStr = '';
     if (knownCount === visibleQueue.length) timeStr = ' • ' + formatDuration(totalDuration);
     else if (knownCount > 0) timeStr = ' • ~' + formatDuration((totalDuration / knownCount) * visibleQueue.length);
-    else timeStr = ' • Время неизвестно';
+    else timeStr = fxLanguage === 'en' ? ' • Time unknown' : ' • Время неизвестно';
 
-    stats.innerText = (queueShuffleActive ? '🔀 Перемешано • ' : '') + 'В очереди: ' + visibleQueue.length + ' трек(ов)' + timeStr;
+    stats.innerText = fxLanguage === 'en'
+        ? (queueShuffleActive ? '🔀 Shuffled • ' : '') + 'In queue: ' + visibleQueue.length + (visibleQueue.length === 1 ? ' track' : ' tracks') + timeStr
+        : (queueShuffleActive ? '🔀 Перемешано • ' : '') + 'В очереди: ' + visibleQueue.length + ' трек(ов)' + timeStr;
     var repeatButton = document.getElementById('btn-repeat');
     if (repeatButton) {
         repeatButton.innerText = (repeatMode === 2) ? '🔂' : '🔁';
@@ -3012,7 +3018,7 @@ function renderQueueList() {
             name.textContent = cleanName(track.title);
             name.style.cssText = 'font-size:14px;font-weight:600;line-height:1.35;color:' + (isCurrent ? 'var(--accent)' : 'var(--text-main)') + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';
             var artist = document.createElement('div');
-            artist.textContent = (track.artist || 'Исполнитель') + trackDuration;
+            artist.textContent = (track.artist || (fxLanguage === 'en' ? 'Artist' : 'Исполнитель')) + trackDuration;
             artist.style.cssText = 'font-size:12px;line-height:1.3;margin-top:3px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;';
             info.appendChild(name);
             info.appendChild(artist);
@@ -3020,7 +3026,7 @@ function renderQueueList() {
             var deleteButton = document.createElement('button');
             deleteButton.type = 'button';
             deleteButton.textContent = '✕';
-            deleteButton.setAttribute('aria-label', 'Удалить трек из очереди');
+            deleteButton.setAttribute('aria-label', fxLanguage === 'en' ? 'Remove track from queue' : 'Удалить трек из очереди');
             deleteButton.style.cssText = 'flex:0 0 34px;width:34px;background:none;border:0;color:var(--text-sub);font-size:17px;padding:6px;cursor:pointer;';
             deleteButton.onclick = function(e) {
                 e.preventDefault();
@@ -3043,7 +3049,9 @@ function renderQueueList() {
     if (visibleQueue.length > 101) {
         var more = document.createElement('div');
         more.style.cssText = 'text-align:center;padding:15px;font-size:12px;color:var(--text-sub);';
-        more.innerText = 'Показаны текущий и следующие 100 треков (всего впереди ' + visibleQueue.length + ')';
+        more.innerText = fxLanguage === 'en'
+            ? 'Showing current and next 100 tracks (total upcoming: ' + visibleQueue.length + ')'
+            : 'Показаны текущий и следующие 100 треков (всего впереди ' + visibleQueue.length + ')';
         box.appendChild(more);
     }
 }
@@ -3052,7 +3060,9 @@ function clearQueueSlot(slot) {
     var q = queueSlots[target];
     if (!q || !q.tracks.length) return;
 
-    var message = 'Очистить очередь ' + (target + 1) + '? Все ' + q.tracks.length + ' композиций будут удалены только из этой очереди. Библиотека и плейлисты останутся без изменений.';
+    var message = fxLanguage === 'en'
+        ? 'Clear queue ' + (target + 1) + '? All ' + q.tracks.length + ' tracks will be removed from this queue only. Your library and playlists will stay unchanged.'
+        : 'Очистить очередь ' + (target + 1) + '? Все ' + q.tracks.length + ' композиций будут удалены только из этой очереди. Библиотека и плейлисты останутся без изменений.';
     confirmQueueReplace(message, function() {
         q.tracks = [];
         q.index = 0;
@@ -3102,7 +3112,9 @@ function askDeleteFromQueue(index) {
     if (!track) return;
 
     // Используем существующее окно подтверждения
-    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» из очереди?';
+    document.getElementById('confirm-text').textContent = fxLanguage === 'en'
+        ? 'Remove “' + cleanName(track.title) + '” from the queue?'
+        : 'Удалить «' + cleanName(track.title) + '» из очереди?';
     document.getElementById('confirm-modal').style.display = 'flex';
 
     // Привязываем действие к кнопке "Удалить" в модалке
