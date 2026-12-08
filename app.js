@@ -1328,6 +1328,8 @@ function playQueueTrack(i, options) {
         alert('Ссылка на этот Telegram-файл ещё не обновилась. Проверьте подключение и повторите запуск.');
         return;
     }
+    // Обновляем активную строку для любого типа аудио/видео, не сбрасывая экран плейлиста.
+    refreshCurrentMediaView();
     var resumeAt = options.resume ? Math.max(0, Number(q.position) || 0) : 0;
     if (!options.resume) q.position = 0;
     q.insertCursor = idx + 1;
@@ -1468,7 +1470,6 @@ vkPlayerObj.on('paused', function() {
         startAudio();
     }
     persistDualQueues();
-    refreshCurrentMediaView();
     renderQueueList();
 }
 
