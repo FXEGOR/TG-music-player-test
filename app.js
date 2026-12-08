@@ -911,51 +911,54 @@ function saveTrackDuration(track, duration) {
     refreshTrackDurationLabels(track);
 }
 
+function startTrackDurationProbe(job) {
+    fxDurationProbeActive++;
+    var media = document.createElement(job.track.type === 'tg_video' ? 'video' : 'audio');
+    media.preload = 'metadata';
+    var finished = false;
+    var timeoutId = window.setTimeout(function() { finish(false); }, 12000);
+
+    function finish(success) {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeoutId);
+
+        var duration = success ? Number(media.duration) : 0;
+        if (Number.isFinite(duration) && duration > 0) {
+            saveTrackDuration(job.track, duration);
+        } else {
+            fxDurationProbeFailed[job.key] = true;
+        }
+
+        try {
+            media.pause();
+            media.removeAttribute('src');
+            media.load();
+        } catch (e) {}
+
+        delete fxDurationProbeJobs[job.key];
+        fxDurationProbeActive = Math.max(0, fxDurationProbeActive - 1);
+        pumpTrackDurationProbes();
+    }
+
+    media.addEventListener('loadedmetadata', function() {
+        finish(Number.isFinite(media.duration) && media.duration > 0);
+    });
+    media.addEventListener('error', function() { finish(false); });
+
+    try {
+        media.src = String(job.track.url || '');
+        media.load();
+    } catch (e) {
+        finish(false);
+    }
+}
+
 function pumpTrackDurationProbes() {
     while (fxDurationProbeActive < 2 && fxDurationProbeQueue.length) {
         var job = fxDurationProbeQueue.shift();
         if (!job || fxDurationProbeJobs[job.key] !== job) continue;
-
-        fxDurationProbeActive++;
-        var media = document.createElement(job.track.type === 'tg_video' ? 'video' : 'audio');
-        media.preload = 'metadata';
-        var finished = false;
-        var timeoutId = window.setTimeout(function() { finish(false); }, 12000);
-
-        function finish(success) {
-            if (finished) return;
-            finished = true;
-            window.clearTimeout(timeoutId);
-
-            var duration = success ? Number(media.duration) : 0;
-            if (Number.isFinite(duration) && duration > 0) {
-                saveTrackDuration(job.track, duration);
-            } else {
-                fxDurationProbeFailed[job.key] = true;
-            }
-
-            try {
-                media.pause();
-                media.removeAttribute('src');
-                media.load();
-            } catch (e) {}
-
-            delete fxDurationProbeJobs[job.key];
-            fxDurationProbeActive = Math.max(0, fxDurationProbeActive - 1);
-            pumpTrackDurationProbes();
-        }
-
-        media.addEventListener('loadedmetadata', function() {
-            finish(Number.isFinite(media.duration) && media.duration > 0);
-        });
-        media.addEventListener('error', function() { finish(false); });
-
-        try {
-            media.src = String(job.track.url || '');
-            media.load();
-        } catch (e) {
-            finish(false);
-        }
+        startTrackDurationProbe(job);
     }
 }
 
