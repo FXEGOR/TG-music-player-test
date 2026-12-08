@@ -156,6 +156,8 @@ function setLanguage(lang, persist) {
     // Rebuild dynamic content in the chosen language before translating static labels.
     if (activeTab === 'notes') {
         renderNotesList();
+    } else if (activeTab === 'settings') {
+        renderProfile();
     } else if (activeTab === 'media') {
         var openedPlaylist = userPlaylists.find(function(pl) { return String(pl.id) === String(currentPl); });
         if (openedPlaylist) openPlaylistDetails(openedPlaylist.id);
@@ -1113,7 +1115,9 @@ function deleteNote(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
     var title = item ? cleanName(item.title) : 'эту карточку';
 
-    document.getElementById('confirm-text').textContent = 'Точно удалить «' + title + '»?';
+    document.getElementById('confirm-text').textContent = fxLanguage === 'en'
+        ? 'Delete “' + title + '”?'
+        : 'Точно удалить «' + title + '»?';
     document.getElementById('confirm-modal').style.display = 'flex';
 
     document.getElementById('confirm-ok-btn').onclick = function() {
@@ -1552,9 +1556,11 @@ function selectMediaSection(id, name) {
     }
     
     if (id === 'recent') {
-        if (recentTracks.length === 0) { 
-            if(box) box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding: 20px;">Вы пока ничего не слушали.</div>'; 
-            return; 
+        if (recentTracks.length === 0) {
+            if (box) box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">' +
+                (fxLanguage === 'en' ? 'You have not listened to anything yet.' : 'Вы пока ничего не слушали.') + '</div>';
+            applyLanguage(fxLanguage);
+            return;
         }
         browseList = recentTracks.slice(); 
         renderMediaList(); 
@@ -2466,10 +2472,10 @@ function telegramAuthHeaders(extraHeaders) {
 }
 
 function syncToBot() {
-    if (!SYNC_URL) { alert('Сервер не подключен в настройках (config.js)'); return; }
+    if (!SYNC_URL) { alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)'); return; }
     var statusEl = document.getElementById('sync-status');
     if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user || !Telegram.WebApp.initData) {
-        if (statusEl) statusEl.textContent = 'Ошибка: открой через кнопку Menu в боте';
+        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Error: open the app using the bot Menu button' : 'Ошибка: открой через кнопку Menu в боте';
         return;
     }
     var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
@@ -2480,7 +2486,7 @@ var payload = {
     language: fxLanguage
 };
 var dataStr = JSON.stringify(payload);
-    if (statusEl) statusEl.textContent = 'Сохранение в тестовое облако...';
+    if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Saving to test cloud…' : 'Сохранение в тестовое облако...';
 
     fetch(SYNC_URL + '/api/save', {
         method: 'POST',
@@ -2490,27 +2496,27 @@ var dataStr = JSON.stringify(payload);
     .then(function(res) { return res.json(); })
     .then(function(res) {
         if (res.status === 'ok') {
-            if (statusEl) statusEl.textContent = '✅ Тестовая база сохранена!';
-            alert('Успех! Тестовая база сохранена на сервере.');
+            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '✅ Test backup saved!' : '✅ Тестовая база сохранена!';
+            alert(fxLanguage === 'en' ? 'Success! Test backup saved to the server.' : 'Успех! Тестовая база сохранена на сервере.');
         } else {
-            if (statusEl) statusEl.textContent = '❌ Ошибка сохранения';
+            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Save failed' : '❌ Ошибка сохранения';
         }
     })
     .catch(function(e) { 
-        if (statusEl) statusEl.textContent = '❌ Ошибка сети';
+        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Network error' : '❌ Ошибка сети';
         console.error(e);
     });
 }
 
 function syncFromBot() {
-    if (!SYNC_URL) { alert('Сервер не подключен в настройках (config.js)'); return; }
+    if (!SYNC_URL) { alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)'); return; }
     var statusEl = document.getElementById('sync-status');
     if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user || !Telegram.WebApp.initData) {
-        if (statusEl) statusEl.textContent = 'Ошибка: открой через кнопку Menu в боте';
+        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Error: open the app using the bot Menu button' : 'Ошибка: открой через кнопку Menu в боте';
         return;
     }
     var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
-    if (statusEl) statusEl.textContent = 'Загрузка из тестового облака...';
+    if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Loading from test cloud…' : 'Загрузка из тестового облака...';
 
     fetch(SYNC_URL + '/api/get/' + userId, { headers: telegramAuthHeaders() })
     .then(function(res) {
@@ -2546,15 +2552,15 @@ function syncFromBot() {
             tracks = tgMediaTracks.concat(myMusic, savedTracks);
             renderCurrentTab();
             renderProfile();
-            if (statusEl) statusEl.textContent = '✅ Тестовая база загружена!';
-            alert('Успех! Треки и плейлисты загружены из облака.');
+            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '✅ Test backup restored!' : '✅ Тестовая база загружена!';
+            alert(fxLanguage === 'en' ? 'Success! Tracks and playlists restored from cloud.' : 'Успех! Треки и плейлисты загружены из облака.');
         } else {
-            if (statusEl) statusEl.textContent = '❌ В тестовом облаке пока пусто';
-            alert('В тестовом облаке пока нет сохранений.');
+            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ The test cloud is empty' : '❌ В тестовом облаке пока пусто';
+            alert(fxLanguage === 'en' ? 'There are no backups in the test cloud yet.' : 'В тестовом облаке пока нет сохранений.');
         }
     })
     .catch(function(e) { 
-        if (statusEl) statusEl.textContent = '❌ Ошибка сети';
+        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Network error' : '❌ Ошибка сети';
         console.error(e);
     });
 }
@@ -3616,7 +3622,9 @@ function deletePlaylist(id) {
     var pl = userPlaylists.find(function(p) { return p.id === id; });
     if (!pl) return;
 
-    document.getElementById('confirm-text').textContent = 'Удалить плейлист «' + pl.name + '»?';
+    document.getElementById('confirm-text').textContent = fxLanguage === 'en'
+            ? 'Delete playlist “' + (pl.name || 'Untitled') + '”?'
+            : 'Удалить плейлист «' + (pl.name || 'Без названия') + '»?';
     document.getElementById('confirm-modal').style.display = 'flex';
 
     document.getElementById('confirm-ok-btn').onclick = function() {
