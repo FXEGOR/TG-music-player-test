@@ -1469,7 +1469,7 @@ function togglePlaylistPin(id) {
         pl.pinnedAt = Date.now();
     }
 
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    persistPlaylistsLocal();
     if (currentPl === 'playlists') renderPlaylistsGrid();
 }
 
@@ -1508,60 +1508,64 @@ function renderPlaylistsGrid() {
     if (!box) return;
     box.innerHTML = '';
     if (!userPlaylists) userPlaylists = [];
-
     var searchInput = document.getElementById('search-input');
     var query = searchInput ? searchInput.value.toLowerCase().trim() : '';
     var filtered = userPlaylists.filter(function(pl) {
         return !query || String(pl.name || '').toLowerCase().indexOf(query) !== -1;
-    });
-
-    filtered = filtered.slice().sort(function(a, b) {
-        var aPinned = isPlaylistPinned(a);
-        var bPinned = isPlaylistPinned(b);
+    }).slice().sort(function(a, b) {
+        var aPinned = isPlaylistPinned(a), bPinned = isPlaylistPinned(b);
         if (aPinned !== bPinned) return aPinned ? -1 : 1;
         if (aPinned && bPinned) {
-            var orderA = Number(a.pinnedAt) || 0;
-            var orderB = Number(b.pinnedAt) || 0;
+            var orderA = Number(a.pinnedAt) || 0, orderB = Number(b.pinnedAt) || 0;
             if (orderA !== orderB) return orderA - orderB;
         }
         return userPlaylists.indexOf(a) - userPlaylists.indexOf(b);
     });
-
-    if (filtered.length === 0) {
-        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); font-size:13px; padding-top:20px;">Плейлистов не найдено.</div>';
+    if (!filtered.length) {
+        box.innerHTML = '<div style="text-align:center;color:var(--text-sub);font-size:13px;padding-top:20px;">Плейлистов не найдено.</div>';
+        applyLanguage(fxLanguage);
         return;
     }
-
     var grid = document.createElement('div');
     grid.className = 'playlists-grid';
-
     filtered.forEach(function(pl) {
-        var d = document.createElement('div');
-        d.className = 'playlist-grid-item';
-        var count = Array.isArray(pl.tracks) ? pl.tracks.length : 0;
-        var imgSrc = pl.cover || defaultCover;
-
-        d.innerHTML = `
-            <img src="${imgSrc}">
-            <div class="pl-title"></div>
-            <div class="pl-sub">${count} треков</div>
-        `;
-        var title = d.querySelector('.pl-title');
-        if (title) title.textContent = pl.name || 'Без названия';
-
+        var card = document.createElement('div');
+        card.className = 'playlist-grid-item';
+        var coverWrap = document.createElement('div');
+        coverWrap.style.cssText = 'position:relative;width:100%;';
+        var image = document.createElement('img');
+        image.src = pl.cover || defaultCover;
+        image.loading = 'lazy';
+        image.alt = pl.name || 'Обложка плейлиста';
+        coverWrap.appendChild(image);
+        var moodEmoji = playlistMoodEmoji(pl.mood);
+        if (moodEmoji) {
+            var moodBadge = document.createElement('span');
+            moodBadge.className = 'playlist-mood-badge';
+            moodBadge.textContent = moodEmoji;
+            coverWrap.appendChild(moodBadge);
+        }
+        card.appendChild(coverWrap);
+        var title = document.createElement('div');
+        title.className = 'pl-title';
+        title.textContent = pl.name || 'Без названия';
+        card.appendChild(title);
+        var subtitle = document.createElement('div');
+        subtitle.className = 'pl-sub';
+        subtitle.textContent = (Array.isArray(pl.tracks) ? pl.tracks.length : 0) + ' треков';
+        card.appendChild(subtitle);
         if (isPlaylistPinned(pl)) {
             var pin = document.createElement('span');
             pin.textContent = '📌';
             pin.className = 'playlist-pin-marker';
             pin.setAttribute('aria-label', 'Закреплённый плейлист');
-            d.appendChild(pin);
+            card.appendChild(pin);
         }
-
-        d.onclick = function() { openPlaylistDetails(pl.id); };
-        grid.appendChild(d);
+        card.onclick = function() { openPlaylistDetails(pl.id); };
+        grid.appendChild(card);
     });
-
     box.appendChild(grid);
+    applyLanguage(fxLanguage);
 }
 
 // --- ПЛЕЕР И ДВЕ НЕЗАВИСИМЫЕ ОЧЕРЕДИ ---
@@ -3198,7 +3202,7 @@ function addTrackToPlaylist(track, plId) {
         file_id: track.file_id
     });
     
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    persistPlaylistsLocal();
     alert('Трек добавлен в плейлист "' + (pl.name || 'Без названия') + '"!');
 }
 
@@ -3212,7 +3216,7 @@ function deletePlaylist(id) {
     
     document.getElementById('confirm-ok-btn').onclick = function() {
         userPlaylists = userPlaylists.filter(function(p) { return p.id !== id; });
-        localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+        persistPlaylistsLocal();
         selectMediaSection('playlists', 'Плейлисты');
         closeConfirmModal();
     };
@@ -3326,6 +3330,105 @@ var returnToPlaylistPicker = false;
 var playlistPickerSearchBeforeCreate = '';
 var editingPlaylistId = null;
 
+var PLAYLIST_MOOD_EMOJIS = ['😄', '😊', '😐', '😕', '😢'];
+function playlistMoodEmoji(value) {
+    var mood = Number(value);
+    return mood >= 1 && mood <= 5 ? PLAYLIST_MOOD_EMOJIS[mood - 1] : '';
+}
+function renderPlaylistMoodPicker(container, selectedMood, onSelect) {
+    if (!container) return;
+    container.innerHTML = '';
+    PLAYLIST_MOOD_EMOJIS.forEach(function(emoji, index) {
+        var value = index + 1;
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'playlist-mood-option' + (Number(selectedMood) === value ? ' active' : '');
+        button.textContent = emoji;
+        button.setAttribute('aria-label', 'Mood ' + value + ' of 5');
+        button.onclick = function() {
+            Array.prototype.forEach.call(container.children, function(child) { child.classList.remove('active'); });
+            button.classList.add('active');
+            if (typeof onSelect === 'function') onSelect(value);
+        };
+        container.appendChild(button);
+    });
+}
+function selectCreatePlaylistMood(value) {
+    var input = document.getElementById('playlist-mood-input');
+    if (input) input.value = String(value);
+    var picker = document.getElementById('playlist-mood-picker');
+    if (picker) Array.prototype.forEach.call(picker.querySelectorAll('[data-mood]'), function(button) {
+        button.classList.toggle('active', Number(button.getAttribute('data-mood')) === Number(value));
+    });
+}
+function persistPlaylistChanges() { persistPlaylistsLocal(); }
+function togglePlaylistCoverEditor() {
+    var input = document.getElementById('playlist-cover-inline');
+    if (!input) return;
+    var show = input.style.display === 'none';
+    input.style.display = show ? 'block' : 'none';
+    if (show) input.focus();
+}
+function togglePlaylistTitleEditor() {
+    var input = document.getElementById('playlist-title-inline');
+    if (!input) return;
+    var show = input.style.display === 'none';
+    input.style.display = show ? 'block' : 'none';
+    if (show) input.focus();
+}
+function movePlaylistTrack(id, index, direction) {
+    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
+    if (!pl || !Array.isArray(pl.tracks)) return;
+    var target = index + direction;
+    if (target < 0 || target >= pl.tracks.length) return;
+    var swap = pl.tracks[index];
+    pl.tracks[index] = pl.tracks[target];
+    pl.tracks[target] = swap;
+    persistPlaylistChanges();
+    var scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+    openPlaylistDetails(id);
+    window.scrollTo(0, scrollTop);
+}
+function togglePlaylistTrackSelection(id, index) {
+    var key = String(id);
+    if (!playlistSelectedTrackIndexes[key]) playlistSelectedTrackIndexes[key] = {};
+    if (playlistSelectedTrackIndexes[key][index]) delete playlistSelectedTrackIndexes[key][index];
+    else playlistSelectedTrackIndexes[key][index] = true;
+    var selectedCount = Object.keys(playlistSelectedTrackIndexes[key]).length;
+    var countButton = document.getElementById('playlist-remove-selected');
+    if (countButton) {
+        countButton.textContent = (fxLanguage === 'en' ? 'Remove selected (' : 'Удалить выбранное (') + selectedCount + ')';
+        countButton.disabled = selectedCount === 0;
+    }
+    var row = document.querySelector('#media-list .track-item[data-playlist-index="' + index + '"]');
+    var check = row ? row.querySelector('.playlist-track-select') : null;
+    if (check) {
+        check.classList.toggle('selected', !!playlistSelectedTrackIndexes[key][index]);
+        check.textContent = playlistSelectedTrackIndexes[key][index] ? '✓' : '';
+    }
+}
+function removeSelectedPlaylistTracks(id) {
+    var key = String(id);
+    var selected = playlistSelectedTrackIndexes[key] || {};
+    var indexes = Object.keys(selected).map(Number).sort(function(a, b) { return b - a; });
+    if (!indexes.length) return;
+    var message = fxLanguage === 'en' ? 'Remove ' + indexes.length + ' selected track(s) from this playlist?' : 'Удалить выбранные треки из плейлиста?';
+    if (!window.confirm(message)) return;
+    var pl = userPlaylists.find(function(item) { return String(item.id) === key; });
+    if (!pl || !Array.isArray(pl.tracks)) return;
+    indexes.forEach(function(index) { if (index >= 0 && index < pl.tracks.length) pl.tracks.splice(index, 1); });
+    playlistSelectedTrackIndexes[key] = {};
+    persistPlaylistChanges();
+    openPlaylistDetails(id);
+}
+function finishPlaylistEditing(id) {
+    playlistEditModeId = null;
+    playlistSelectedTrackIndexes[String(id)] = {};
+    persistPlaylistChanges();
+    openPlaylistDetails(id);
+}
+
+
 function setPlaylistModalMode(isEditing) {
     var title = document.getElementById('playlist-modal-title');
     var submit = document.getElementById('playlist-modal-submit');
@@ -3338,25 +3441,19 @@ function openPlaylistModal() {
     setPlaylistModalMode(false);
     var input = document.getElementById('playlist-name-input');
     var coverInput = document.getElementById('playlist-cover-input');
+    var descriptionInput = document.getElementById('playlist-description-input');
     if (input) input.value = '';
     if (coverInput) coverInput.value = '';
+    if (descriptionInput) descriptionInput.value = '';
+    var moodInput = document.getElementById('playlist-mood-input');
+    if (moodInput) moodInput.value = '';
+    var moodPicker = document.getElementById('playlist-mood-picker');
+    if (moodPicker) Array.prototype.forEach.call(moodPicker.children, function(button) { button.classList.remove('active'); });
     document.getElementById('playlist-modal').style.display = 'flex';
+    applyLanguage(fxLanguage);
 }
 
-function openEditPlaylistModal(id) {
-    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
-    if (!pl) return;
-
-    editingPlaylistId = pl.id;
-    returnToPlaylistPicker = false;
-    setPlaylistModalMode(true);
-
-    var input = document.getElementById('playlist-name-input');
-    var coverInput = document.getElementById('playlist-cover-input');
-    if (input) input.value = pl.name || '';
-    if (coverInput) coverInput.value = pl.cover || '';
-    document.getElementById('playlist-modal').style.display = 'flex';
-}
+function openEditPlaylistModal(id) { editPlaylistDetails(id); }
 
 function openPlaylistModalFromPicker() {
     var searchInput = document.getElementById('playlist-select-search');
@@ -3381,61 +3478,36 @@ function closePlaylistModal() {
 }
 
 function saveNewPlaylist() {
-    var name = document.getElementById('playlist-name-input').value.trim();
-    var coverUrl = document.getElementById('playlist-cover-input').value.trim();
+    var nameInput = document.getElementById('playlist-name-input');
+    var coverInput = document.getElementById('playlist-cover-input');
+    var descriptionInput = document.getElementById('playlist-description-input');
+    var moodInput = document.getElementById('playlist-mood-input');
+    var name = nameInput ? nameInput.value.trim() : '';
+    var coverUrl = coverInput ? coverInput.value.trim() : '';
+    var description = descriptionInput ? descriptionInput.value.trim() : '';
+    var mood = moodInput && moodInput.value ? Number(moodInput.value) : null;
     if (!name) {
-        alert('Введите название!');
+        alert(fxLanguage === 'en' ? 'Enter a playlist name.' : 'Введите название!');
         return;
     }
-
-    if (editingPlaylistId !== null) {
-        var editingPlaylist = userPlaylists.find(function(item) {
-            return String(item.id) === String(editingPlaylistId);
-        });
-        if (!editingPlaylist) {
-            alert('Плейлист не найден.');
-            closePlaylistModal();
-            return;
-        }
-
-        editingPlaylist.name = name;
-        editingPlaylist.cover = coverUrl;
-        localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
-
-        var editedId = editingPlaylist.id;
-        editingPlaylistId = null;
-        document.getElementById('playlist-modal').style.display = 'none';
-        openPlaylistDetails(editedId);
-        return;
-    }
-
-    if (!userPlaylists) userPlaylists = [];
     var newPl = {
-        id: 'pl_' + Date.now(),
-        name: name,
-        cover: coverUrl || '',
-        createdAt: Date.now(),
-        tracks: []
+        id: 'pl_' + Date.now(), name: name, cover: coverUrl || '', description: description,
+        mood: mood, createdAt: Date.now(), updatedAt: Date.now(), tracks: []
     };
-
     userPlaylists.unshift(newPl);
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
-
+    persistPlaylistChanges();
     if (returnToPlaylistPicker) {
         returnToPlaylistPicker = false;
         document.getElementById('playlist-modal').style.display = 'none';
-
         var searchInput = document.getElementById('playlist-select-search');
         if (searchInput) searchInput.value = '';
         playlistPickerSearchBeforeCreate = '';
-
         if (trackToAddToPlaylist) addTrackToPlaylist(trackToAddToPlaylist, newPl.id);
         else renderPlaylistChoices();
-
         document.getElementById('select-playlist-modal').style.display = 'flex';
+        applyLanguage(fxLanguage);
         return;
     }
-
     closePlaylistModal();
     selectMediaSection('playlists', 'Плейлисты');
 }
@@ -3449,7 +3521,7 @@ function deletePlaylist(id) {
 
     document.getElementById('confirm-ok-btn').onclick = function() {
         userPlaylists = userPlaylists.filter(function(p) { return p.id !== id; });
-        localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+        persistPlaylistsLocal();
         selectMediaSection('playlists', 'Плейлисты');
         closeConfirmModal();
     };
@@ -3662,7 +3734,11 @@ function playPlaylistInOtherQueue(id) {
 }
 
 function editPlaylistDetails(id) {
-    openEditPlaylistModal(id);
+    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
+    if (!pl) return;
+    playlistEditModeId = pl.id;
+    playlistSelectedTrackIndexes[String(pl.id)] = {};
+    openPlaylistDetails(pl.id);
 }
 
 // Удаление трека ИЗ плейлиста
@@ -3670,7 +3746,7 @@ function removeTrackFromPlaylist(plId, trackIndex) {
     var pl = userPlaylists.find(function(p) { return p.id === plId; });
     if (!pl) return;
     pl.tracks.splice(trackIndex, 1);
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    persistPlaylistsLocal();
     openPlaylistDetails(plId); // Перерисовываем экран
 }
 
@@ -3800,7 +3876,7 @@ function addTrackToPlaylist(track, plId) {
         });
     }
 
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    persistPlaylistsLocal();
     renderPlaylistChoices();
 }
 
