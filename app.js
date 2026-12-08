@@ -2945,11 +2945,13 @@ function saveNewPlaylist() {
     var newPl = {
         id: 'pl_' + Date.now(),
         name: name,
-        cover: coverUrl || '', // Сохраняем ссылку
-        tracks: [] 
+        cover: coverUrl || '',
+        createdAt: Date.now(),
+        tracks: []
     };
 
-    userPlaylists.push(newPl);
+    // Новые плейлисты всегда появляются в начале списка.
+    userPlaylists.unshift(newPl);
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
     
     closePlaylistModal();
@@ -3141,62 +3143,130 @@ function removeTrackFromPlaylist(plId, trackIndex) {
 // --- ВЫБОР ПЛЕЙЛИСТА ДЛЯ ДОБАВЛЕНИЯ ---
 var trackToAddToPlaylist = null;
 
-function openSelectPlaylistModal(track) {
-    trackToAddToPlaylist = track;
+function isSamePlaylistTrack(a, b) {
+    if (!a || !b) return false;
+
+    if (a.id != null && b.id != null && String(a.id) === String(b.id)) return true;
+    if (a.file_id && b.file_id && String(a.file_id) === String(b.file_id)) return true;
+    if (a.url && b.url && String(a.url) === String(b.url)) return true;
+
+    var aTitle = cleanName(a.title || '').trim().toLowerCase();
+    var bTitle = cleanName(b.title || '').trim().toLowerCase();
+    var aArtist = String(a.artist || '').trim().toLowerCase();
+    var bArtist = String(b.artist || '').trim().toLowerCase();
+
+    return !!aTitle && aTitle === bTitle && aArtist === bArtist;
+}
+
+function isTrackInPlaylist(track, playlist) {
+    if (!track || !playlist || !Array.isArray(playlist.tracks)) return false;
+    return playlist.tracks.some(function(item) {
+        return isSamePlaylistTrack(item, track);
+    });
+}
+
+function renderPlaylistChoices() {
     var box = document.getElementById('playlist-choices');
+    if (!box) return;
+
     box.innerHTML = '';
-    
-    if (!userPlaylists || userPlaylists.length === 0) {
-        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:10px;">У вас пока нет плейлистов. Создайте его в разделе Медиа.</div>';
+
+    var searchInput = document.getElementById('playlist-select-search');
+    var query = searchInput ? searchInput.value.trim().toLowerCase() : '';
+    var allPlaylists = Array.isArray(userPlaylists) ? userPlaylists : [];
+    var filtered = allPlaylists.filter(function(pl) {
+        return !query || String(pl.name || '').toLowerCase().indexOf(query) !== -1;
+    });
+
+    if (allPlaylists.length === 0) {
+        box.innerHTML = '<div class="playlist-choices-empty">У вас пока нет плейлистов. Создайте его в разделе «Медиа».</div>';
+    } else if (filtered.length === 0) {
+        box.innerHTML = '<div class="playlist-choices-empty">Плейлисты не найдены.</div>';
     } else {
-        userPlaylists.forEach(function(pl) {
+        filtered.forEach(function(pl) {
+            var selected = isTrackInPlaylist(trackToAddToPlaylist, pl);
             var btn = document.createElement('button');
-            btn.className = 'modal-action-btn';
-            btn.style.cssText = 'border-bottom: 1px solid var(--border);';
-            btn.innerHTML = '🎵 ' + (pl.name || 'Без названия');
+            btn.type = 'button';
+            btn.className = 'playlist-choice-row' + (selected ? ' selected' : '');
+            btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+
+            var name = document.createElement('span');
+            name.className = 'playlist-choice-name';
+            name.textContent = pl.name || 'Без названия';
+
+            var check = document.createElement('span');
+            check.className = 'playlist-choice-check';
+            check.setAttribute('aria-hidden', 'true');
+            check.textContent = selected ? '✓' : '';
+
+            btn.appendChild(name);
+            btn.appendChild(check);
             btn.onclick = function() {
-                addTrackToPlaylist(track, pl.id);
-                closeSelectPlaylistModal();
+                addTrackToPlaylist(trackToAddToPlaylist, pl.id);
             };
             box.appendChild(btn);
         });
     }
+
+    var summary = document.getElementById('playlist-selection-summary');
+    if (summary) {
+        var selectedCount = allPlaylists.filter(function(pl) {
+            return isTrackInPlaylist(trackToAddToPlaylist, pl);
+        }).length;
+        summary.textContent = selectedCount
+            ? 'Трек находится в плейлистах: ' + selectedCount
+            : 'Трек пока не добавлен ни в один плейлист';
+    }
+}
+
+function openSelectPlaylistModal(track) {
+    trackToAddToPlaylist = track;
+
+    var searchInput = document.getElementById('playlist-select-search');
+    if (searchInput) searchInput.value = '';
+
+    renderPlaylistChoices();
     document.getElementById('select-playlist-modal').style.display = 'flex';
 }
 
 function closeSelectPlaylistModal() {
     document.getElementById('select-playlist-modal').style.display = 'none';
     trackToAddToPlaylist = null;
+
+    var searchInput = document.getElementById('playlist-select-search');
+    if (searchInput) searchInput.value = '';
 }
 
 function addTrackToPlaylist(track, plId) {
     var pl = userPlaylists.find(function(p) { return p.id === plId; });
-    if (!pl) return;
-    
-    if (!pl.tracks) pl.tracks = [];
-    
-    var exists = pl.tracks.find(function(t) { return t.title === track.title && t.artist === track.artist; });
-    
-    if (exists) {
-        alert('Этот трек уже есть в плейлисте "' + (pl.name || 'Без названия') + '"');
-        return;
+    if (!pl || !track) return;
+
+    if (!Array.isArray(pl.tracks)) pl.tracks = [];
+
+    var existingIndex = pl.tracks.findIndex(function(item) {
+        return isSamePlaylistTrack(item, track);
+    });
+
+    if (existingIndex !== -1) {
+        // Повторное нажатие снимает отметку и убирает трек из плейлиста.
+        pl.tracks.splice(existingIndex, 1);
+    } else {
+        pl.tracks.push({
+            id: track.id,
+            title: track.title,
+            artist: track.artist,
+            url: track.url,
+            cover: track.cover,
+            cover_small: track.cover_small || track.cover,
+            cover_large: track.cover_large || null,
+            cover_source: track.cover_source || '',
+            type: track.type,
+            file_id: track.file_id
+        });
     }
 
-    pl.tracks.push({
-        id: track.id,
-        title: track.title,
-        artist: track.artist,
-        url: track.url,
-        cover: track.cover,
-        cover_small: track.cover_small || track.cover,
-        cover_large: track.cover_large || null,
-        cover_source: track.cover_source || '',
-        type: track.type,
-        file_id: track.file_id
-    });
-    
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
-    alert('Трек добавлен в плейлист "' + (pl.name || 'Без названия') + '"!');
+    renderPlaylistChoices();
 }
 
 // --- ИСТОРИЯ ПРОСЛУШИВАНИЙ ---
