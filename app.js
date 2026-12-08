@@ -1215,61 +1215,6 @@ function updatePlaylistDurationSummary(id) {
     summary.textContent = count + ' треков · Время плейлиста: ' + getPlaylistDurationSummary(pl);
 }
 
-// --- ЗАКРЕПЛЕНИЕ ПЛЕЙЛИСТОВ ---
-function isPlaylistPinned(playlist) {
-    return !!(playlist && (playlist.pinned === true || Number(playlist.pinnedAt) > 0));
-}
-
-function togglePlaylistPin(id) {
-    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
-    if (!pl) return;
-
-    if (isPlaylistPinned(pl)) {
-        pl.pinned = false;
-        delete pl.pinnedAt;
-    } else {
-        var pinnedCount = userPlaylists.filter(isPlaylistPinned).length;
-        if (pinnedCount >= 2) {
-            alert('Можно закрепить не более двух плейлистов. Сначала открепите один из закреплённых.');
-            return;
-        }
-        pl.pinned = true;
-        pl.pinnedAt = Date.now();
-    }
-
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
-    if (currentPl === 'playlists') renderPlaylistsGrid();
-}
-
-// --- ПОДСЧЁТ ПРОДОЛЖИТЕЛЬНОСТИ ПЛЕЙЛИСТА ---
-function getPlaylistDurationSummary(playlist) {
-    var items = playlist && Array.isArray(playlist.tracks) ? playlist.tracks : [];
-    if (!items.length) return '0 мин.';
-
-    var total = 0;
-    var known = 0;
-    items.forEach(function(track) {
-        var duration = getTrackDuration(track);
-        if (duration > 0) {
-            total += duration;
-            known++;
-        }
-    });
-
-    if (!known) return 'рассчитывается';
-    var estimatedTotal = total / known * items.length;
-    return (known < items.length ? '~' : '') + formatDuration(estimatedTotal);
-}
-
-function updatePlaylistDurationSummary(id) {
-    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
-    var summary = document.getElementById('playlist-duration-summary');
-    if (!pl || !summary || String(currentPl) !== String(id)) return;
-
-    var count = Array.isArray(pl.tracks) ? pl.tracks.length : 0;
-    summary.textContent = count + ' треков · Время плейлиста: ' + getPlaylistDurationSummary(pl);
-}
-
 // --- ОТРИСОВКА СЕТКИ ПЛЕЙЛИСТОВ ---
 function renderPlaylistsGrid() {
     var box = document.getElementById('media-list');
