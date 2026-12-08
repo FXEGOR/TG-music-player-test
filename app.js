@@ -1139,7 +1139,7 @@ function selectMediaSection(id, name) {
     renderMediaList();
 }
 
-function refreshCurrentMediaView() {
+function refreshCurrentMediaView(rebuildPlaylistDetails) {
     if (currentPl === 'playlists') {
         renderPlaylistsGrid();
         return;
@@ -1154,7 +1154,16 @@ function refreshCurrentMediaView() {
         return String(pl.id) === String(currentPl);
     });
     if (openedPlaylist) {
-        openPlaylistDetails(openedPlaylist.id);
+        if (rebuildPlaylistDetails) {
+            openPlaylistDetails(openedPlaylist.id);
+        } else {
+            // При старте трека обновляем только активную строку, не перерисовывая экран и не сбрасывая прокрутку.
+            var rows = document.querySelectorAll('#media-list .track-item');
+            Array.prototype.forEach.call(rows, function(row) {
+                if (row._fxTrack) row.classList.toggle('active', isTrackPlaying(row._fxTrack));
+            });
+            updatePlaylistDurationSummary(openedPlaylist.id);
+        }
         return;
     }
     renderMediaList();
@@ -2321,7 +2330,7 @@ function loadTgMedia() {
                 restoreLocalQueuePlayerUI();
                 tracks = tgMediaTracks.concat(myMusic, savedTracks);
                 if (typeof refreshCurrentMediaView === 'function') {
-                    refreshCurrentMediaView();
+                    refreshCurrentMediaView(true);
                 }
             }    
 }).catch(function() { restoreLocalQueuePlayerUI(); });
