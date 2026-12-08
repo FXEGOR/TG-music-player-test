@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -257,6 +257,29 @@
             color: var(--text-sub);
         }
 
+
+        .collection-category-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+        .collection-category-card { position:relative; min-height:76px; padding:12px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; display:flex; flex-direction:column; justify-content:space-between; gap:7px; }
+        .collection-category-card.active { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+        .collection-category-card .category-icon { font-size:21px; line-height:1; }
+        .collection-category-card .category-title { font-size:13px; font-weight:700; }
+        .playlist-mood-picker { display:flex; gap:9px; align-items:center; justify-content:center; }
+        .playlist-mood-option { width:42px; height:42px; border:1px solid var(--border); border-radius:50%; background:var(--bg-body); color:var(--text-main); font-size:22px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+        .playlist-mood-option.active { border-color:var(--accent); background:var(--bg-card); transform:translateY(-1px); }
+        .playlist-mood-badge { position:absolute; left:7px; bottom:7px; min-width:28px; height:28px; padding:2px 6px; border-radius:99px; display:flex; align-items:center; justify-content:center; font-size:17px; background:rgba(0,0,0,.68); border:1px solid rgba(255,255,255,.25); box-shadow:0 2px 8px rgba(0,0,0,.25); }
+        .playlist-cover-wrap { position:relative; display:inline-block; margin-bottom:12px; }
+        .playlist-cover-edit { position:absolute; right:-8px; bottom:5px; width:34px; height:34px; border:1px solid var(--border); border-radius:50%; background:var(--bg-card); color:var(--text-main); cursor:pointer; font-size:16px; }
+        .playlist-inline-input { width:100%; max-width:320px; margin:5px auto 10px; }
+        .playlist-description { max-width:420px; margin:12px auto 0; color:var(--text-sub); font-size:13px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
+        .playlist-edit-tools { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin:12px auto 16px; }
+        .playlist-edit-tools button { padding:8px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); cursor:pointer; }
+        .playlist-track-tools { display:flex; align-items:center; gap:3px; flex:0 0 auto; }
+        .playlist-track-tools button { width:30px; height:34px; border:0; border-radius:8px; background:transparent; color:var(--text-main); font-size:17px; cursor:pointer; }
+        .playlist-track-tools button:disabled { opacity:.25; cursor:default; }
+        .playlist-track-select { width:26px; height:26px; border-radius:50% !important; border:2px solid var(--text-sub) !important; display:flex; align-items:center; justify-content:center; font-size:14px !important; }
+        .playlist-track-select.selected { background:var(--accent) !important; color:#000 !important; border-color:var(--accent) !important; font-weight:700; }
+        .playlist-edit-note { width:100%; max-width:420px; min-height:62px; resize:vertical; margin:12px auto 0; }
+        .playlist-cover-url { width:100%; max-width:320px; margin:6px auto 10px; }
     </style>
 </head>
 <body>
@@ -305,7 +328,13 @@
 
     <!-- ЗАМЕТКИ -->
     <div id="tab-notes" style="display:none;">
-        <div class="pills-bar">
+        <div class="collection-category-grid" id="collection-category-cards">
+            <button type="button" class="collection-category-card active" data-collection-type="artist" onclick="setCollectionFilter('artist', this)"><span class="category-icon">🎤</span><span class="category-title">Исполнитель</span></button>
+            <button type="button" class="collection-category-card" data-collection-type="album" onclick="setCollectionFilter('album', this)"><span class="category-icon">💿</span><span class="category-title">Альбом</span></button>
+            <button type="button" class="collection-category-card" data-collection-type="single" onclick="setCollectionFilter('single', this)"><span class="category-icon">🎵</span><span class="category-title">Сингл</span></button>
+            <button type="button" class="collection-category-card" data-collection-type="playlist" onclick="setCollectionFilter('playlist', this)"><span class="category-icon">📂</span><span class="category-title">Плейлист</span></button>
+        </div>
+        <div class="pills-bar" id="collection-note-filters">
             <div class="pills-scroll" id="note-pills">
                 <button class="pill active" onclick="setNoteFilter('all', this)">Все</button>
                 <button class="pill" onclick="setNoteFilter('plan', this)">📋 В планах</button>
@@ -341,6 +370,13 @@
             <div class="seg-row">
                 <button class="seg-btn" id="th-default" onclick="setTheme('default')">🌑 Стандартная</button>
                 <button class="seg-btn" id="th-amoled" onclick="setTheme('amoled')">🖤 Тёмная (AMOLED)</button>
+            </div>
+        </div>
+        <div class="set-group">
+            <p class="set-title">Язык интерфейса</p>
+            <div class="seg-row">
+                <button class="seg-btn" id="lang-en" onclick="setLanguage('en')">English</button>
+                <button class="seg-btn" id="lang-ru" onclick="setLanguage('ru')">Русский</button>
             </div>
         </div>
         <div class="set-group">
@@ -544,6 +580,7 @@
         <div class="modal-card">
             <h3 id="note-modal-title" style="margin-top:0;">Новая карточка</h3>
             <input type="hidden" id="note-edit-id">
+            <select id="note-kind" style="margin-bottom:8px;"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option></select>
             <input type="text" id="note-name" placeholder="Введи артиста или альбом для поиска..." oninput="searchCatalog(this.value)">
             <div id="api-results" style="max-height:160px; overflow-y:auto; margin-bottom:10px; display:none; border:1px solid var(--border); border-radius:10px; background:var(--bg-body);"></div>
             <input type="hidden" id="note-cover">
@@ -621,7 +658,19 @@
         <div class="modal-card">
             <h3 id="playlist-modal-title" style="margin-top:0;">Новый плейлист</h3>
             <input type="text" id="playlist-name-input" placeholder="Название плейлиста" style="margin-bottom:8px;">
-            <input type="text" id="playlist-cover-input" placeholder="Ссылка на обложку (необязательно)" style="margin-bottom:15px;">
+            <input type="text" id="playlist-cover-input" placeholder="Ссылка на обложку (необязательно)" style="margin-bottom:8px;">
+            <textarea id="playlist-description-input" class="playlist-edit-note" placeholder="Заметка или описание плейлиста (необязательно)" style="display:block;"></textarea>
+            <div style="margin:12px 0 16px;">
+                <div style="font-size:13px;color:var(--text-sub);text-align:center;margin-bottom:8px;">Настроение плейлиста</div>
+                <input type="hidden" id="playlist-mood-input" value="">
+                <div class="playlist-mood-picker" id="playlist-mood-picker">
+                    <button type="button" class="playlist-mood-option" data-mood="1" onclick="selectCreatePlaylistMood(1)">😄</button>
+                    <button type="button" class="playlist-mood-option" data-mood="2" onclick="selectCreatePlaylistMood(2)">😊</button>
+                    <button type="button" class="playlist-mood-option" data-mood="3" onclick="selectCreatePlaylistMood(3)">😐</button>
+                    <button type="button" class="playlist-mood-option" data-mood="4" onclick="selectCreatePlaylistMood(4)">😕</button>
+                    <button type="button" class="playlist-mood-option" data-mood="5" onclick="selectCreatePlaylistMood(5)">😢</button>
+                </div>
+            </div>
             <div style="display:flex; gap:10px; justify-content:flex-end;">
                 <button class="btn-dark" onclick="closePlaylistModal()">Отмена</button>
                 <button class="btn-accent" id="playlist-modal-submit" onclick="saveNewPlaylist()">Создать</button>
