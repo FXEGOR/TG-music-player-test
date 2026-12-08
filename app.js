@@ -1016,6 +1016,9 @@ function renderMediaList() {
         heading.textContent = 'Все треки: ' + formatTrackCount(browseList.length);
     }
 
+    var mediaShuffleButton = document.getElementById('media-shuffle-btn');
+    if (mediaShuffleButton) mediaShuffleButton.classList.toggle('active', !!getActiveQueue().shuffleOn);
+
     var searchInput = document.getElementById('search-input');
     var q = searchInput ? searchInput.value.toLowerCase().trim() : '';
     var list = !q ? browseList : browseList.filter(function(x) { return cleanName(x.title).toLowerCase().indexOf(q) !== -1; });
