@@ -34,6 +34,13 @@ var fxPlaybackSessionId = 0;
 var fxNextPreflightController = null;
 var fxNextPreflightTimer = null;
 var fxPreflightedTracks = {};
+var FX_DURATION_CACHE_KEY = 'fx_track_durations_v1';
+var fxTrackDurationCache = loadTrackDurationCache();
+var fxDurationObserver = null;
+var fxDurationProbeQueue = [];
+var fxDurationProbeJobs = {};
+var fxDurationProbeActive = 0;
+var fxDurationProbeFailed = {};
 
 function createEmptyQueue(name) {
     return {
@@ -173,7 +180,8 @@ function refreshQueuedTelegramLinks() {
                     cover: fresh.cover,
                     cover_small: fresh.cover_small,
                     cover_large: track.cover_large || fresh.cover_large || null,
-                    cover_source: track.cover_source || fresh.cover_source || ''
+                    cover_source: track.cover_source || fresh.cover_source || '',
+                    duration: track.duration || fresh.duration || null
                 });
             }
         });
@@ -239,14 +247,17 @@ function refreshQueueTrackFromLibrary(track) {
         copy.cover_small = fresh.cover_small || fresh.cover || copy.cover_small || copy.cover;
         copy.cover_large = copy.cover_large || fresh.cover_large || null;
         copy.cover_source = copy.cover_source || fresh.cover_source || '';
+        copy.duration = copy.duration || fresh.duration || null;
     }
     return copy;
 }
 
-function startQueueFromList(sourceList, startIndex, targetSlot, sourceName) {
+function startQueueFromList(sourceList, startIndex, targetSlot, sourceName, options) {
+    options = options || {};
     var source = Array.isArray(sourceList) ? sourceList : [];
     var start = Math.max(0, Number(startIndex) || 0);
-    var playable = source.slice(start).filter(function(track) { return track && track.type !== 'note'; }).slice(0, 101);
+    var filtered = source.slice(start).filter(function(track) { return track && track.type !== 'note'; });
+    var playable = options.keepAll ? filtered : filtered.slice(0, 101);
     if (!playable.length) {
         alert('В этом списке нет композиций для воспроизведения.');
         return false;
@@ -257,7 +268,7 @@ function startQueueFromList(sourceList, startIndex, targetSlot, sourceName) {
     queueSlots[slot].index = 0;
     queueSlots[slot].position = 0;
     queueSlots[slot].repeatMode = 0;
-    queueSlots[slot].shuffleOn = false;
+    queueSlots[slot].shuffleOn = !!options.shuffleOn;
     queueSlots[slot].insertCursor = 1;
     queueSlots[slot].source = sourceName || 'Медиатека';
     activeQueueSlot = slot;
@@ -509,8 +520,8 @@ function updatePlaybackTimeline(currentTime, duration) {
     if (miniProgress) miniProgress.style.width = percent + '%';
 
     var track = currentList && currentList[idx];
-    if (track && (!track.duration || !Number.isFinite(Number(track.duration)))) {
-        track.duration = Math.round(total);
+    if (track && !getTrackDuration(track)) {
+        saveTrackDuration(track, total);
     }
 }
 
@@ -846,46 +857,224 @@ function renderNotesList() {
     });
 }
 
+function loadTrackDurationCache() {
+    try {
+        var saved = JSON.parse(localStorage.getItem(FX_DURATION_CACHE_KEY) || '{}');
+        return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function getTrackDuration(track) {
+    if (!track) return 0;
+    var duration = Number(track.duration);
+    if (Number.isFinite(duration) && duration > 0) return Math.round(duration);
+
+    var key = trackIdentity(track);
+    var cached = key ? Number(fxTrackDurationCache[key]) : 0;
+    if (Number.isFinite(cached) && cached > 0) {
+        track.duration = Math.round(cached);
+        return track.duration;
+    }
+    return 0;
+}
+
+function trackMetaText(track) {
+    var artist = String((track && track.artist) || 'Неизвестный исполнитель').trim();
+    var duration = getTrackDuration(track);
+    return duration ? artist + ' · ' + fmtTime(duration) : artist;
+}
+
+function refreshTrackDurationLabels(track) {
+    var key = trackIdentity(track);
+    if (!key) return;
+    var rows = document.querySelectorAll('.track-item');
+    Array.prototype.forEach.call(rows, function(row) {
+        if (row._fxTrackKey === key && row._fxMetaElement) {
+            row._fxMetaElement.textContent = trackMetaText(track);
+        }
+    });
+}
+
+function saveTrackDuration(track, duration) {
+    var seconds = Math.round(Number(duration));
+    if (!track || !Number.isFinite(seconds) || seconds <= 0) return;
+    track.duration = seconds;
+    var key = trackIdentity(track);
+    if (key) {
+        fxTrackDurationCache[key] = seconds;
+        try {
+            localStorage.setItem(FX_DURATION_CACHE_KEY, JSON.stringify(fxTrackDurationCache));
+        } catch (e) {}
+    }
+    refreshTrackDurationLabels(track);
+}
+
+function startTrackDurationProbe(job) {
+    fxDurationProbeActive++;
+    var media = document.createElement(job.track.type === 'tg_video' ? 'video' : 'audio');
+    media.preload = 'metadata';
+    var finished = false;
+    var timeoutId = window.setTimeout(function() { finish(false); }, 12000);
+
+    function finish(success) {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeoutId);
+
+        var duration = success ? Number(media.duration) : 0;
+        if (Number.isFinite(duration) && duration > 0) {
+            saveTrackDuration(job.track, duration);
+        } else {
+            fxDurationProbeFailed[job.key] = true;
+        }
+
+        try {
+            media.pause();
+            media.removeAttribute('src');
+            media.load();
+        } catch (e) {}
+
+        delete fxDurationProbeJobs[job.key];
+        fxDurationProbeActive = Math.max(0, fxDurationProbeActive - 1);
+        pumpTrackDurationProbes();
+    }
+
+    media.addEventListener('loadedmetadata', function() {
+        finish(Number.isFinite(media.duration) && media.duration > 0);
+    });
+    media.addEventListener('error', function() { finish(false); });
+
+    try {
+        media.src = String(job.track.url || '');
+        media.load();
+    } catch (e) {
+        finish(false);
+    }
+}
+
+function pumpTrackDurationProbes() {
+    while (fxDurationProbeActive < 2 && fxDurationProbeQueue.length) {
+        var job = fxDurationProbeQueue.shift();
+        if (!job || fxDurationProbeJobs[job.key] !== job) continue;
+        startTrackDurationProbe(job);
+    }
+}
+
+function queueTrackDurationProbe(track, metaElement) {
+    if (!track || !track.url) return;
+    var duration = getTrackDuration(track);
+    if (duration) {
+        if (metaElement) metaElement.textContent = trackMetaText(track);
+        return;
+    }
+
+    var key = trackIdentity(track);
+    if (!key || fxDurationProbeFailed[key]) return;
+
+    var existing = fxDurationProbeJobs[key];
+    if (existing) {
+        if (metaElement && existing.elements.indexOf(metaElement) === -1) existing.elements.push(metaElement);
+        return;
+    }
+
+    var job = { key: key, track: track, elements: metaElement ? [metaElement] : [] };
+    fxDurationProbeJobs[key] = job;
+    fxDurationProbeQueue.push(job);
+    pumpTrackDurationProbes();
+}
+
+function getMediaDurationObserver() {
+    if (typeof window.IntersectionObserver !== 'function') return null;
+    if (!fxDurationObserver) {
+        fxDurationObserver = new window.IntersectionObserver(function(entries) {
+            entries.forEach(function(entry) {
+                if (!entry.isIntersecting && !(entry.intersectionRatio > 0)) return;
+                fxDurationObserver.unobserve(entry.target);
+                queueTrackDurationProbe(entry.target._fxTrack, entry.target._fxMetaElement);
+            });
+        }, { root: null, rootMargin: '280px 0px', threshold: 0.01 });
+    }
+    return fxDurationObserver;
+}
+
+function formatTrackCount(count) {
+    return String(Math.max(0, Number(count) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
 // --- МЕДИА ---
 // --- ОТРИСОВКА СПИСКА ТРЕКОВ ---
 function renderMediaList() {
     var box = document.getElementById('media-list');
     if (!box) return;
+    if (fxDurationObserver) fxDurationObserver.disconnect();
     box.innerHTML = '';
-    
-    var q = document.getElementById('search-input').value.toLowerCase().trim();
+
+    var heading = document.getElementById('media-sub-title');
+    if (heading && currentPl === 'all') {
+        heading.textContent = 'Все треки: ' + formatTrackCount(browseList.length);
+    }
+
+    var mediaShuffleButton = document.getElementById('media-shuffle-btn');
+    if (mediaShuffleButton) mediaShuffleButton.classList.toggle('active', !!getActiveQueue().shuffleOn);
+
+    var searchInput = document.getElementById('search-input');
+    var q = searchInput ? searchInput.value.toLowerCase().trim() : '';
     var list = !q ? browseList : browseList.filter(function(x) { return cleanName(x.title).toLowerCase().indexOf(q) !== -1; });
-    
+
     if (!list || list.length === 0) {
         box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">Треков не найдено.</div>';
         return;
     }
 
-    list.forEach(function(x) {
+    var observer = getMediaDurationObserver();
+    list.forEach(function(x, visibleIndex) {
         var rIdx = browseList.indexOf(x), d = document.createElement('div');
         var isCur = isTrackPlaying(x);
-        
+
         d.className = 'track-item' + (isCur ? ' active' : '');
         d.style.position = 'relative';
-        
+
         var img = document.createElement('img');
-        img.className = 't-img'; img.loading = 'lazy'; img.src = x.cover ? x.cover : defaultCover;
+        img.className = 't-img';
+        img.loading = 'lazy';
+        img.src = x.cover ? x.cover : defaultCover;
         d.appendChild(img);
-        
-        var sp = document.createElement('span');
-        sp.textContent = cleanName(x.title); sp.style.cssText = 'flex:1; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
-        d.appendChild(sp);
-        
+
+        var textWrap = document.createElement('div');
+        textWrap.style.cssText = 'display:flex;flex-direction:column;justify-content:center;flex:1;min-width:0;gap:3px;';
+
+        var title = document.createElement('span');
+        title.textContent = cleanName(x.title);
+        title.style.cssText = 'font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        textWrap.appendChild(title);
+
+        var meta = document.createElement('span');
+        meta.textContent = trackMetaText(x);
+        meta.style.cssText = 'font-size:11px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        textWrap.appendChild(meta);
+        d.appendChild(textWrap);
+
+        d._fxTrackKey = trackIdentity(x);
+        d._fxTrack = x;
+        d._fxMetaElement = meta;
+
+        if (!getTrackDuration(x) && x.url) {
+            if (observer) observer.observe(d);
+            else if (visibleIndex < 12) queueTrackDurationProbe(x, meta);
+        }
+
         // Кнопка "Три точки" для шторки действий
         var dots = document.createElement('button');
         dots.innerHTML = '⋮';
-        dots.style.cssText = 'background:none; border:none; color:var(--text-sub); font-size:20px; padding:0 8px; cursor:pointer; font-weight:bold;';
+        dots.style.cssText = 'background:none;border:none;color:var(--text-sub);font-size:20px;padding:0 8px;cursor:pointer;font-weight:bold;';
         dots.onclick = function(e) {
             e.stopPropagation();
-            openTrackActions(x, browseList, rIdx); 
+            openTrackActions(x, browseList, rIdx);
         };
         d.appendChild(dots);
-        
+
         d.onclick = function() { play(rIdx); };
         box.appendChild(d);
     });
@@ -1443,6 +1632,30 @@ function prevTrack() {
     playQueueTrack(Math.max(0, idx - 1), { resume: false });
 }
 
+function shuffleMediaAndPlay() {
+    var shuffled = (Array.isArray(browseList) ? browseList : []).filter(function(track) {
+        return track && track.type !== 'note';
+    });
+    if (!shuffled.length) {
+        alert('В этом списке нет композиций для воспроизведения.');
+        return false;
+    }
+
+    // Shuffle a copy so the visible media library keeps its original order.
+    for (var i = shuffled.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = shuffled[i];
+        shuffled[i] = shuffled[j];
+        shuffled[j] = tmp;
+    }
+
+    var sourceName = currentPl === 'all' ? 'Все треки' : (currentPl === 'recent' ? 'Недавние треки' : 'Медиатека');
+    return startQueueFromList(shuffled, 0, activeQueueSlot, sourceName, {
+        keepAll: true,
+        shuffleOn: true
+    });
+}
+
 function shuffleQueue() {
     syncActiveQueueAliases();
     var q = getActiveQueue();
@@ -1458,7 +1671,6 @@ function shuffleQueue() {
     syncActiveQueueAliases();
     persistDualQueues();
     renderQueueList();
-    renderMediaList();
 }
 
 function toggleShuffle() {
@@ -1466,6 +1678,7 @@ function toggleShuffle() {
     q.shuffleOn = !q.shuffleOn;
     var button = document.getElementById('btn-shuffle');
     if (q.shuffleOn) shuffleQueue();
+    else renderQueueList();
     if (button) button.classList.toggle('active', q.shuffleOn);
     persistDualQueues();
 }
@@ -1988,6 +2201,7 @@ function loadTgMedia() {
                         type: it.type,
                         title: it.title,
                         artist: it.artist,
+                        duration: Number(it.duration || it.duration_seconds) || null,
                         pl: 'all',
                         url: it.stream_url,
                         cover: it.cover_small || it.cover || defaultCover,
@@ -2162,6 +2376,12 @@ function renderQueueList() {
     var title = document.querySelector('#queue-modal h2');
     if (title) title.innerText = 'Очередь ' + (activeQueueSlot + 1);
 
+    var queueShuffleActive = !!getActiveQueue().shuffleOn;
+    var shuffleButton = document.getElementById('btn-shuffle');
+    if (shuffleButton) shuffleButton.classList.toggle('active', queueShuffleActive);
+    var mediaShuffleButton = document.getElementById('media-shuffle-btn');
+    if (mediaShuffleButton) mediaShuffleButton.classList.toggle('active', queueShuffleActive);
+
     if (!currentList || !currentList.length) {
         box.innerHTML = '<div style="text-align:center;color:var(--text-sub);margin-top:40px;font-size:14px;padding:0 12px;">Очередь пуста.<br>Выберите трек или плейлист в разделе «Медиа».</div>';
         stats.innerText = '0 треков';
@@ -2183,9 +2403,7 @@ function renderQueueList() {
     else if (knownCount > 0) timeStr = ' • ~' + formatDuration((totalDuration / knownCount) * visibleQueue.length);
     else timeStr = ' • Время неизвестно';
 
-    stats.innerText = 'В очереди: ' + visibleQueue.length + ' трек(ов)' + timeStr;
-    var shuffleButton = document.getElementById('btn-shuffle');
-    if (shuffleButton) shuffleButton.classList.toggle('active', !!getActiveQueue().shuffleOn);
+    stats.innerText = (queueShuffleActive ? '🔀 Перемешано • ' : '') + 'В очереди: ' + visibleQueue.length + ' трек(ов)' + timeStr;
     var repeatButton = document.getElementById('btn-repeat');
     if (repeatButton) {
         repeatButton.innerText = (repeatMode === 2) ? '🔂' : '🔁';
