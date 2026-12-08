@@ -2925,14 +2925,39 @@ function taDeleteTrack() {
 }
 
 // --- ЛОГИКА ПЛЕЙЛИСТОВ ---
+var returnToPlaylistPicker = false;
+var playlistPickerSearchBeforeCreate = '';
+
 function openPlaylistModal() {
     var input = document.getElementById('playlist-name-input');
+    var coverInput = document.getElementById('playlist-cover-input');
     if (input) input.value = '';
+    if (coverInput) coverInput.value = '';
     document.getElementById('playlist-modal').style.display = 'flex';
+}
+
+function openPlaylistModalFromPicker() {
+    var searchInput = document.getElementById('playlist-select-search');
+    playlistPickerSearchBeforeCreate = searchInput ? searchInput.value : '';
+    returnToPlaylistPicker = true;
+
+    // Прячем окно выбора, чтобы модалка создания была поверх него.
+    document.getElementById('select-playlist-modal').style.display = 'none';
+    openPlaylistModal();
 }
 
 function closePlaylistModal() {
     document.getElementById('playlist-modal').style.display = 'none';
+
+    // При отмене создания возвращаемся к выбору плейлиста.
+    if (returnToPlaylistPicker) {
+        returnToPlaylistPicker = false;
+        var searchInput = document.getElementById('playlist-select-search');
+        if (searchInput) searchInput.value = playlistPickerSearchBeforeCreate;
+        playlistPickerSearchBeforeCreate = '';
+        renderPlaylistChoices();
+        document.getElementById('select-playlist-modal').style.display = 'flex';
+    }
 }
 
 function saveNewPlaylist() {
@@ -2953,9 +2978,28 @@ function saveNewPlaylist() {
     // Новые плейлисты всегда появляются в начале списка.
     userPlaylists.unshift(newPl);
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
-    
+
+    if (returnToPlaylistPicker) {
+        // Контекстное создание: новый плейлист предназначен для текущего трека.
+        returnToPlaylistPicker = false;
+        document.getElementById('playlist-modal').style.display = 'none';
+
+        var searchInput = document.getElementById('playlist-select-search');
+        if (searchInput) searchInput.value = '';
+        playlistPickerSearchBeforeCreate = '';
+
+        if (trackToAddToPlaylist) {
+            addTrackToPlaylist(trackToAddToPlaylist, newPl.id);
+        } else {
+            renderPlaylistChoices();
+        }
+
+        document.getElementById('select-playlist-modal').style.display = 'flex';
+        return;
+    }
+
     closePlaylistModal();
-    selectMediaSection('playlists', 'Плейлисты'); 
+    selectMediaSection('playlists', 'Плейлисты');
 }
 
 function deletePlaylist(id) {
