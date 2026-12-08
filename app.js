@@ -909,6 +909,7 @@ function saveTrackDuration(track, duration) {
         } catch (e) {}
     }
     refreshTrackDurationLabels(track);
+    updatePlaylistDurationSummary(currentPl);
 }
 
 function startTrackDurationProbe(job) {
@@ -1080,9 +1081,20 @@ function renderMediaList() {
     });
 }
 
-// --- ФУНКЦИЯ ВОЗВРАТА НА ГЛАВНЫЙ ЭКРАН МЕДИА ---
+// --- ВОЗВРАТ ИЗ ПОДСТРАНИЦЫ МЕДИА ---
 function backToMainMedia() {
     selectMediaSection('all', 'Все треки');
+}
+
+function backFromMediaSubpage() {
+    var openedPlaylist = userPlaylists.find(function(pl) {
+        return String(pl.id) === String(currentPl);
+    });
+    if (openedPlaylist) {
+        selectMediaSection('playlists', 'Плейлисты');
+        return;
+    }
+    backToMainMedia();
 }
 
 function selectMediaSection(id, name) {
@@ -1127,46 +1139,196 @@ function selectMediaSection(id, name) {
     renderMediaList();
 }
 
+function refreshCurrentMediaView() {
+    if (currentPl === 'playlists') {
+        renderPlaylistsGrid();
+        return;
+    }
+    if (currentPl === 'recent') {
+        browseList = recentTracks.slice();
+        renderMediaList();
+        return;
+    }
+
+    var openedPlaylist = userPlaylists.find(function(pl) {
+        return String(pl.id) === String(currentPl);
+    });
+    if (openedPlaylist) {
+        openPlaylistDetails(openedPlaylist.id);
+        return;
+    }
+    renderMediaList();
+}
+
+// --- ЗАКРЕПЛЕНИЕ ПЛЕЙЛИСТОВ ---
+function isPlaylistPinned(playlist) {
+    return !!(playlist && (playlist.pinned === true || Number(playlist.pinnedAt) > 0));
+}
+
+function togglePlaylistPin(id) {
+    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
+    if (!pl) return;
+
+    if (isPlaylistPinned(pl)) {
+        pl.pinned = false;
+        delete pl.pinnedAt;
+    } else {
+        var pinnedCount = userPlaylists.filter(isPlaylistPinned).length;
+        if (pinnedCount >= 2) {
+            alert('Можно закрепить не более двух плейлистов. Сначала открепите один из закреплённых.');
+            return;
+        }
+        pl.pinned = true;
+        pl.pinnedAt = Date.now();
+    }
+
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    if (currentPl === 'playlists') renderPlaylistsGrid();
+}
+
+// --- ПОДСЧЁТ ПРОДОЛЖИТЕЛЬНОСТИ ПЛЕЙЛИСТА ---
+function getPlaylistDurationSummary(playlist) {
+    var items = playlist && Array.isArray(playlist.tracks) ? playlist.tracks : [];
+    if (!items.length) return '0 мин.';
+
+    var total = 0;
+    var known = 0;
+    items.forEach(function(track) {
+        var duration = getTrackDuration(track);
+        if (duration > 0) {
+            total += duration;
+            known++;
+        }
+    });
+
+    if (!known) return 'рассчитывается';
+    var estimatedTotal = total / known * items.length;
+    return (known < items.length ? '~' : '') + formatDuration(estimatedTotal);
+}
+
+function updatePlaylistDurationSummary(id) {
+    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
+    var summary = document.getElementById('playlist-duration-summary');
+    if (!pl || !summary || String(currentPl) !== String(id)) return;
+
+    var count = Array.isArray(pl.tracks) ? pl.tracks.length : 0;
+    summary.textContent = count + ' треков · Время плейлиста: ' + getPlaylistDurationSummary(pl);
+}
+
+// --- ЗАКРЕПЛЕНИЕ ПЛЕЙЛИСТОВ ---
+function isPlaylistPinned(playlist) {
+    return !!(playlist && (playlist.pinned === true || Number(playlist.pinnedAt) > 0));
+}
+
+function togglePlaylistPin(id) {
+    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
+    if (!pl) return;
+
+    if (isPlaylistPinned(pl)) {
+        pl.pinned = false;
+        delete pl.pinnedAt;
+    } else {
+        var pinnedCount = userPlaylists.filter(isPlaylistPinned).length;
+        if (pinnedCount >= 2) {
+            alert('Можно закрепить не более двух плейлистов. Сначала открепите один из закреплённых.');
+            return;
+        }
+        pl.pinned = true;
+        pl.pinnedAt = Date.now();
+    }
+
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    if (currentPl === 'playlists') renderPlaylistsGrid();
+}
+
+// --- ПОДСЧЁТ ПРОДОЛЖИТЕЛЬНОСТИ ПЛЕЙЛИСТА ---
+function getPlaylistDurationSummary(playlist) {
+    var items = playlist && Array.isArray(playlist.tracks) ? playlist.tracks : [];
+    if (!items.length) return '0 мин.';
+
+    var total = 0;
+    var known = 0;
+    items.forEach(function(track) {
+        var duration = getTrackDuration(track);
+        if (duration > 0) {
+            total += duration;
+            known++;
+        }
+    });
+
+    if (!known) return 'рассчитывается';
+    var estimatedTotal = total / known * items.length;
+    return (known < items.length ? '~' : '') + formatDuration(estimatedTotal);
+}
+
+function updatePlaylistDurationSummary(id) {
+    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
+    var summary = document.getElementById('playlist-duration-summary');
+    if (!pl || !summary || String(currentPl) !== String(id)) return;
+
+    var count = Array.isArray(pl.tracks) ? pl.tracks.length : 0;
+    summary.textContent = count + ' треков · Время плейлиста: ' + getPlaylistDurationSummary(pl);
+}
+
 // --- ОТРИСОВКА СЕТКИ ПЛЕЙЛИСТОВ ---
 function renderPlaylistsGrid() {
     var box = document.getElementById('media-list');
-    if(!box) return;
+    if (!box) return;
     box.innerHTML = '';
     if (!userPlaylists) userPlaylists = [];
-    
-    var q = document.getElementById('search-input').value.toLowerCase().trim();
-    var filtered = userPlaylists;
-    
-    // Фильтруем плейлисты по названию
-    if (q) {
-        filtered = userPlaylists.filter(function(pl) { 
-            return pl.name.toLowerCase().indexOf(q) !== -1; 
-        });
-    }
+
+    var searchInput = document.getElementById('search-input');
+    var query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+    var filtered = userPlaylists.filter(function(pl) {
+        return !query || String(pl.name || '').toLowerCase().indexOf(query) !== -1;
+    });
+
+    filtered = filtered.slice().sort(function(a, b) {
+        var aPinned = isPlaylistPinned(a);
+        var bPinned = isPlaylistPinned(b);
+        if (aPinned !== bPinned) return aPinned ? -1 : 1;
+        if (aPinned && bPinned) {
+            var orderA = Number(a.pinnedAt) || 0;
+            var orderB = Number(b.pinnedAt) || 0;
+            if (orderA !== orderB) return orderA - orderB;
+        }
+        return userPlaylists.indexOf(a) - userPlaylists.indexOf(b);
+    });
 
     if (filtered.length === 0) {
         box.innerHTML = '<div style="text-align:center; color:var(--text-sub); font-size:13px; padding-top:20px;">Плейлистов не найдено.</div>';
         return;
     }
-    
+
     var grid = document.createElement('div');
     grid.className = 'playlists-grid';
 
     filtered.forEach(function(pl) {
         var d = document.createElement('div');
         d.className = 'playlist-grid-item';
-        var count = pl.tracks ? pl.tracks.length : 0;
+        var count = Array.isArray(pl.tracks) ? pl.tracks.length : 0;
         var imgSrc = pl.cover || defaultCover;
-        
+
         d.innerHTML = `
             <img src="${imgSrc}">
-            <div class="pl-title">${pl.name}</div>
+            <div class="pl-title"></div>
             <div class="pl-sub">${count} треков</div>
         `;
-        
+        var title = d.querySelector('.pl-title');
+        if (title) title.textContent = pl.name || 'Без названия';
+
+        if (isPlaylistPinned(pl)) {
+            var pin = document.createElement('span');
+            pin.textContent = '📌';
+            pin.className = 'playlist-pin-marker';
+            pin.setAttribute('aria-label', 'Закреплённый плейлист');
+            d.appendChild(pin);
+        }
+
         d.onclick = function() { openPlaylistDetails(pl.id); };
         grid.appendChild(d);
     });
+
     box.appendChild(grid);
 }
 
@@ -1352,7 +1514,7 @@ vkPlayerObj.on('paused', function() {
         startAudio();
     }
     persistDualQueues();
-    renderMediaList();
+    refreshCurrentMediaView();
     renderQueueList();
 }
 
@@ -2213,9 +2375,9 @@ function loadTgMedia() {
                                 refreshQueuedTelegramLinks();
                 restoreLocalQueuePlayerUI();
                 tracks = tgMediaTracks.concat(myMusic, savedTracks);
-                if (typeof selectMediaSection === 'function') {
-                    selectMediaSection(currentPl, document.getElementById('media-sub-title').innerText);
-              }
+                if (typeof refreshCurrentMediaView === 'function') {
+                    refreshCurrentMediaView();
+                }
             }    
 }).catch(function() { restoreLocalQueuePlayerUI(); });
      }
@@ -2927,8 +3089,18 @@ function taDeleteTrack() {
 // --- ЛОГИКА ПЛЕЙЛИСТОВ ---
 var returnToPlaylistPicker = false;
 var playlistPickerSearchBeforeCreate = '';
+var editingPlaylistId = null;
+
+function setPlaylistModalMode(isEditing) {
+    var title = document.getElementById('playlist-modal-title');
+    var submit = document.getElementById('playlist-modal-submit');
+    if (title) title.textContent = isEditing ? 'Редактировать плейлист' : 'Новый плейлист';
+    if (submit) submit.textContent = isEditing ? 'Сохранить' : 'Создать';
+}
 
 function openPlaylistModal() {
+    editingPlaylistId = null;
+    setPlaylistModalMode(false);
     var input = document.getElementById('playlist-name-input');
     var coverInput = document.getElementById('playlist-cover-input');
     if (input) input.value = '';
@@ -2936,20 +3108,33 @@ function openPlaylistModal() {
     document.getElementById('playlist-modal').style.display = 'flex';
 }
 
+function openEditPlaylistModal(id) {
+    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
+    if (!pl) return;
+
+    editingPlaylistId = pl.id;
+    returnToPlaylistPicker = false;
+    setPlaylistModalMode(true);
+
+    var input = document.getElementById('playlist-name-input');
+    var coverInput = document.getElementById('playlist-cover-input');
+    if (input) input.value = pl.name || '';
+    if (coverInput) coverInput.value = pl.cover || '';
+    document.getElementById('playlist-modal').style.display = 'flex';
+}
+
 function openPlaylistModalFromPicker() {
     var searchInput = document.getElementById('playlist-select-search');
     playlistPickerSearchBeforeCreate = searchInput ? searchInput.value : '';
     returnToPlaylistPicker = true;
-
-    // Прячем окно выбора, чтобы модалка создания была поверх него.
     document.getElementById('select-playlist-modal').style.display = 'none';
     openPlaylistModal();
 }
 
 function closePlaylistModal() {
     document.getElementById('playlist-modal').style.display = 'none';
+    editingPlaylistId = null;
 
-    // При отмене создания возвращаемся к выбору плейлиста.
     if (returnToPlaylistPicker) {
         returnToPlaylistPicker = false;
         var searchInput = document.getElementById('playlist-select-search');
@@ -2963,10 +3148,33 @@ function closePlaylistModal() {
 function saveNewPlaylist() {
     var name = document.getElementById('playlist-name-input').value.trim();
     var coverUrl = document.getElementById('playlist-cover-input').value.trim();
-    if (!name) { alert('Введите название!'); return; }
+    if (!name) {
+        alert('Введите название!');
+        return;
+    }
+
+    if (editingPlaylistId !== null) {
+        var editingPlaylist = userPlaylists.find(function(item) {
+            return String(item.id) === String(editingPlaylistId);
+        });
+        if (!editingPlaylist) {
+            alert('Плейлист не найден.');
+            closePlaylistModal();
+            return;
+        }
+
+        editingPlaylist.name = name;
+        editingPlaylist.cover = coverUrl;
+        localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+
+        var editedId = editingPlaylist.id;
+        editingPlaylistId = null;
+        document.getElementById('playlist-modal').style.display = 'none';
+        openPlaylistDetails(editedId);
+        return;
+    }
 
     if (!userPlaylists) userPlaylists = [];
-
     var newPl = {
         id: 'pl_' + Date.now(),
         name: name,
@@ -2975,12 +3183,10 @@ function saveNewPlaylist() {
         tracks: []
     };
 
-    // Новые плейлисты всегда появляются в начале списка.
     userPlaylists.unshift(newPl);
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 
     if (returnToPlaylistPicker) {
-        // Контекстное создание: новый плейлист предназначен для текущего трека.
         returnToPlaylistPicker = false;
         document.getElementById('playlist-modal').style.display = 'none';
 
@@ -2988,11 +3194,8 @@ function saveNewPlaylist() {
         if (searchInput) searchInput.value = '';
         playlistPickerSearchBeforeCreate = '';
 
-        if (trackToAddToPlaylist) {
-            addTrackToPlaylist(trackToAddToPlaylist, newPl.id);
-        } else {
-            renderPlaylistChoices();
-        }
+        if (trackToAddToPlaylist) addTrackToPlaylist(trackToAddToPlaylist, newPl.id);
+        else renderPlaylistChoices();
 
         document.getElementById('select-playlist-modal').style.display = 'flex';
         return;
@@ -3006,10 +3209,9 @@ function deletePlaylist(id) {
     var pl = userPlaylists.find(function(p) { return p.id === id; });
     if (!pl) return;
 
-    // Используем кастомную модалку вместо confirm()
     document.getElementById('confirm-text').textContent = 'Удалить плейлист «' + pl.name + '»?';
     document.getElementById('confirm-modal').style.display = 'flex';
-    
+
     document.getElementById('confirm-ok-btn').onclick = function() {
         userPlaylists = userPlaylists.filter(function(p) { return p.id !== id; });
         localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
@@ -3020,98 +3222,160 @@ function deletePlaylist(id) {
 
 // Открытие плейлиста (просмотр треков внутри)
 function openPlaylistDetails(id) {
-    var pl = userPlaylists.find(function(p) { return p.id === id; });
+    var pl = userPlaylists.find(function(p) { return String(p.id) === String(id); });
     if (!pl) return;
-    
-    currentPl = id;
-    // Меняем заголовок в шапке (стрелочка уже есть)
-    document.getElementById('media-back-title').innerText = pl.name;
-    
+
+    currentPl = pl.id;
+    var backTitle = document.getElementById('media-back-title');
+    if (backTitle) backTitle.textContent = pl.name || 'Плейлист';
+
     var box = document.getElementById('media-list');
+    if (!box) return;
+    if (fxDurationObserver) fxDurationObserver.disconnect();
     box.innerHTML = '';
 
-    // --- ШАПКА ПЛЕЙЛИСТА (как в VK) ---
-    var coverSrc = pl.cover || defaultCover;
-    var trackCount = pl.tracks ? pl.tracks.length : 0;
-    
+    var items = Array.isArray(pl.tracks) ? pl.tracks : [];
+    browseList = items.slice();
+
     var header = document.createElement('div');
-    header.style.cssText = 'text-align:center; margin-bottom: 25px; margin-top: 10px;';
-    header.innerHTML = `
-        <img src="${coverSrc}" style="width: 160px; height: 160px; border-radius: 12px; object-fit: cover; box-shadow: 0 8px 24px rgba(0,0,0,0.5); margin-bottom: 15px;">
-        <h2 style="margin: 0 0 5px; font-size: 24px;">${pl.name}</h2>
-        <div style="font-size: 13px; color: var(--text-sub); margin-bottom: 15px;">${trackCount} треков</div>
-        
-        <!-- Кнопки управления -->
-        <div style="display:flex; justify-content:center; gap:15px; align-items:center;">
-            <button class="icon-btn" onclick="shufflePlaylist('${pl.id}')" style="background:var(--bg-card); width:50px; height:50px; border-radius:50%; font-size:20px;">🔀</button>
-            <button class="btn-accent" onclick="playPlaylist('${pl.id}')" style="width:60px; height:60px; border-radius:50%; font-size:24px; display:flex; align-items:center; justify-content:center;">▶</button>
-            
-            <!-- ВОТ ТА САМАЯ КНОПКА С ТРЕМЯ ТОЧКАМИ -->
-            <button class="icon-btn" onclick="openPlaylistSettings('${pl.id}')" style="background:var(--bg-card); width:50px; height:50px; border-radius:50%; font-size:20px;">⋮</button>
-        </div>
-    `;
+    header.style.cssText = 'text-align:center;margin:10px 0 25px;';
+
+    var cover = document.createElement('img');
+    cover.src = pl.cover || defaultCover;
+    cover.alt = pl.name || 'Обложка плейлиста';
+    cover.style.cssText = 'width:160px;height:160px;border-radius:12px;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,.5);margin-bottom:15px;';
+    header.appendChild(cover);
+
+    var title = document.createElement('h2');
+    title.textContent = pl.name || 'Плейлист';
+    title.style.cssText = 'margin:0 0 5px;font-size:24px;';
+    header.appendChild(title);
+
+    var summary = document.createElement('div');
+    summary.id = 'playlist-duration-summary';
+    summary.style.cssText = 'font-size:13px;color:var(--text-sub);margin-bottom:15px;';
+    header.appendChild(summary);
+
+    var controls = document.createElement('div');
+    controls.style.cssText = 'display:flex;justify-content:center;gap:15px;align-items:center;';
+
+    var shuffleButton = document.createElement('button');
+    shuffleButton.className = 'icon-btn';
+    shuffleButton.type = 'button';
+    shuffleButton.textContent = '🔀';
+    shuffleButton.setAttribute('aria-label','Перемешать плейлист');
+    shuffleButton.style.cssText = 'background:var(--bg-card);width:50px;height:50px;border-radius:50%;font-size:20px;';
+    shuffleButton.onclick = function() { shufflePlaylist(pl.id); };
+
+    var playButton = document.createElement('button');
+    playButton.className = 'btn-accent';
+    playButton.type = 'button';
+    playButton.textContent = '▶';
+    playButton.setAttribute('aria-label','Воспроизвести плейлист');
+    playButton.style.cssText = 'width:60px;height:60px;border-radius:50%;font-size:24px;display:flex;align-items:center;justify-content:center;';
+    playButton.onclick = function() { playPlaylist(pl.id); };
+
+    var dotsButton = document.createElement('button');
+    dotsButton.className = 'icon-btn';
+    dotsButton.type = 'button';
+    dotsButton.textContent = '⋮';
+    dotsButton.setAttribute('aria-label','Настройки плейлиста');
+    dotsButton.style.cssText = 'background:var(--bg-card);width:50px;height:50px;border-radius:50%;font-size:20px;';
+    dotsButton.onclick = function() { openPlaylistSettings(pl.id); };
+
+    controls.appendChild(shuffleButton);
+    controls.appendChild(playButton);
+    controls.appendChild(dotsButton);
+    header.appendChild(controls);
     box.appendChild(header);
 
-    // --- СПИСОК ТРЕКОВ ---
-    if (!pl.tracks || pl.tracks.length === 0) {
+    updatePlaylistDurationSummary(pl.id);
+
+    if (!items.length) {
         var empty = document.createElement('div');
-        empty.style.cssText = 'text-align:center; color:var(--text-sub); padding:20px;';
-        empty.innerText = 'В этом плейлисте пока нет треков.';
+        empty.style.cssText = 'text-align:center;color:var(--text-sub);padding:20px;';
+        empty.textContent = 'В этом плейлисте пока нет треков.';
         box.appendChild(empty);
         return;
     }
-    
-    browseList = pl.tracks.slice();
-    
-    pl.tracks.forEach(function(x, index) {
-        var d = document.createElement('div');
-        d.className = 'track-item';
-        
-        var img = document.createElement('img');
-        img.className = 't-img'; img.src = x.cover || defaultCover;
-        d.appendChild(img);
-        
-        var sp = document.createElement('span');
-        sp.textContent = cleanName(x.title); sp.style.cssText = 'flex:1; font-size:14px;';
-        d.appendChild(sp);
-        
-      var dotsBtn = document.createElement('button');
-dotsBtn.type = 'button';
-dotsBtn.className = 'icon-btn';
-dotsBtn.textContent = '⋮';
-dotsBtn.setAttribute('aria-label', 'Действия с треком');
-dotsBtn.style.cssText = 'flex:0 0 34px;width:34px;background:none;border:0;color:var(--text-sub);font-size:22px;padding:4px;cursor:pointer;';
-dotsBtn.onclick = function(e) {
-    e.preventDefault();
-    e.stopPropagation();
-    openTrackActions(x, pl.tracks, index, {
-        playlistId: id,
-        sourceName: pl.name || 'Плейлист'
-    });
-};
-d.appendChild(dotsBtn);
-        
-        d.onclick = function() { play(index); };
-        box.appendChild(d);
+
+    var observer = getMediaDurationObserver();
+    items.forEach(function(track, index) {
+        var row = document.createElement('div');
+        row.className = 'track-item' + (isTrackPlaying(track) ? ' active' : '');
+        row.style.position = 'relative';
+
+        var image = document.createElement('img');
+        image.className = 't-img';
+        image.loading = 'lazy';
+        image.src = track.cover || defaultCover;
+        row.appendChild(image);
+
+        var textWrap = document.createElement('div');
+        textWrap.style.cssText = 'display:flex;flex-direction:column;justify-content:center;flex:1;min-width:0;gap:3px;';
+
+        var trackTitle = document.createElement('span');
+        trackTitle.textContent = cleanName(track.title);
+        trackTitle.style.cssText = 'font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        textWrap.appendChild(trackTitle);
+
+        var meta = document.createElement('span');
+        meta.textContent = trackMetaText(track);
+        meta.style.cssText = 'font-size:11px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        textWrap.appendChild(meta);
+        row.appendChild(textWrap);
+
+        row._fxTrackKey = trackIdentity(track);
+        row._fxTrack = track;
+        row._fxMetaElement = meta;
+
+        if (!getTrackDuration(track) && track.url) {
+            if (observer) observer.observe(row);
+            else if (index < 12) queueTrackDurationProbe(track, meta);
+        }
+
+        var dotsBtn = document.createElement('button');
+        dotsBtn.type = 'button';
+        dotsBtn.className = 'icon-btn';
+        dotsBtn.textContent = '⋮';
+        dotsBtn.setAttribute('aria-label', 'Действия с треком');
+        dotsBtn.style.cssText = 'flex:0 0 34px;width:34px;background:none;border:0;color:var(--text-sub);font-size:22px;padding:4px;cursor:pointer;';
+        dotsBtn.onclick = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            openTrackActions(track, items, index, {
+                playlistId: pl.id,
+                sourceName: pl.name || 'Плейлист'
+            });
+        };
+        row.appendChild(dotsBtn);
+
+        row.onclick = function() { play(index); };
+        box.appendChild(row);
     });
 }
 
 // Функция, которая открывается по клику на три точки внутри плейлиста
 function openPlaylistSettings(id) {
-    var pl = userPlaylists.find(function(p) { return p.id === id; });
+    var pl = userPlaylists.find(function(p) { return String(p.id) === String(id); });
     if (!pl) return;
+
     var old = document.getElementById('playlist-actions-sheet');
     if (old) old.remove();
+
     var overlay = document.createElement('div');
     overlay.id = 'playlist-actions-sheet';
     overlay.style.cssText = 'position:fixed;inset:0;z-index:1200;background:rgba(0,0,0,.62);display:flex;align-items:flex-end;justify-content:center;padding:0;';
     overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
+
     var card = document.createElement('div');
     card.style.cssText = 'width:100%;max-width:480px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border);border-radius:20px 20px 0 0;padding:16px 16px 22px;box-shadow:0 -8px 30px rgba(0,0,0,.35);';
+
     var heading = document.createElement('div');
     heading.style.cssText = 'font-weight:700;font-size:16px;margin:2px 0 12px;';
     heading.textContent = pl.name || 'Плейлист';
     card.appendChild(heading);
+
     function addAction(icon, label, handler, danger) {
         var button = document.createElement('button');
         button.className = 'modal-action-btn';
@@ -3120,10 +3384,12 @@ function openPlaylistSettings(id) {
         button.onclick = function() { overlay.remove(); handler(); };
         card.appendChild(button);
     }
-    addAction('▶', 'Воспроизвести плейлист', function() { playPlaylist(id); });
+
     addAction('Ⅱ', 'Запустить во второй очереди', function() { playPlaylistInOtherQueue(id); });
     addAction('✏', 'Редактировать плейлист', function() { editPlaylistDetails(id); });
+    addAction('📌', isPlaylistPinned(pl) ? 'Открепить от начала раздела' : 'Закрепить в начале раздела', function() { togglePlaylistPin(id); });
     addAction('▤', 'Удалить плейлист', function() { deletePlaylist(id); }, true);
+
     overlay.appendChild(card);
     document.body.appendChild(overlay);
 }
@@ -3161,18 +3427,7 @@ function playPlaylistInOtherQueue(id) {
 }
 
 function editPlaylistDetails(id) {
-    var pl = userPlaylists.find(function(p) { return p.id === id; });
-    if (!pl) return;
-    var name = window.prompt('Название плейлиста:', pl.name || '');
-    if (name === null) return;
-    name = name.trim();
-    if (!name) { alert('Название плейлиста не может быть пустым.'); return; }
-    var cover = window.prompt('Ссылка на обложку:', pl.cover || '');
-    if (cover === null) return;
-    pl.name = name;
-    pl.cover = cover.trim();
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
-    openPlaylistDetails(id);
+    openEditPlaylistModal(id);
 }
 
 // Удаление трека ИЗ плейлиста
@@ -3305,7 +3560,8 @@ function addTrackToPlaylist(track, plId) {
             cover_large: track.cover_large || null,
             cover_source: track.cover_source || '',
             type: track.type,
-            file_id: track.file_id
+            file_id: track.file_id,
+            duration: getTrackDuration(track) || null
         });
     }
 
