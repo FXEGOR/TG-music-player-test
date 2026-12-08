@@ -100,7 +100,8 @@ var FX_EN_TRANSLATIONS = {
     "Введите название!":"Enter a name!","Название плейлиста не может быть пустым.":"Playlist name cannot be empty.",
     "Сервер не подключен в настройках (config.js)":"Server is not configured in config.js",
     "Ошибка: открой через кнопку Menu в боте":"Error: open the app using the bot Menu button",
-    "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min."
+    "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min.",
+    "Добавить следующим":"Play next"
 };
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
@@ -1191,48 +1192,14 @@ function setCollectionFilter(type) {
 }
 
 function renderCollectionPlaylists(box, query) {
-    var filtered = userPlaylists.filter(function(pl) {
-        return !query || String(pl.name || '').toLowerCase().indexOf(query) !== -1;
-    });
-    if (!filtered.length) {
-        box.innerHTML = '<div style="text-align:center;color:var(--text-sub);font-size:13px;padding:20px;">Плейлистов не найдено.</div>';
-        return;
-    }
-    var grid = document.createElement('div');
-    grid.className = 'playlists-grid';
-    filtered.forEach(function(pl) {
-        var card = document.createElement('div');
-        card.className = 'playlist-grid-item';
-        var coverWrap = document.createElement('div');
-        coverWrap.style.cssText = 'position:relative;width:100%;';
-        var image = document.createElement('img');
-        image.src = pl.cover || defaultCover;
-        image.loading = 'lazy';
-        coverWrap.appendChild(image);
-        var mood = playlistMoodEmoji(pl.mood);
-        if (mood) {
-            var badge = document.createElement('span');
-            badge.className = 'playlist-mood-badge';
-            badge.textContent = mood;
-            coverWrap.appendChild(badge);
-        }
-        card.appendChild(coverWrap);
-        var title = document.createElement('div');
-        title.className = 'pl-title';
-        title.textContent = pl.name || 'Без названия';
-        card.appendChild(title);
-        var sub = document.createElement('div');
-        sub.className = 'pl-sub';
-        sub.textContent = (Array.isArray(pl.tracks) ? pl.tracks.length : 0) + (fxLanguage === 'en' ? ' tracks' : ' треков');
-        card.appendChild(sub);
-        card.onclick = function() {
-            switchTab('media');
-            selectMediaSection('playlists', 'Плейлисты');
-            openPlaylistDetails(pl.id);
-        };
-        grid.appendChild(card);
-    });
-    box.appendChild(grid);
+    if (!box) return;
+    var message = fxLanguage === 'en'
+        ? 'Public playlists from Spotify, YouTube, VK and other services will appear here. Your personal playlists stay in Media.'
+        : 'Здесь будут появляться публичные плейлисты из Spotify, YouTube, VK и других сервисов. Личные плейлисты находятся в разделе «Медиа».';
+    var placeholder = document.createElement('div');
+    placeholder.style.cssText = 'text-align:center;color:var(--text-sub);font-size:13px;line-height:1.5;padding:22px 16px;';
+    placeholder.textContent = message;
+    box.appendChild(placeholder);
 }
 
 function renderNotesList() {
