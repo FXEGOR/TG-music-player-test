@@ -105,6 +105,7 @@ var FX_EN_TRANSLATIONS = {
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
 var fxLanguage = localStorage.getItem('fx_language') === 'ru' ? 'ru' : 'en';
+var fxLanguageUserChanged = false;
 var collectionFilter = 'artist';
 var fxLastNavPress = '';
 var fxLastNavPressAt = 0;
@@ -149,6 +150,7 @@ function applyLanguage(lang) {
 function setLanguage(lang, persist) {
     if (lang !== 'en' && lang !== 'ru') return;
     fxLanguage = lang;
+    if (persist !== false) fxLanguageUserChanged = true;
     try { localStorage.setItem('fx_language', lang); } catch (e) {}
 
     // Rebuild dynamic content in the chosen language before translating static labels.
@@ -178,8 +180,9 @@ function initializeLanguagePreference() {
         var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
         if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
             cloud.getItem('fx_language', function(err, value) {
-                if (!err && (value === 'ru' || value === 'en')) setLanguage(value, false);
-                else if (!err) setLanguage(localLanguage === 'ru' ? 'ru' : 'en', true);
+                if (fxLanguageUserChanged || err) return;
+                if (value === 'ru' || value === 'en') setLanguage(value, false);
+                else setLanguage(localLanguage === 'ru' ? 'ru' : 'en', true);
             });
         }
     } catch (e) {}
@@ -658,6 +661,8 @@ function loadCloudTracks(cb) {
             } catch (e) {}
             refreshViewsAfterDeviceRestore();
         }
+        // Seed or refresh IndexedDB with the union of pre-existing localStorage and cached records.
+        saveFxDeviceCache();
 
         // CloudStorage is a secondary copy; never replace nonempty device data with an empty result.
         try {
