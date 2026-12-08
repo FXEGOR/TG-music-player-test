@@ -104,7 +104,17 @@ var FX_EN_TRANSLATIONS = {
 };
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
-var fxLanguage = localStorage.getItem('fx_language') === 'ru' ? 'ru' : 'en';
+var fxStoredLanguage = localStorage.getItem('fx_language');
+var fxHasLegacyLocalData = (Array.isArray(rawPlaylists) && rawPlaylists.length > 0) ||
+    (Array.isArray(recentTracks) && recentTracks.length > 0);
+try {
+    var oldCardsCache = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]');
+    if (Array.isArray(oldCardsCache) && oldCardsCache.length > 0) fxHasLegacyLocalData = true;
+} catch (e) {}
+// Existing local profiles keep the Russian interface on first upgrade; clean profiles start in English.
+var fxLanguage = fxStoredLanguage === 'ru' || fxStoredLanguage === 'en'
+    ? fxStoredLanguage
+    : (fxHasLegacyLocalData ? 'ru' : 'en');
 var fxLanguageUserChanged = false;
 var collectionFilter = 'artist';
 var fxLastNavPress = '';
@@ -177,14 +187,15 @@ function setLanguage(lang, persist) {
 
 function initializeLanguagePreference() {
     var localLanguage = localStorage.getItem('fx_language');
-    setLanguage(localLanguage === 'ru' ? 'ru' : 'en', false);
+    var fallbackLanguage = localLanguage === 'ru' || localLanguage === 'en' ? localLanguage : fxLanguage;
+    setLanguage(fallbackLanguage, false);
     try {
         var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
         if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
             cloud.getItem('fx_language', function(err, value) {
                 if (fxLanguageUserChanged || err) return;
                 if (value === 'ru' || value === 'en') setLanguage(value, false);
-                else setLanguage(localLanguage === 'ru' ? 'ru' : 'en', true);
+                else setLanguage(fallbackLanguage, true);
             });
         }
     } catch (e) {}
