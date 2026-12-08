@@ -3529,13 +3529,15 @@ function deletePlaylist(id) {
 
 // Открытие плейлиста (просмотр треков внутри)
 function openPlaylistDetails(id) {
-    var pl = userPlaylists.find(function(p) { return String(p.id) === String(id); });
+    var pl = userPlaylists.find(function(item) { return String(item.id) === String(id); });
     if (!pl) return;
-
+    var isEditing = String(playlistEditModeId) === String(pl.id);
+    var playlistKey = String(pl.id);
+    if (!playlistSelectedTrackIndexes[playlistKey]) playlistSelectedTrackIndexes[playlistKey] = {};
     currentPl = pl.id;
+
     var backTitle = document.getElementById('media-back-title');
     if (backTitle) backTitle.textContent = pl.name || 'Плейлист';
-
     var box = document.getElementById('media-list');
     if (!box) return;
     if (fxDurationObserver) fxDurationObserver.disconnect();
@@ -3543,34 +3545,89 @@ function openPlaylistDetails(id) {
 
     var items = Array.isArray(pl.tracks) ? pl.tracks : [];
     browseList = items.slice();
-
     var header = document.createElement('div');
     header.style.cssText = 'text-align:center;margin:10px 0 25px;';
 
+    var coverWrap = document.createElement('div');
+    coverWrap.className = 'playlist-cover-wrap';
     var cover = document.createElement('img');
     cover.src = pl.cover || defaultCover;
     cover.alt = pl.name || 'Обложка плейлиста';
-    cover.style.cssText = 'width:160px;height:160px;border-radius:12px;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,.5);margin-bottom:15px;';
-    header.appendChild(cover);
+    cover.style.cssText = 'width:160px;height:160px;border-radius:12px;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,.5);';
+    coverWrap.appendChild(cover);
 
+    if (isEditing) {
+        var coverEdit = document.createElement('button');
+        coverEdit.type = 'button';
+        coverEdit.className = 'playlist-cover-edit';
+        coverEdit.textContent = '✏️';
+        coverEdit.setAttribute('aria-label', 'Изменить ссылку на обложку');
+        coverEdit.onclick = togglePlaylistCoverEditor;
+        coverWrap.appendChild(coverEdit);
+        var coverInput = document.createElement('input');
+        coverInput.type = 'url';
+        coverInput.id = 'playlist-cover-inline';
+        coverInput.className = 'search-box playlist-cover-url';
+        coverInput.placeholder = 'Ссылка на обложку';
+        coverInput.value = pl.cover || '';
+        coverInput.style.display = 'none';
+        coverInput.oninput = function() {
+            pl.cover = coverInput.value.trim();
+            cover.src = pl.cover || defaultCover;
+            persistPlaylistChanges();
+        };
+        header.appendChild(coverWrap);
+        header.appendChild(coverInput);
+    } else {
+        header.appendChild(coverWrap);
+    }
+
+    var titleRow = document.createElement('div');
+    titleRow.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap;';
     var title = document.createElement('h2');
     title.textContent = pl.name || 'Плейлист';
     title.style.cssText = 'margin:0 0 5px;font-size:24px;';
-    header.appendChild(title);
+    titleRow.appendChild(title);
+    if (isEditing) {
+        var titleEdit = document.createElement('button');
+        titleEdit.type = 'button';
+        titleEdit.className = 'icon-btn';
+        titleEdit.textContent = '✏️';
+        titleEdit.setAttribute('aria-label', 'Изменить название');
+        titleEdit.onclick = togglePlaylistTitleEditor;
+        titleRow.appendChild(titleEdit);
+    }
+    header.appendChild(titleRow);
+
+    if (isEditing) {
+        var titleInput = document.createElement('input');
+        titleInput.type = 'text';
+        titleInput.id = 'playlist-title-inline';
+        titleInput.className = 'search-box playlist-inline-input';
+        titleInput.value = pl.name || '';
+        titleInput.placeholder = 'Название плейлиста';
+        titleInput.style.display = 'none';
+        titleInput.oninput = function() {
+            pl.name = titleInput.value.trim();
+            title.textContent = pl.name || 'Плейлист';
+            if (backTitle) backTitle.textContent = pl.name || 'Плейлист';
+            persistPlaylistChanges();
+        };
+        header.appendChild(titleInput);
+    }
 
     var summary = document.createElement('div');
     summary.id = 'playlist-duration-summary';
-    summary.style.cssText = 'font-size:13px;color:var(--text-sub);margin-bottom:15px;';
+    summary.style.cssText = 'font-size:13px;color:var(--text-sub);margin:7px 0 15px;';
     header.appendChild(summary);
 
     var controls = document.createElement('div');
     controls.style.cssText = 'display:flex;justify-content:center;gap:15px;align-items:center;';
-
     var shuffleButton = document.createElement('button');
     shuffleButton.className = 'icon-btn';
     shuffleButton.type = 'button';
     shuffleButton.textContent = '🔀';
-    shuffleButton.setAttribute('aria-label','Перемешать плейлист');
+    shuffleButton.setAttribute('aria-label', 'Перемешать плейлист');
     shuffleButton.style.cssText = 'background:var(--bg-card);width:50px;height:50px;border-radius:50%;font-size:20px;';
     shuffleButton.onclick = function() { shufflePlaylist(pl.id); };
 
@@ -3578,7 +3635,7 @@ function openPlaylistDetails(id) {
     playButton.className = 'btn-accent';
     playButton.type = 'button';
     playButton.textContent = '▶';
-    playButton.setAttribute('aria-label','Воспроизвести плейлист');
+    playButton.setAttribute('aria-label', 'Воспроизвести плейлист');
     playButton.style.cssText = 'width:60px;height:60px;border-radius:50%;font-size:24px;display:flex;align-items:center;justify-content:center;';
     playButton.onclick = function() { playPlaylist(pl.id); };
 
@@ -3586,16 +3643,63 @@ function openPlaylistDetails(id) {
     dotsButton.className = 'icon-btn';
     dotsButton.type = 'button';
     dotsButton.textContent = '⋮';
-    dotsButton.setAttribute('aria-label','Настройки плейлиста');
+    dotsButton.setAttribute('aria-label', 'Настройки плейлиста');
     dotsButton.style.cssText = 'background:var(--bg-card);width:50px;height:50px;border-radius:50%;font-size:20px;';
     dotsButton.onclick = function() { openPlaylistSettings(pl.id); };
-
     controls.appendChild(shuffleButton);
     controls.appendChild(playButton);
     controls.appendChild(dotsButton);
     header.appendChild(controls);
-    box.appendChild(header);
 
+    if (isEditing) {
+        var descriptionInput = document.createElement('textarea');
+        descriptionInput.id = 'playlist-description-inline';
+        descriptionInput.className = 'search-box playlist-edit-note';
+        descriptionInput.placeholder = 'Заметка или описание плейлиста';
+        descriptionInput.value = pl.description || '';
+        descriptionInput.oninput = function() {
+            pl.description = descriptionInput.value;
+            persistPlaylistChanges();
+        };
+        header.appendChild(descriptionInput);
+
+        var moodLabel = document.createElement('div');
+        moodLabel.style.cssText = 'font-size:13px;color:var(--text-sub);margin:10px 0 7px;';
+        moodLabel.textContent = 'Настроение плейлиста';
+        header.appendChild(moodLabel);
+        var moodPicker = document.createElement('div');
+        moodPicker.className = 'playlist-mood-picker';
+        renderPlaylistMoodPicker(moodPicker, pl.mood, function(value) {
+            pl.mood = value;
+            persistPlaylistChanges();
+        });
+        header.appendChild(moodPicker);
+
+        var editTools = document.createElement('div');
+        editTools.className = 'playlist-edit-tools';
+        var removeButton = document.createElement('button');
+        removeButton.type = 'button';
+        removeButton.id = 'playlist-remove-selected';
+        var selectedCount = Object.keys(playlistSelectedTrackIndexes[playlistKey]).length;
+        removeButton.disabled = selectedCount === 0;
+        removeButton.textContent = (fxLanguage === 'en' ? 'Remove selected (' : 'Удалить выбранное (') + selectedCount + ')';
+        removeButton.onclick = function() { removeSelectedPlaylistTracks(pl.id); };
+        editTools.appendChild(removeButton);
+        var doneButton = document.createElement('button');
+        doneButton.type = 'button';
+        doneButton.className = 'btn-accent';
+        doneButton.textContent = 'Готово';
+        doneButton.onclick = function() { finishPlaylistEditing(pl.id); };
+        editTools.appendChild(doneButton);
+        header.appendChild(editTools);
+    } else if (pl.description) {
+        var description = document.createElement('div');
+        description.className = 'playlist-description';
+        description.textContent = pl.description;
+        header.appendChild(description);
+    }
+
+    box.appendChild(header);
     updatePlaylistDurationSummary(pl.id);
 
     if (!items.length) {
@@ -3603,6 +3707,7 @@ function openPlaylistDetails(id) {
         empty.style.cssText = 'text-align:center;color:var(--text-sub);padding:20px;';
         empty.textContent = 'В этом плейлисте пока нет треков.';
         box.appendChild(empty);
+        applyLanguage(fxLanguage);
         return;
     }
 
@@ -3611,6 +3716,7 @@ function openPlaylistDetails(id) {
         var row = document.createElement('div');
         row.className = 'track-item' + (isTrackPlaying(track) ? ' active' : '');
         row.style.position = 'relative';
+        row.setAttribute('data-playlist-index', String(index));
 
         var image = document.createElement('img');
         image.className = 't-img';
@@ -3620,7 +3726,6 @@ function openPlaylistDetails(id) {
 
         var textWrap = document.createElement('div');
         textWrap.style.cssText = 'display:flex;flex-direction:column;justify-content:center;flex:1;min-width:0;gap:3px;';
-
         var trackTitle = document.createElement('span');
         trackTitle.textContent = cleanName(track.title);
         trackTitle.style.cssText = 'font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
@@ -3631,7 +3736,6 @@ function openPlaylistDetails(id) {
         meta.style.cssText = 'font-size:11px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
         textWrap.appendChild(meta);
         row.appendChild(textWrap);
-
         row._fxTrackKey = trackIdentity(track);
         row._fxTrack = track;
         row._fxMetaElement = meta;
@@ -3641,25 +3745,53 @@ function openPlaylistDetails(id) {
             else if (index < 12) queueTrackDurationProbe(track, meta);
         }
 
-        var dotsBtn = document.createElement('button');
-        dotsBtn.type = 'button';
-        dotsBtn.className = 'icon-btn';
-        dotsBtn.textContent = '⋮';
-        dotsBtn.setAttribute('aria-label', 'Действия с треком');
-        dotsBtn.style.cssText = 'flex:0 0 34px;width:34px;background:none;border:0;color:var(--text-sub);font-size:22px;padding:4px;cursor:pointer;';
-        dotsBtn.onclick = function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            openTrackActions(track, items, index, {
-                playlistId: pl.id,
-                sourceName: pl.name || 'Плейлист'
-            });
-        };
-        row.appendChild(dotsBtn);
+        if (isEditing) {
+            var tools = document.createElement('div');
+            tools.className = 'playlist-track-tools';
+            var up = document.createElement('button');
+            up.type = 'button';
+            up.textContent = '↑';
+            up.disabled = index === 0;
+            up.setAttribute('aria-label', 'Move track up');
+            up.onclick = function(event) { event.stopPropagation(); movePlaylistTrack(pl.id, index, -1); };
+            tools.appendChild(up);
 
-        row.onclick = function() { play(index); };
+            var down = document.createElement('button');
+            down.type = 'button';
+            down.textContent = '↓';
+            down.disabled = index === items.length - 1;
+            down.setAttribute('aria-label', 'Move track down');
+            down.onclick = function(event) { event.stopPropagation(); movePlaylistTrack(pl.id, index, 1); };
+            tools.appendChild(down);
+
+            var check = document.createElement('button');
+            check.type = 'button';
+            var isSelected = !!playlistSelectedTrackIndexes[playlistKey][index];
+            check.className = 'playlist-track-select' + (isSelected ? ' selected' : '');
+            check.textContent = isSelected ? '✓' : '';
+            check.setAttribute('aria-label', 'Select track');
+            check.onclick = function(event) { event.stopPropagation(); togglePlaylistTrackSelection(pl.id, index); };
+            tools.appendChild(check);
+            row.appendChild(tools);
+            row.onclick = function() { togglePlaylistTrackSelection(pl.id, index); };
+        } else {
+            var dotsBtn = document.createElement('button');
+            dotsBtn.type = 'button';
+            dotsBtn.className = 'icon-btn';
+            dotsBtn.textContent = '⋮';
+            dotsBtn.setAttribute('aria-label', 'Действия с треком');
+            dotsBtn.style.cssText = 'flex:0 0 34px;width:34px;background:none;border:0;color:var(--text-sub);font-size:22px;padding:4px;cursor:pointer;';
+            dotsBtn.onclick = function(event) {
+                event.preventDefault();
+                event.stopPropagation();
+                openTrackActions(track, items, index, { playlistId: pl.id, sourceName: pl.name || 'Плейлист' });
+            };
+            row.appendChild(dotsBtn);
+            row.onclick = function() { play(index); };
+        }
         box.appendChild(row);
     });
+    applyLanguage(fxLanguage);
 }
 
 // Функция, которая открывается по клику на три точки внутри плейлиста
