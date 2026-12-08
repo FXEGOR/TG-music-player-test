@@ -197,23 +197,52 @@
         /* Стили для сетки плейлистов */
         .playlists-grid {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 15px;
             padding-top: 10px;
+            width: 100%;
         }
         .playlist-grid-item {
+            position: relative;
             display: flex;
             flex-direction: column;
             cursor: pointer;
+            width: 100%;
+            min-width: 0;
+            overflow: hidden;
         }
         .playlist-grid-item img {
+            display: block;
             width: 100%;
+            max-width: 100%;
+            min-width: 0;
             aspect-ratio: 1/1;
             object-fit: cover;
             border-radius: 12px;
             margin-bottom: 8px;
             background: var(--bg-card);
             border: 1px solid var(--border);
+        }
+        .playlist-grid-item .pl-title,
+        .playlist-grid-item .pl-sub {
+            min-width: 0;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .playlist-pin-marker {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: rgba(0,0,0,.62);
+            font-size: 15px;
+            pointer-events: none;
         }
         .playlist-grid-item .pl-title {
             font-weight: 600;
@@ -251,7 +280,7 @@
         <div id="media-back-header" style="display:none; justify-content:space-between; align-items:center; margin-bottom: 12px; height: 38px;">
             <!-- Левая часть: Стрелка и Заголовок -->
             <div style="display:flex; align-items:center; gap: 5px;">
-                <button class="icon-btn" onclick="backToMainMedia()" style="font-size:26px; padding:0 5px 0 0;">←</button>
+                <button class="icon-btn" onclick="backFromMediaSubpage()" style="font-size:26px; padding:0 5px 0 0;">←</button>
                 <h2 id="media-back-title" style="margin:0; font-size:22px;">Плейлисты</h2>
             </div>
             <!-- Правая часть: Кнопки + и Поиск -->
@@ -590,12 +619,12 @@
     <!-- МОДАЛКА СОЗДАНИЯ ПЛЕЙЛИСТА -->
     <div class="modal" id="playlist-modal">
         <div class="modal-card">
-            <h3 style="margin-top:0;">Новый плейлист</h3>
+            <h3 id="playlist-modal-title" style="margin-top:0;">Новый плейлист</h3>
             <input type="text" id="playlist-name-input" placeholder="Название плейлиста" style="margin-bottom:8px;">
             <input type="text" id="playlist-cover-input" placeholder="Ссылка на обложку (необязательно)" style="margin-bottom:15px;">
             <div style="display:flex; gap:10px; justify-content:flex-end;">
                 <button class="btn-dark" onclick="closePlaylistModal()">Отмена</button>
-                <button class="btn-accent" onclick="saveNewPlaylist()">Создать</button>
+                <button class="btn-accent" id="playlist-modal-submit" onclick="saveNewPlaylist()">Создать</button>
             </div>
         </div>
     </div>
