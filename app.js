@@ -69,7 +69,38 @@ var FX_EN_TRANSLATIONS = {
     "Название микса или клипа":"Mix or video title","Закрыть плеер":"Close player","Громкость":"Volume","Открыть очередь":"Open queue",
     "Удалить текущий трек":"Remove current track","Поиск":"Search","Создать плейлист":"Create playlist",
     "Настроение плейлиста":"Playlist mood","Заметка или описание плейлиста (необязательно)":"Playlist note or description (optional)",
-    "Карточки":"Cards","Плейлисты":"Playlists","Альбом":"Album","Сингл":"Single","Коллекция":"Collection"
+    "Карточки":"Cards","Плейлисты":"Playlists","Альбом":"Album","Сингл":"Single","Коллекция":"Collection",
+    "Главная":"Home","Артист":"Artist","Сейчас играет":"Now playing","0 треков":"0 tracks",
+    "Заметок: 0 • Плейлистов: 0":"Cards: 0 • Playlists: 0","Версия интерфейса: v=2.2":"Interface version: v=2.2",
+    "ИНФОРМАЦИЯ О РЕЛИЗЕ":"RELEASE INFO","Жанр":"Genre","ОЦЕНКА":"RATING","СТАТУС":"STATUS",
+    "В планах":"Planned","СЛУШАТЬ НА:":"LISTEN ON:","ВАША РЕЦЕНЗИЯ:":"YOUR REVIEW:",
+    "Треков не найдено.":"No tracks found.","Плейлистов не найдено.":"No playlists found.",
+    "У вас пока нет плейлистов. Создайте его в разделе «Медиа».":"You don't have any playlists yet. Create one in Media.",
+    "Плейлисты не найдены.":"No playlists found.","Трек находится в плейлистах:":"Track is in playlists:",
+    "Трек пока не добавлен ни в один плейлист":"This track is not in a playlist yet",
+    "Запустить во второй очереди":"Play in second queue","Редактировать плейлист":"Edit playlist",
+    "Открепить от начала раздела":"Unpin from top","Закрепить в начале раздела":"Pin to top",
+    "Удалить плейлист":"Delete playlist","Закреплённый плейлист":"Pinned playlist",
+    "В этом плейлисте пока нет треков.":"This playlist is empty.",
+    "Настроение плейлиста":"Playlist mood","Заметка или описание плейлиста":"Playlist note or description",
+    "Ссылка на обложку":"Cover image URL","Название плейлиста":"Playlist name",
+    "Изменить ссылку на обложку":"Edit cover image URL","Изменить название":"Edit playlist name",
+    "Move track up":"Move track up","Move track down":"Move track down","Select track":"Select track",
+    "Настроение 1 / 5":"Mood 1 / 5","Mood 1 of 5":"Mood 1 of 5",
+    "Готово":"Done","Удалить выбранное":"Remove selected","Трек":"Track",
+    "Добавить плейлист":"Add playlist","Поиск плейлиста...":"Search playlists…",
+    "Без названия":"Untitled","Плейлист":"Playlist","Медиа":"Media","Коллекция":"Collection",
+    "В этом плейлисте пока нет треков.":"This playlist is empty.",
+    "Обложка плейлиста":"Playlist cover","Настройки плейлиста":"Playlist settings",
+    "Не удалось восстановить локальные очереди:":"Could not restore local queues:",
+    "Воспроизвести плейлист":"Play playlist","Перемешать плейлист":"Shuffle playlist",
+    "Закрепить в начале раздела":"Pin to top","Удалить плейлист «":"Delete playlist “",
+    "Удалить плейлист «":"Delete playlist “","Плейлистов не найдено.":"No playlists found.",
+    "Можно закрепить не более двух плейлистов. Сначала открепите один из закреплённых.":"You can pin up to two playlists. Unpin one first.",
+    "Введите название!":"Enter a name!","Название плейлиста не может быть пустым.":"Playlist name cannot be empty.",
+    "Сервер не подключен в настройках (config.js)":"Server is not configured in config.js",
+    "Ошибка: открой через кнопку Menu в боте":"Error: open the app using the bot Menu button",
+    "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min."
 };
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
@@ -1170,7 +1201,7 @@ function renderCollectionPlaylists(box, query) {
         card.appendChild(title);
         var sub = document.createElement('div');
         sub.className = 'pl-sub';
-        sub.textContent = (Array.isArray(pl.tracks) ? pl.tracks.length : 0) + ' треков';
+        sub.textContent = (Array.isArray(pl.tracks) ? pl.tracks.length : 0) + (fxLanguage === 'en' ? ' tracks' : ' треков');
         card.appendChild(sub);
         card.onclick = function() {
             switchTab('media');
@@ -1403,7 +1434,7 @@ function renderMediaList() {
 
     var heading = document.getElementById('media-sub-title');
     if (heading && currentPl === 'all') {
-        heading.textContent = 'Все треки: ' + formatTrackCount(browseList.length);
+        heading.textContent = (fxLanguage === 'en' ? 'All tracks: ' : 'Все треки: ') + formatTrackCount(browseList.length);
     }
 
     var mediaShuffleButton = document.getElementById('media-shuffle-btn');
@@ -1414,7 +1445,8 @@ function renderMediaList() {
     var list = !q ? browseList : browseList.filter(function(x) { return cleanName(x.title).toLowerCase().indexOf(q) !== -1; });
 
     if (!list || list.length === 0) {
-        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">Треков не найдено.</div>';
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">' +
+            (fxLanguage === 'en' ? 'No tracks found.' : 'Треков не найдено.') + '</div>';
         return;
     }
 
@@ -1587,7 +1619,7 @@ function togglePlaylistPin(id) {
 // --- ПОДСЧЁТ ПРОДОЛЖИТЕЛЬНОСТИ ПЛЕЙЛИСТА ---
 function getPlaylistDurationSummary(playlist) {
     var items = playlist && Array.isArray(playlist.tracks) ? playlist.tracks : [];
-    if (!items.length) return '0 мин.';
+    if (!items.length) return fxLanguage === 'en' ? '0 min.' : '0 мин.';
 
     var total = 0;
     var known = 0;
@@ -1599,7 +1631,7 @@ function getPlaylistDurationSummary(playlist) {
         }
     });
 
-    if (!known) return 'рассчитывается';
+    if (!known) return fxLanguage === 'en' ? 'calculating' : 'рассчитывается';
     var estimatedTotal = total / known * items.length;
     return (known < items.length ? '~' : '') + formatDuration(estimatedTotal);
 }
@@ -1610,7 +1642,9 @@ function updatePlaylistDurationSummary(id) {
     if (!pl || !summary || String(currentPl) !== String(id)) return;
 
     var count = Array.isArray(pl.tracks) ? pl.tracks.length : 0;
-    summary.textContent = count + ' треков · Время плейлиста: ' + getPlaylistDurationSummary(pl);
+    summary.textContent = fxLanguage === 'en'
+        ? count + ' tracks · Playlist time: ' + getPlaylistDurationSummary(pl)
+        : count + ' треков · Время плейлиста: ' + getPlaylistDurationSummary(pl);
 }
 
 // --- ОТРИСОВКА СЕТКИ ПЛЕЙЛИСТОВ ---
@@ -1663,7 +1697,7 @@ function renderPlaylistsGrid() {
         card.appendChild(title);
         var subtitle = document.createElement('div');
         subtitle.className = 'pl-sub';
-        subtitle.textContent = (Array.isArray(pl.tracks) ? pl.tracks.length : 0) + ' треков';
+        subtitle.textContent = (Array.isArray(pl.tracks) ? pl.tracks.length : 0) + (fxLanguage === 'en' ? ' tracks' : ' треков');
         card.appendChild(subtitle);
         if (isPlaylistPinned(pl)) {
             var pin = document.createElement('span');
@@ -2407,8 +2441,7 @@ function renderProfile() {
     }
 
     var notesCount = tracks.filter(function(x) { return x.type === 'note'; }).length;
-    var playlistsCount = 0; // Плейлисты на главной отключены
-    statsEl.textContent = 'Заметок: ' + notesCount;
+    statsEl.textContent = fxLanguage === 'en' ? 'Cards: ' + notesCount : 'Карточек: ' + notesCount;
 }
 
 // --- СИНХРОНИЗАЦИЯ ЧЕРЕЗ PYTHONANYWHERE (ТЕСТОВЫЙ КОНТУР) ---
@@ -4008,9 +4041,9 @@ function renderPlaylistChoices() {
         var selectedCount = allPlaylists.filter(function(pl) {
             return isTrackInPlaylist(trackToAddToPlaylist, pl);
         }).length;
-        summary.textContent = selectedCount
-            ? 'Трек находится в плейлистах: ' + selectedCount
-            : 'Трек пока не добавлен ни в один плейлист';
+        summary.textContent = fxLanguage === 'en'
+            ? (selectedCount ? 'Track is in playlists: ' + selectedCount : 'This track is not in a playlist yet')
+            : (selectedCount ? 'Трек находится в плейлистах: ' + selectedCount : 'Трек пока не добавлен ни в один плейлист');
     }
 }
 
