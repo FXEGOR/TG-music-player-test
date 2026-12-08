@@ -124,6 +124,14 @@
         /* Модалки */
         .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 600; align-items: center; justify-content: center; padding: 16px; }
         .modal-card { background: var(--bg-card); border: 1px solid var(--border); padding: 18px; border-radius: 16px; width: 100%; max-width: 400px; }
+        .playlist-choice-list { max-height: 260px; overflow-y: auto; margin: 0 0 10px; }
+        .playlist-choice-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 8px; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text-main); text-align: left; cursor: pointer; }
+        .playlist-choice-row:active { background: var(--bg-body); }
+        .playlist-choice-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+        .playlist-choice-check { width: 23px; height: 23px; flex: 0 0 23px; display: flex; align-items: center; justify-content: center; border: 1.5px solid var(--text-sub); border-radius: 50%; color: #000; font-size: 14px; font-weight: 800; }
+        .playlist-choice-row.selected .playlist-choice-check { background: var(--accent); border-color: var(--accent); }
+        .playlist-choices-empty { padding: 14px 8px; color: var(--text-sub); text-align: center; font-size: 13px; }
+        .playlist-selection-summary { min-height: 18px; margin: 0 0 12px; color: var(--text-sub); font-size: 12px; }
         .modal-card input, .modal-card select, .modal-card textarea { width: 100%; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-body); color: var(--text-main); font-size: 14px; }
         .btn-accent { background: var(--accent); color: #000; border: none; padding: 9px 16px; border-radius: 20px; font-weight: bold; cursor: pointer; font-size: 13px; }
         .btn-dark { background: var(--bg-body); color: var(--text-main); border: 1px solid var(--border); padding: 9px 14px; border-radius: 20px; cursor: pointer; font-size: 13px; }
@@ -593,14 +601,15 @@
     <!-- МОДАЛКА ВЫБОРА ПЛЕЙЛИСТА -->
     <div class="modal" id="select-playlist-modal">
         <div class="modal-card">
-            <h3 style="margin-top:0;">Куда добавить трек?</h3>
-            <div id="playlist-choices" style="max-height: 200px; overflow-y: auto; margin-bottom: 15px;">
-                <!-- Сюда JS будет вставлять список плейлистов -->
+            <h3 style="margin-top:0;">Плейлисты</h3>
+            <input type="text" id="playlist-select-search" class="search-box" placeholder="Поиск плейлиста..." oninput="renderPlaylistChoices()" autocomplete="off">
+            <div id="playlist-choices" class="playlist-choice-list">
+                <!-- Сюда JS вставляет плейлисты с отметками -->
             </div>
-            <button class="btn-dark" style="width: 100%;" onclick="closeSelectPlaylistModal()">Отмена</button>
+            <div id="playlist-selection-summary" class="playlist-selection-summary"></div>
+            <button class="btn-dark" style="width: 100%;" onclick="closeSelectPlaylistModal()">Готово</button>
         </div>
     </div>
-    
     <audio id="audio"></audio>
     <script src="https://vk.com/js/api/openapi.js?169"></script>
     <script src="tracks.js?v=2"></script>
