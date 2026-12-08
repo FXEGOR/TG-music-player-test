@@ -215,7 +215,7 @@ function mergeRecordsById(localItems, remoteItems) {
 function persistPlaylistsLocal() {
     var stamp = Date.now();
     userPlaylists.forEach(function(pl) { if (pl) pl.updatedAt = stamp; });
-    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    try { localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists)); } catch (e) {}
     saveFxDeviceCache();
 }
 
@@ -688,7 +688,7 @@ function loadCloudTracks(cb) {
 
 function saveCloudTracks() {
     var dataStr = JSON.stringify(savedTracks);
-    localStorage.setItem('my_tg_tracks_test', dataStr);
+    try { localStorage.setItem('my_tg_tracks_test', dataStr); } catch (e) {}
     saveFxDeviceCache();
     try {
         if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage && Telegram.WebApp.isVersionAtLeast('6.9')) {
@@ -3484,6 +3484,7 @@ function movePlaylistTrack(id, index, direction) {
     var swap = pl.tracks[index];
     pl.tracks[index] = pl.tracks[target];
     pl.tracks[target] = swap;
+    playlistSelectedTrackIndexes[String(id)] = {};
     persistPlaylistChanges();
     var scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
     openPlaylistDetails(id);
