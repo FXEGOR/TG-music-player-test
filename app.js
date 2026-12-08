@@ -180,6 +180,81 @@ function persistPlaylistsLocal() {
     var stamp = Date.now();
     userPlaylists.forEach(function(pl) { if (pl) pl.updatedAt = stamp; });
     localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+    saveFxDeviceCache();
+}
+
+var FX_DEVICE_DB_NAME = 'fx_music_device_cache_v1';
+var FX_DEVICE_DB_VERSION = 1;
+
+function saveFxDeviceCache() {
+    var snapshot = {
+        tracks: Array.isArray(savedTracks) ? savedTracks : [],
+        playlists: Array.isArray(userPlaylists) ? userPlaylists : [],
+        savedAt: Date.now()
+    };
+    try {
+        localStorage.setItem('my_tg_tracks_test', JSON.stringify(snapshot.tracks));
+        localStorage.setItem('fx_playlists', JSON.stringify(snapshot.playlists));
+    } catch (e) {}
+
+    try {
+        if (!window.indexedDB) return;
+        var request = window.indexedDB.open(FX_DEVICE_DB_NAME, FX_DEVICE_DB_VERSION);
+        request.onupgradeneeded = function() {
+            var db = request.result;
+            if (!db.objectStoreNames.contains('snapshot')) db.createObjectStore('snapshot');
+        };
+        request.onsuccess = function() {
+            var db = request.result;
+            try {
+                var tx = db.transaction('snapshot', 'readwrite');
+                tx.objectStore('snapshot').put(snapshot, 'current');
+                tx.oncomplete = function() { db.close(); };
+                tx.onerror = function() { db.close(); };
+            } catch (e) { db.close(); }
+        };
+        request.onerror = function() {};
+    } catch (e) {}
+}
+
+function loadFxDeviceCache(callback) {
+    if (!window.indexedDB) {
+        if (typeof callback === 'function') callback(null);
+        return;
+    }
+    try {
+        var request = window.indexedDB.open(FX_DEVICE_DB_NAME, FX_DEVICE_DB_VERSION);
+        request.onupgradeneeded = function() {
+            var db = request.result;
+            if (!db.objectStoreNames.contains('snapshot')) db.createObjectStore('snapshot');
+        };
+        request.onsuccess = function() {
+            var db = request.result;
+            var result = null;
+            try {
+                var tx = db.transaction('snapshot', 'readonly');
+                var getRequest = tx.objectStore('snapshot').get('current');
+                getRequest.onsuccess = function() { result = getRequest.result || null; };
+                getRequest.onerror = function() { result = null; };
+                tx.oncomplete = function() {
+                    db.close();
+                    if (typeof callback === 'function') callback(result);
+                };
+                tx.onerror = function() {
+                    db.close();
+                    if (typeof callback === 'function') callback(null);
+                };
+            } catch (e) {
+                db.close();
+                if (typeof callback === 'function') callback(null);
+            }
+        };
+        request.onerror = function() {
+            if (typeof callback === 'function') callback(null);
+        };
+    } catch (e) {
+        if (typeof callback === 'function') callback(null);
+    }
 }
 
 
@@ -519,38 +594,64 @@ function cleanName(name) {
     return str.replace(/\.(mp3|m4a|ogg|wav)$/i, '').replace(/,\s*$/, '');
 }
 
+function refreshViewsAfterDeviceRestore() {
+    tracks = tgMediaTracks.concat(myMusic, savedTracks);
+    if (activeTab === 'notes') renderNotesList();
+    else if (activeTab === 'media') {
+        var openedPlaylist = userPlaylists.find(function(pl) { return String(pl.id) === String(currentPl); });
+        if (openedPlaylist) openPlaylistDetails(openedPlaylist.id);
+        else renderCurrentTab();
+    }
+    renderProfile();
+}
+
 function loadCloudTracks(cb) {
     var localItems = [];
     try {
         var cached = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]');
         if (Array.isArray(cached)) localItems = cached;
     } catch (e) {}
-    // Сначала показываем локальный кэш устройства: облако не должно заменять его пустым или устаревшим ответом.
     savedTracks = localItems.slice();
     if (typeof cb === 'function') cb();
 
-    try {
-        var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
-        if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
-            cloud.getItem('my_tg_tracks_test', function(err, value) {
-                if (err || !value) return;
-                try {
-                    var remoteItems = JSON.parse(value);
-                    if (!Array.isArray(remoteItems)) return;
-                    savedTracks = mergeRecordsById(localItems, remoteItems);
-                    localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
-                    tracks = tgMediaTracks.concat(myMusic, savedTracks);
-                    if (activeTab === 'notes') renderNotesList();
-                    renderProfile();
-                } catch (e) { console.warn('Не удалось объединить локальный и облачный кэш карточек:', e); }
-            });
+    // IndexedDB is the stronger device cache; merge it after the immediate localStorage render.
+    loadFxDeviceCache(function(deviceCache) {
+        if (deviceCache && typeof deviceCache === 'object') {
+            if (Array.isArray(deviceCache.tracks)) savedTracks = mergeRecordsById(savedTracks, deviceCache.tracks);
+            if (Array.isArray(deviceCache.playlists)) {
+                userPlaylists = mergeRecordsById(userPlaylists, deviceCache.playlists);
+            }
+            try {
+                localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+                localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+            } catch (e) {}
+            refreshViewsAfterDeviceRestore();
         }
-    } catch (e) {}
+
+        // CloudStorage is a secondary copy; never replace nonempty device data with an empty result.
+        try {
+            var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
+            if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
+                cloud.getItem('my_tg_tracks_test', function(err, value) {
+                    if (err || !value) return;
+                    try {
+                        var remoteItems = JSON.parse(value);
+                        if (!Array.isArray(remoteItems) || !remoteItems.length) return;
+                        savedTracks = mergeRecordsById(savedTracks, remoteItems);
+                        localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+                        saveFxDeviceCache();
+                        refreshViewsAfterDeviceRestore();
+                    } catch (e) { console.warn('Не удалось объединить локальный и облачный кэш карточек:', e); }
+                });
+            }
+        } catch (e) {}
+    });
 }
 
 function saveCloudTracks() {
     var dataStr = JSON.stringify(savedTracks);
     localStorage.setItem('my_tg_tracks_test', dataStr);
+    saveFxDeviceCache();
     try {
         if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage && Telegram.WebApp.isVersionAtLeast('6.9')) {
             Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', dataStr);
@@ -2395,6 +2496,7 @@ function syncFromBot() {
             }
 
             localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+            saveFxDeviceCache();
             if (window.Telegram && Telegram.WebApp.CloudStorage) {
                 Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
             }
