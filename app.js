@@ -18,6 +18,161 @@ var userPlaylists = rawPlaylists.filter(function(pl) {
 localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 // Загружаем историю прослушиваний
 var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
+
+var FX_EN_TRANSLATIONS = {
+    "Главная":"Home","Плейлисты":"Playlists","Все треки":"All tracks","🔀 Перемешать":"🔀 Shuffle",
+    "Все":"All","📋 В планах":"📋 Planned","🎧 Слушаю":"🎧 Listening","⭐ Любимое":"⭐ Favorites","✅ Прослушано":"✅ Played","🗑 Брошено":"🗑 Dropped",
+    "Пользователь":"User","Подключение аккаунта VK":"Connect VK account","Оформление интерфейса":"Appearance",
+    "🌑 Стандартная":"🌑 Standard","🖤 Тёмная (AMOLED)":"🖤 Dark (AMOLED)","Стартовый экран при запуске":"Startup screen",
+    "▶️ Медиа":"▶️ Media","📝 Заметки":"📝 Collection","Быстрый переход 🔗 в заметках":"Quick links in Collection",
+    "VK Музыка":"VK Music","Яндекс":"Yandex Music","Из поиска":"From search","Крестик закрытия мини-плеера":"Mini-player close button",
+    "Показывать":"Show","Скрывать":"Hide","Облачная синхронизация":"Cloud sync","📤 Сохранить в облако":"📤 Save to cloud",
+    "📥 Загрузить из облака":"📥 Restore from cloud","Обратная связь":"Feedback","Автор проекта в Telegram":"Project creator on Telegram",
+    "Заметки":"Collection","Медиа":"Media","Настройки":"Settings","Выберите трек":"Choose a track","СЕЙЧАС ИГРАЕТ":"NOW PLAYING",
+    "Медиатека":"Library","Название":"Title","Артист":"Artist","Сейчас играет":"Now playing","ИНФОРМАЦИЯ О РЕЛИЗЕ":"RELEASE INFO",
+    "Альбом":"Album","Жанр":"Genre","ОЦЕНКА":"RATING","СТАТУС":"STATUS","В планах":"Planned","СЛУШАТЬ НА:":"LISTEN ON:",
+    "ВАША РЕЦЕНЗИЯ:":"YOUR REVIEW:","Вы еще не написали рецензию...":"You haven't written a review yet…",
+    "✏️ Редактировать":"✏️ Edit","🗑 Удалить":"🗑 Delete","Добавить видео ВК":"Add VK video","Отмена":"Cancel","Добавить":"Add",
+    "Новая карточка":"New card","Без оценки":"Not rated","🔔 Яндекс":"🔔 Yandex","🌐 Оригинал":"🌐 Original link",
+    "Сохранить":"Save","Удалить":"Delete","Добавить в плейлист":"Add to playlist","Перейти к артисту":"Go to artist",
+    "Удалить трек":"Remove track","Новый плейлист":"New playlist","Создать":"Create","Готово":"Done",
+    "Недавние треки":"Recently played","История прослушивания":"Listening history","Мои подборки":"My playlists",
+    "В этом списке нет композиций для воспроизведения.":"There are no tracks in this list to play.",
+    "Треков не найдено.":"No tracks found.","Вы пока ничего не слушали.":"You haven't listened to anything yet.",
+    "Можно закрепить не более двух плейлистов. Сначала открепите один из закреплённых.":"You can pin up to two playlists. Unpin one first.",
+    "0 мин.":"0 min.","рассчитывается":"calculating","Плейлистов не найдено.":"No playlists found.",
+    "Без названия":"Untitled","Закреплённый плейлист":"Pinned playlist","Плейлист":"Playlist",
+    "Обложка плейлиста":"Playlist cover","Перемешать плейлист":"Shuffle playlist","Воспроизвести плейлист":"Play playlist",
+    "Настройки плейлиста":"Playlist settings","В этом плейлисте пока нет треков.":"This playlist is empty.",
+    "Действия с треком":"Track actions","Открепить от начала раздела":"Unpin from top","Закрепить в начале раздела":"Pin to top",
+    "Трек находится в плейлистах:":"Track is in playlists:","Трек пока не добавлен ни в один плейлист":"This track is not in a playlist yet",
+    "Очередь пуста.":"Queue is empty.","Исполнитель":"Artist","Пользователь Telegram":"Telegram user",
+    "Ошибка: Скрипт TG не загружен":"Error: Telegram script not loaded","Данные не получены":"User data unavailable",
+    "Жанр не указан":"Genre not specified","Введи имя артиста или название!":"Enter an artist or title!",
+    "Точно удалить?":"Are you sure you want to delete this?","Неподдерживаемый формат резервной копии":"Unsupported backup format",
+    "Сервер не подключен в настройках (config.js)":"Server is not configured in config.js",
+    "Ошибка: открой через кнопку Menu в боте":"Error: open the app using the bot Menu button",
+    "Сохранение в тестовое облако...":"Saving to test cloud…","✅ Тестовая база сохранена!":"✅ Test backup saved!",
+    "Успех! Тестовая база сохранена на сервере.":"Success! Test backup saved to the server.",
+    "❌ Ошибка сохранения":"❌ Save failed","❌ Ошибка сети":"❌ Network error",
+    "Загрузка из тестового облака...":"Loading from test cloud…","✅ Тестовая база загружена!":"✅ Test backup restored!",
+    "Успех! Треки и плейлисты загружены из облака.":"Success! Tracks and playlists restored from cloud.",
+    "❌ В тестовом облаке пока пусто":"❌ The test cloud is empty","В тестовом облаке пока нет сохранений.":"There are no backups in the test cloud yet.",
+    "Перемешать плейлист":"Shuffle playlist","Воспроизвести плейлист":"Play playlist","Закреплённый плейлист":"Pinned playlist",
+    "Язык интерфейса":"Interface language","Настроение плейлиста":"Playlist mood","Исполнитель":"Artist","Сингл":"Single",
+    "Настроение":"Mood","Заметка или описание плейлиста (необязательно)":"Playlist note or description (optional)",
+    "Ссылка на обложку (необязательно)":"Cover image URL (optional)","Название плейлиста":"Playlist name",
+    "Поиск плейлиста...":"Search playlists…","Поиск по названию, артисту или тегу...":"Search by title, artist or tag…",
+    "Введи артиста или альбом для поиска...":"Enter an artist or album to search…",
+    "Жанр или тег (пост-панк, мейдкор...)":"Genre or tag (post-punk, metalcore…)","Ссылка на ВК, ТГ или YouTube":"VK, Telegram or YouTube link",
+    "Напиши свою рецензию на этот релиз...":"Write your review of this release…","Ссылка вида https://vk.com...":"Link, e.g. https://vk.com…",
+    "Название микса или клипа":"Mix or video title","Закрыть плеер":"Close player","Громкость":"Volume","Открыть очередь":"Open queue",
+    "Удалить текущий трек":"Remove current track","Поиск":"Search","Создать плейлист":"Create playlist",
+    "Настроение плейлиста":"Playlist mood","Заметка или описание плейлиста (необязательно)":"Playlist note or description (optional)",
+    "Карточки":"Cards","Плейлисты":"Playlists","Альбом":"Album","Сингл":"Single","Коллекция":"Collection"
+};
+var fxOriginalTextNodes = new WeakMap();
+var fxOriginalAttributes = new WeakMap();
+var fxLanguage = localStorage.getItem('fx_language') === 'ru' ? 'ru' : 'en';
+var collectionFilter = 'artist';
+var fxLastNavPress = '';
+var fxLastNavPressAt = 0;
+var playlistEditModeId = null;
+var playlistSelectedTrackIndexes = {};
+
+function applyLanguage(lang) {
+    lang = lang === 'ru' ? 'ru' : 'en';
+    if (!document.body) return;
+    document.documentElement.lang = lang;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var node;
+    while ((node = walker.nextNode())) {
+        if (!fxOriginalTextNodes.has(node)) fxOriginalTextNodes.set(node, node.nodeValue);
+        var original = fxOriginalTextNodes.get(node);
+        var translated = (lang === 'en') ? FX_EN_TRANSLATIONS[original.trim()] : null;
+        if (translated) {
+            var lead = (original.match(/^\s*/) || [''])[0];
+            var tail = (original.match(/\s*$/) || [''])[0];
+            node.nodeValue = lead + translated + tail;
+        } else {
+            node.nodeValue = original;
+        }
+    }
+    var attrs = ['placeholder', 'title', 'aria-label'];
+    document.querySelectorAll('input, textarea, button, [title], [aria-label]').forEach(function(el) {
+        var saved = fxOriginalAttributes.get(el) || {};
+        attrs.forEach(function(attr) {
+            if (!el.hasAttribute(attr)) return;
+            if (saved[attr] === undefined) saved[attr] = el.getAttribute(attr);
+            var original = saved[attr];
+            el.setAttribute(attr, (lang === 'en' && FX_EN_TRANSLATIONS[original]) ? FX_EN_TRANSLATIONS[original] : original);
+        });
+        fxOriginalAttributes.set(el, saved);
+    });
+    var enButton = document.getElementById('lang-en');
+    var ruButton = document.getElementById('lang-ru');
+    if (enButton) enButton.classList.toggle('active', lang === 'en');
+    if (ruButton) ruButton.classList.toggle('active', lang === 'ru');
+}
+
+function setLanguage(lang, persist) {
+    if (lang !== 'en' && lang !== 'ru') return;
+    fxLanguage = lang;
+    try { localStorage.setItem('fx_language', lang); } catch (e) {}
+    applyLanguage(lang);
+    if (persist !== false) {
+        try {
+            var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
+            if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
+                cloud.setItem('fx_language', lang, function() {});
+            }
+        } catch (e) {}
+    }
+}
+
+function initializeLanguagePreference() {
+    var localLanguage = localStorage.getItem('fx_language');
+    setLanguage(localLanguage === 'ru' ? 'ru' : 'en', false);
+    try {
+        var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
+        if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
+            cloud.getItem('fx_language', function(err, value) {
+                if (!err && (value === 'ru' || value === 'en')) setLanguage(value, false);
+                else if (!err) setLanguage(localLanguage === 'ru' ? 'ru' : 'en', true);
+            });
+        }
+    } catch (e) {}
+}
+
+function mergeRecordsById(localItems, remoteItems) {
+    var result = [];
+    var indexes = Object.create(null);
+    function add(item, isRemote) {
+        if (!item || item.id === undefined || item.id === null) return;
+        var key = String(item.id);
+        if (!Object.prototype.hasOwnProperty.call(indexes, key)) {
+            indexes[key] = result.length;
+            result.push(item);
+            return;
+        }
+        var currentIndex = indexes[key];
+        var current = result[currentIndex];
+        var currentStamp = Number(current.updatedAt) || 0;
+        var incomingStamp = Number(item.updatedAt) || 0;
+        if (incomingStamp > currentStamp || (isRemote && incomingStamp > 0 && currentStamp === 0)) result[currentIndex] = item;
+    }
+    (Array.isArray(localItems) ? localItems : []).forEach(function(item) { add(item, false); });
+    (Array.isArray(remoteItems) ? remoteItems : []).forEach(function(item) { add(item, true); });
+    return result;
+}
+
+function persistPlaylistsLocal() {
+    var stamp = Date.now();
+    userPlaylists.forEach(function(pl) { if (pl) pl.updatedAt = stamp; });
+    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+}
+
+
 var activeTab = 'media', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = false, idx = 0, repeatMode = 0;
 var DUAL_QUEUE_STORAGE_KEY = 'fx_dual_queues_v1';
 var activeQueueSlot = 0;
@@ -355,18 +510,32 @@ function cleanName(name) {
 }
 
 function loadCloudTracks(cb) {
+    var localItems = [];
     try {
-        if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage && Telegram.WebApp.isVersionAtLeast('6.9')) {
-            Telegram.WebApp.CloudStorage.getItem('my_tg_tracks_test', function(err, val) {
-                if (!err && val) { try { savedTracks = JSON.parse(val); } catch(e) { savedTracks = []; } }
-                else { savedTracks = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]'); }
-                cb();
+        var cached = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]');
+        if (Array.isArray(cached)) localItems = cached;
+    } catch (e) {}
+    // Сначала показываем локальный кэш устройства: облако не должно заменять его пустым или устаревшим ответом.
+    savedTracks = localItems.slice();
+    if (typeof cb === 'function') cb();
+
+    try {
+        var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
+        if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
+            cloud.getItem('my_tg_tracks_test', function(err, value) {
+                if (err || !value) return;
+                try {
+                    var remoteItems = JSON.parse(value);
+                    if (!Array.isArray(remoteItems)) return;
+                    savedTracks = mergeRecordsById(localItems, remoteItems);
+                    localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+                    tracks = tgMediaTracks.concat(myMusic, savedTracks);
+                    if (activeTab === 'notes') renderNotesList();
+                    renderProfile();
+                } catch (e) { console.warn('Не удалось объединить локальный и облачный кэш карточек:', e); }
             });
-            return;
         }
-    } catch(e) {}
-    savedTracks = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]');
-    cb();
+    } catch (e) {}
 }
 
 function saveCloudTracks() {
@@ -381,6 +550,7 @@ function saveCloudTracks() {
 
 
 function init() {
+    initializeLanguagePreference();
     if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
     setTheme(localStorage.getItem('fx_theme') || 'default');
     var savedVol = localStorage.getItem('fx_vol');
@@ -419,7 +589,26 @@ if (savedVol !== null) {
 }
 
 // --- ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК ---
+function scrollAppToTop() {
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+    }
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+}
+
 function switchTab(tab) {
+    var now = Date.now();
+    if (fxLastNavPress === tab && now - fxLastNavPressAt <= 420) {
+        fxLastNavPress = '';
+        fxLastNavPressAt = 0;
+        scrollAppToTop();
+        return;
+    }
+    fxLastNavPress = tab;
+    fxLastNavPressAt = now;
+
     activeTab = tab;
     document.getElementById('page-title').style.display = 'block';
     var tabs = ['media', 'notes', 'settings'];
@@ -430,20 +619,17 @@ function switchTab(tab) {
         if (navEl) navEl.classList.toggle('active', t === tab);
     });
 
-// ЕСЛИ МЫ КЛИКНУЛИ НА "МЕДИА", СБРАСЫВАЕМ ПОДСТРАНИЦУ НА ГЛАВНУЮ
-    if (tab === 'media') {
-        backToMainMedia(); 
-    }
-    
+    if (tab === 'media') backToMainMedia();
     if (tab === 'settings') renderProfile();
 
-    var titles = { media: 'Медиа', notes: 'Артисты и заметки', settings: 'Настройки' };
+    var titles = { media: 'Медиа', notes: 'Коллекция', settings: 'Настройки' };
     document.getElementById('page-title').innerText = titles[tab] || 'FXMusic';
     document.getElementById('header-btns').style.display = (tab === 'settings') ? 'none' : 'flex';
     document.getElementById('search-wrap').classList.remove('open');
     document.getElementById('search-input').value = '';
-    
+
     renderCurrentTab();
+    applyLanguage(fxLanguage);
 }
 
 function toggleSearch() {
@@ -453,27 +639,30 @@ function toggleSearch() {
     else { document.getElementById('search-input').value = ''; renderCurrentTab(); }
 }
 
-function onAddClick() { 
+function onAddClick() {
     if (activeTab === 'notes') {
-        openNoteModal(); 
+        if (collectionFilter === 'playlist') {
+            switchTab('media');
+            selectMediaSection('playlists', 'Плейлисты');
+            openPlaylistModal();
+        } else {
+            openNoteModal();
+        }
     } else if (currentPl === 'playlists') {
-        openPlaylistModal(); // Создаем плейлист, если мы в плейлистах
+        openPlaylistModal();
     } else {
-        openVideoModal(); 
+        openVideoModal();
     }
 }
 
-function renderCurrentTab() { 
+function renderCurrentTab() {
     if (activeTab === 'media') {
-        if (currentPl === 'playlists') {
-            renderPlaylistsGrid(); // Ищем по плейлистам
-        } else {
-            renderMediaList(); // Ищем по трекам
-        }
-    } 
-    else if (activeTab === 'notes') {
-        renderNotesList(); 
+        if (currentPl === 'playlists') renderPlaylistsGrid();
+        else renderMediaList();
+    } else if (activeTab === 'notes') {
+        renderNotesList();
     }
+    applyLanguage(fxLanguage);
 }
 
 // --- НАСТРОЙКИ И UI ---
@@ -594,7 +783,12 @@ function fillNoteLink(svc) {
     else if (svc === 'src') inp.value = window.lastFoundLink || inp.value;
 }
 
-function updateStartButtons(tab) { document.getElementById('st-media').classList.toggle('active', tab === 'media'); document.getElementById('st-notes').classList.toggle('active', tab === 'notes'); }
+function updateStartButtons(tab) {
+    var media = document.getElementById('st-media');
+    var notes = document.getElementById('st-notes');
+    if (media) media.classList.toggle('active', tab === 'media');
+    if (notes) notes.classList.toggle('active', tab === 'notes');
+}
 
 // A full-size cover is looked up only when the user opens the full player.
 // Small Telegram thumbnails remain in the track list and mini-player.
@@ -703,9 +897,11 @@ function openNoteModal() {
     document.getElementById('note-status').value = 'plan'; document.getElementById('note-score').value = '';
     document.getElementById('note-tag').value = ''; document.getElementById('note-link').value = '';
     document.getElementById('note-review').value = '';
+    document.getElementById('note-kind').value = (collectionFilter === 'album' || collectionFilter === 'single') ? collectionFilter : 'artist';
     document.getElementById('note-modal').style.display = 'flex';
     document.getElementById('note-cover').value = '';
     document.getElementById('api-results').style.display = 'none';
+    applyLanguage(fxLanguage);
 }
 function closeNoteModal() { 
     document.getElementById('note-cover').value = '';
@@ -726,7 +922,9 @@ function editNote(id) {
     document.getElementById('note-link').value = item.url || '';
     document.getElementById('note-cover').value = item.cover || '';
     document.getElementById('note-review').value = item.review || '';
+    document.getElementById('note-kind').value = item.collectionType || 'artist';
     document.getElementById('note-modal').style.display = 'flex';
+    applyLanguage(fxLanguage);
 }
 
 function saveNote() {
@@ -735,19 +933,27 @@ function saveNote() {
     var tag = document.getElementById('note-tag').value.trim(), link = document.getElementById('note-link').value.trim();
     var cover = document.getElementById('note-cover').value;
     var review = document.getElementById('note-review').value.trim();
-    
-    if (!name) { alert('Введи имя артиста или название!'); return; }
-    
+    var collectionType = document.getElementById('note-kind').value || 'artist';
+
+    if (!name) { alert(fxLanguage === 'en' ? 'Enter a name or title!' : 'Введи имя артиста или название!'); return; }
+
     if (editId) {
-        savedTracks.forEach(function(t) { 
-            if (String(t.id) === String(editId)) { 
-                t.title = name; t.status = status; t.score = score; t.artist = tag; t.url = link; t.cover = cover; t.review = review;
-            } 
+        savedTracks.forEach(function(t) {
+            if (String(t.id) === String(editId)) {
+                t.title = name; t.status = status; t.score = score; t.artist = tag; t.url = link;
+                t.cover = cover; t.review = review; t.collectionType = collectionType; t.updatedAt = Date.now();
+            }
         });
     } else {
-        savedTracks.unshift({ id: Date.now(), type: 'note', title: name, status: status, score: score, artist: tag, pl: 'notes', url: link, cover: cover, review: review });
+        savedTracks.unshift({
+            id: Date.now(), type: 'note', collectionType: collectionType, title: name, status: status,
+            score: score, artist: tag, pl: 'notes', url: link, cover: cover, review: review, createdAt: Date.now(), updatedAt: Date.now()
+        });
     }
-        saveCloudTracks(); tracks = tgMediaTracks.concat(myMusic, savedTracks); closeNoteModal(); renderNotesList();
+    saveCloudTracks();
+    tracks = tgMediaTracks.concat(myMusic, savedTracks);
+    closeNoteModal();
+    renderNotesList();
 }
 
 function closeConfirmModal() {
@@ -806,23 +1012,95 @@ function setNoteFilter(st, btn) {
     renderNotesList();
 }
 
+function renderCollectionCategoryCards() {
+    var cards = document.querySelectorAll('#collection-category-cards [data-collection-type]');
+    Array.prototype.forEach.call(cards, function(card) {
+        card.classList.toggle('active', card.getAttribute('data-collection-type') === collectionFilter);
+    });
+}
+
+function setCollectionFilter(type) {
+    if (['artist', 'album', 'single', 'playlist'].indexOf(type) === -1) return;
+    collectionFilter = type;
+    renderCollectionCategoryCards();
+    renderNotesList();
+}
+
+function renderCollectionPlaylists(box, query) {
+    var filtered = userPlaylists.filter(function(pl) {
+        return !query || String(pl.name || '').toLowerCase().indexOf(query) !== -1;
+    });
+    if (!filtered.length) {
+        box.innerHTML = '<div style="text-align:center;color:var(--text-sub);font-size:13px;padding:20px;">Плейлистов не найдено.</div>';
+        return;
+    }
+    var grid = document.createElement('div');
+    grid.className = 'playlists-grid';
+    filtered.forEach(function(pl) {
+        var card = document.createElement('div');
+        card.className = 'playlist-grid-item';
+        var coverWrap = document.createElement('div');
+        coverWrap.style.cssText = 'position:relative;width:100%;';
+        var image = document.createElement('img');
+        image.src = pl.cover || defaultCover;
+        image.loading = 'lazy';
+        coverWrap.appendChild(image);
+        var mood = playlistMoodEmoji(pl.mood);
+        if (mood) {
+            var badge = document.createElement('span');
+            badge.className = 'playlist-mood-badge';
+            badge.textContent = mood;
+            coverWrap.appendChild(badge);
+        }
+        card.appendChild(coverWrap);
+        var title = document.createElement('div');
+        title.className = 'pl-title';
+        title.textContent = pl.name || 'Без названия';
+        card.appendChild(title);
+        var sub = document.createElement('div');
+        sub.className = 'pl-sub';
+        sub.textContent = (Array.isArray(pl.tracks) ? pl.tracks.length : 0) + ' треков';
+        card.appendChild(sub);
+        card.onclick = function() {
+            switchTab('media');
+            selectMediaSection('playlists', 'Плейлисты');
+            openPlaylistDetails(pl.id);
+        };
+        grid.appendChild(card);
+    });
+    box.appendChild(grid);
+}
+
 function renderNotesList() {
     var box = document.getElementById('notes-list');
-    if(!box) return;
+    if (!box) return;
     box.innerHTML = '';
-    var q = document.getElementById('search-input').value.toLowerCase().trim();
-    var notes = tracks.filter(function(x) {
-        if (x.type !== 'note') return false;
+    renderCollectionCategoryCards();
+    var filters = document.getElementById('collection-note-filters');
+    var queryInput = document.getElementById('search-input');
+    var q = queryInput ? queryInput.value.toLowerCase().trim() : '';
+    if (collectionFilter === 'playlist') {
+        if (filters) filters.style.display = 'none';
+        renderCollectionPlaylists(box, q);
+        applyLanguage(fxLanguage);
+        return;
+    }
+    if (filters) filters.style.display = 'flex';
+    var notes = savedTracks.filter(function(x) {
+        if (!x || x.type !== 'note') return false;
+        var kind = x.collectionType || 'artist';
+        if (kind !== collectionFilter) return false;
         var st = x.status || (x.done ? 'done' : 'plan');
         if (noteFilter !== 'all' && st !== noteFilter) return false;
-        if (q && cleanName(x.title).toLowerCase().indexOf(q) === -1 && (!x.artist || x.artist.toLowerCase().indexOf(q) === -1)) return false;
+        if (q && cleanName(x.title).toLowerCase().indexOf(q) === -1 && (!x.artist || String(x.artist).toLowerCase().indexOf(q) === -1)) return false;
         return true;
     });
     notes.forEach(function(x) {
         var stKey = x.status || (x.done ? 'done' : 'plan'), stObj = statusMap[stKey] || statusMap.plan;
         var d = document.createElement('div');
-        d.className = 'track-item'; d.style.borderLeft = '4px solid ' + stObj.color;
-        
+        d.className = 'track-item';
+        d.style.borderLeft = '4px solid ' + stObj.color;
+
         var covSrc = x.cover ? x.cover : defaultCover;
         var img = document.createElement('img');
         img.className = 't-img note-cover-img'; img.src = covSrc; img.loading = 'lazy';
@@ -837,7 +1115,7 @@ function renderNotesList() {
         sub.style.cssText = 'font-size:12px; color:var(--text-sub);';
         sub.textContent = stObj.label + (x.artist ? ' • ' + x.artist : '');
         info.appendChild(top); info.appendChild(sub); d.appendChild(info);
-        
+
         var act = document.createElement('div');
         act.style.cssText = 'display:flex; align-items:center; gap:2px;';
         if (x.url) {
@@ -850,11 +1128,11 @@ function renderNotesList() {
         ed.innerText = '✏️'; ed.style.cssText = 'background:none; border:none; font-size:16px; padding:6px; cursor:pointer;';
         ed.onclick = function(e) { e.stopPropagation(); editNote(x.id); };
         act.appendChild(ed);
-        
-        d.appendChild(act); 
+        d.appendChild(act);
         d.onclick = function() { openReleaseDetails(x.id); };
         box.appendChild(d);
     });
+    applyLanguage(fxLanguage);
 }
 
 function loadTrackDurationCache() {
@@ -2040,7 +2318,8 @@ function syncToBot() {
     // Мы отправляем объект, где и треки, и плейлисты
 var payload = {
     tracks: savedTracks,
-    playlists: userPlaylists
+    playlists: userPlaylists,
+    language: fxLanguage
 };
 var dataStr = JSON.stringify(payload);
     if (statusEl) statusEl.textContent = 'Сохранение в тестовое облако...';
@@ -2087,15 +2366,16 @@ function syncFromBot() {
             // Old backups were a plain array of notes. New backups contain
             // both tracks and playlists. Support both formats during migration.
             if (Array.isArray(parsed)) {
-                savedTracks = parsed;
+                savedTracks = mergeRecordsById(savedTracks, parsed);
             } else if (parsed && typeof parsed === 'object') {
-                savedTracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
+                savedTracks = mergeRecordsById(savedTracks, Array.isArray(parsed.tracks) ? parsed.tracks : []);
                 if (Array.isArray(parsed.playlists)) {
-                    userPlaylists = parsed.playlists.filter(function(pl) {
+                    userPlaylists = mergeRecordsById(userPlaylists, parsed.playlists.filter(function(pl) {
                         return pl && pl.name && pl.name !== 'undefined';
-                    });
-                    localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+                    }));
+                    persistPlaylistsLocal();
                 }
+                if (parsed.language === 'en' || parsed.language === 'ru') setLanguage(parsed.language, true);
             } else {
                 throw new Error('Неподдерживаемый формат резервной копии');
             }
