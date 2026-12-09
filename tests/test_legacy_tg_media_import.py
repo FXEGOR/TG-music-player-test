@@ -189,6 +189,34 @@ class LegacyTelegramImportTests(unittest.TestCase):
         finally:
             catalog.close()
 
+    def test_placeholder_artist_is_not_created_or_used_to_merge_distinct_files(self):
+        catalog = open_catalog(self.catalog_path, read_only=False)
+        try:
+            rows = [
+                {"id": 20, "title": "Uncredited Song", "artist": "Telegram", "file_id": "file-one", "cover_url": None},
+                {"id": 21, "title": "Uncredited Song", "artist": "Telegram", "file_id": "file-two", "cover_url": None},
+                {"id": 22, "title": "Unknown Song", "artist": "<unknown>", "file_id": "file-three", "cover_url": None},
+                {"id": 23, "title": "No Credit", "artist": "", "file_id": "file-four", "cover_url": None},
+            ]
+            plan = build_plan(rows, catalog)
+            summary = summarize(plan, {"total": 4, "audio": 4, "video": 0})
+            self.assertEqual(summary["new_tracks"], 4)
+            self.assertEqual(summary["new_artists"], 0)
+            self.assertEqual(summary["sources_to_attach"], 4)
+            self.assertEqual(summary["needs_review"], 0)
+
+            catalog.execute("BEGIN IMMEDIATE")
+            apply_plan(catalog, plan)
+            catalog.commit()
+            self.assertEqual(catalog.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 4)
+            self.assertEqual(catalog.execute("SELECT COUNT(*) FROM artists").fetchone()[0], 0)
+            self.assertEqual(catalog.execute("SELECT COUNT(*) FROM track_artists").fetchone()[0], 0)
+            self.assertEqual(catalog.execute("SELECT COUNT(*) FROM audio_sources").fetchone()[0], 4)
+            notes = [r[0] for r in catalog.execute("SELECT notes FROM tracks")]
+            self.assertTrue(all("did not contain a reliable artist credit" in note for note in notes))
+        finally:
+            catalog.close()
+
     def test_wrong_count_or_unregistered_id_is_rejected(self):
         old = open_readonly(self.legacy_path)
         try:
