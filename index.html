@@ -8,7 +8,7 @@
     <script src="config.js"></script>
     <style>
         :root { --bg-body: #121212; --bg-card: #1e1e1e; --bg-bar: #222; --accent: #1db954; --text-main: #fff; --text-sub: #a0a0a0; --border: #2c2c2c; }
-        body.amoled-theme { --bg-body: #000; --bg-card: #0f0f0f; --bg-bar: #141414; --accent: #6c8cff; --text-main: #f5f5f5; --text-sub: #888; --border: #1e1e1e; }
+        body.amoled-theme { --bg-body:#000; --bg-card:#050505; --bg-bar:#000; --accent:#86a4ff; --text-main:#f5f7ff; --text-sub:#858a98; --border:#171717; }
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         body { background: var(--bg-body); color: var(--text-main); font-family: sans-serif; margin: 0 auto; max-width: 480px; padding: 14px 16px 155px; }
         .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; height: 38px; }
@@ -21,6 +21,20 @@
         .search-box { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 14px; outline: none; }
         
         /* Стили Главной */
+        .media-header-actions { display:flex; align-items:center; gap:4px; }
+        .media-icon-btn { width:38px; height:38px; display:inline-flex; align-items:center; justify-content:center; border-radius:12px; color:var(--text-main); }
+        .media-icon-btn svg,.header-actions svg,.tab-item svg,.icon-btn svg,.modal-action-btn svg { width:21px; height:21px; display:block; }
+        .sort-control { position:relative; }
+        .sort-menu { display:none; position:absolute; right:0; top:44px; z-index:620; min-width:205px; padding:6px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); box-shadow:0 12px 32px rgba(0,0,0,.42); }
+        .sort-menu.open { display:block; }
+        .sort-menu button { width:100%; display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border:0; border-radius:9px; background:transparent; color:var(--text-main); text-align:left; font-size:13px; }
+        .sort-menu button.active { background:rgba(128,160,255,.13); color:var(--accent); }
+        .settings-subsection { padding:12px 0; border-top:1px solid var(--border); }
+        .settings-subsection:first-of-type { border-top:0; padding-top:0; }
+        .settings-subtitle { margin:0 0 9px; font-size:12px; color:var(--text-sub); font-weight:600; }
+        .appearance-panel .seg-row { flex-wrap:wrap; }
+        .appearance-panel .seg-btn { min-width:calc(50% - 4px); }
+        .media-icon-btn:active,.icon-btn:active,.tab-item:active { transform:scale(.96); }
         .home-section { margin-bottom: 24px; }
         .home-title { font-size: 16px; font-weight: 700; margin: 0 0 12px 0; }
         .home-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
@@ -79,6 +93,21 @@
         /* Фулл-плеер и Карточка RYM */
         .full-player { display: none; position: fixed; inset: 0; background: linear-gradient(180deg, var(--bg-bar) 0%, var(--bg-body) 100%); z-index: 500; flex-direction: column; padding: 20px 24px 32px; align-items: center; justify-content: space-between; }
         .full-player.open { display: flex; }
+        .full-player { overflow:hidden; background:#101116; }
+        .full-player::before { content:""; position:absolute; inset:0; z-index:0; pointer-events:none; background:linear-gradient(180deg,rgba(8,9,14,.62),rgba(8,9,14,.94)); }
+        .full-player > :not(.fp-dynamic-backdrop) { position:relative; z-index:1; }
+        .fp-dynamic-backdrop { position:absolute !important; z-index:0 !important; inset:-36px; width:calc(100% + 72px); height:calc(100% + 72px); object-fit:cover; opacity:.58; filter:blur(58px) brightness(.42) saturate(1.42); transform:scale(1.08); pointer-events:none; transition:opacity .28s ease; }
+        .full-player.video-mode .fp-dynamic-backdrop { opacity:0; }
+        .full-player.video-mode::before { background:linear-gradient(180deg,#050505,#000); }
+        .fp-top-handle { touch-action:pan-y; user-select:none; }
+        .fp-top-handle::after { content:""; position:absolute; left:50%; top:-10px; transform:translateX(-50%); width:34px; height:4px; border-radius:99px; background:rgba(255,255,255,.24); }
+        body.amoled-theme .full-player { background:#000; }
+        body.amoled-theme .full-player::before { background:linear-gradient(180deg,rgba(0,0,0,.48),rgba(0,0,0,.94)); }
+        body.amoled-theme .fp-dynamic-backdrop { filter:blur(62px) brightness(.30) saturate(1.25); opacity:.5; }
+        .icon-btn svg { vertical-align:middle; }
+        .fp-controls .icon-btn { width:42px; height:44px; display:flex; align-items:center; justify-content:center; }
+        .fp-controls .icon-btn svg { width:25px; height:25px; }
+        .fp-controls .fp-play svg { width:26px; height:26px; }
         .big-cover { width: 100%; max-width: 290px; aspect-ratio: 1/1; border-radius: 16px; object-fit: cover; }
         .progress-row { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-sub); width: 100%; margin-bottom: 16px; }
         .seek-wrap { position:relative; flex:1; min-width:0; height:24px; display:flex; align-items:center; }
@@ -296,7 +325,7 @@
         <h2 id="page-title">Главная</h2>
         <div class="header-actions" id="header-btns" style="display:none;">
             <button class="h-btn accent" onclick="onAddClick()">＋</button>
-            <button class="h-btn" onclick="toggleSearch()">🔍</button>
+            <button class="h-btn" onclick="toggleSearch()" aria-label="Поиск" title="Поиск"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg></button>
         </div>
     </div>
     <div class="search-wrap" id="search-wrap">
@@ -318,7 +347,7 @@
             <!-- Правая часть: Кнопки + и Поиск -->
             <div style="display:flex; gap:8px;">
                 <button class="h-btn accent" onclick="onAddClick()">＋</button>
-                <button class="h-btn" onclick="toggleSearch()">🔍</button>
+                <button class="h-btn" onclick="toggleSearch()" aria-label="Поиск" title="Поиск"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg></button>
             </div>
         </div>
 
@@ -328,7 +357,20 @@
         <!-- ЗАГОЛОВОК СПИСКА ТРЕКОВ И КНОПКА ПЕРЕМЕШАТЬ -->
         <div id="media-main-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <span id="media-sub-title" style="font-weight:700; font-size:16px;">Все треки</span>
-            <button class="btn-dark" style="padding:6px 12px; font-size:12px;" id="media-shuffle-btn" onclick="shuffleMediaAndPlay()">🔀 Перемешать</button>
+            <div class="media-header-actions">
+                <button class="icon-btn media-icon-btn" id="media-shuffle-btn" onclick="shuffleMediaAndPlay()" aria-label="Перемешать" title="Перемешать"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="m4 4 5 5"/></svg></button>
+                <div class="sort-control">
+                    <button class="icon-btn media-icon-btn" id="media-sort-btn" onclick="toggleMediaSortMenu(event)" aria-label="Сортировка" title="Сортировка"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;margin-left:-5px;"><path d="m7 10 5 5 5-5"/></svg></button>
+                    <div class="sort-menu" id="media-sort-menu">
+                        <button type="button" data-sort="default" onclick="setMediaSortMode('default')">По умолчанию</button>
+                        <button type="button" data-sort="date" onclick="setMediaSortMode('date')">По дате добавления</button>
+                        <button type="button" data-sort="title" onclick="setMediaSortMode('title')">По названию</button>
+                        <button type="button" data-sort="artist" onclick="setMediaSortMode('artist')">По исполнителю</button>
+                        <button type="button" data-sort="year" onclick="setMediaSortMode('year')">По году</button>
+                        <button type="button" data-sort="video" onclick="setMediaSortMode('video')">Видео</button>
+                    </div>
+                </div>
+            </div>
         </div>
         
         <!-- СПИСОК -->
@@ -340,7 +382,8 @@
         <div class="collection-category-grid" id="collection-category-cards">
             <button type="button" class="collection-category-card active" data-collection-type="artist" onclick="setCollectionFilter('artist', this)"><span class="category-icon">🎤</span><span class="category-title">Исполнитель</span></button>
             <button type="button" class="collection-category-card" data-collection-type="album" onclick="setCollectionFilter('album', this)"><span class="category-icon">💿</span><span class="category-title">Альбом</span></button>
-            <button type="button" class="collection-category-card" data-collection-type="single" onclick="setCollectionFilter('single', this)"><span class="category-icon">🎵</span><span class="category-title">Сингл</span></button>
+            <button type="button" class="collection-category-card" data-collection-type="single" onclick="setCollectionFilter('single', this)"><span class="category-icon">♪</span><span class="category-title">Сингл</span></button>
+            <button type="button" class="collection-category-card" data-collection-type="external_album" onclick="setCollectionFilter('external_album', this)"><span class="category-icon">↗</span><span class="category-title">Внешний альбом</span></button>
             <button type="button" class="collection-category-card" data-collection-type="playlist" onclick="setCollectionFilter('playlist', this)"><span class="category-icon">📂</span><span class="category-title">Плейлист</span></button>
         </div>
         <div class="pills-bar" id="collection-note-filters">
@@ -379,45 +422,37 @@
             <script src="https://unpkg.com"></script>
         </div>
           
-        <div class="set-group">
+        <div class="set-group appearance-panel">
             <p class="set-title">Оформление интерфейса</p>
-            <div class="seg-row">
-                <button class="seg-btn" id="th-default" onclick="setTheme('default')">🌑 Стандартная</button>
-                <button class="seg-btn" id="th-amoled" onclick="setTheme('amoled')">🖤 Тёмная (AMOLED)</button>
-            </div>
-        </div>
-        <div class="set-group">
-            <p class="set-title">Язык интерфейса</p>
-            <div class="seg-row">
-                <button class="seg-btn" id="lang-en" onclick="setLanguage('en')">English</button>
-                <button class="seg-btn" id="lang-ru" onclick="setLanguage('ru')">Русский</button>
-            </div>
-        </div>
-        <div class="set-group">
-            <p class="set-title">Стартовый экран при запуске</p>
-            <div class="seg-row">
-                <button class="seg-btn" id="st-media" onclick="setStartTab('media')">▶️ Медиа</button>
-                <button class="seg-btn" id="st-notes" onclick="setStartTab('notes')">📝 Заметки</button>
-            </div>
-        </div>
-        <div class="set-group">
-            <p class="set-title">Быстрый переход 🔗 в заметках</p>
-            <div class="seg-row" style="flex-wrap:wrap;">
+            <div class="settings-subsection"><p class="settings-subtitle">Тема</p><div class="seg-row">
+                <button class="seg-btn" id="th-default" onclick="setTheme('default')">Стандартная</button>
+                <button class="seg-btn" id="th-amoled" onclick="setTheme('amoled')">AMOLED · чёрный</button>
+            </div></div>
+            <div class="settings-subsection"><p class="settings-subtitle">Стартовый экран</p><div class="seg-row">
+                <button class="seg-btn" id="st-media" onclick="setStartTab('home')">Главное</button>
+                <button class="seg-btn" id="st-notes" onclick="setStartTab('collection')">Коллекция</button>
+                <button class="seg-btn" id="st-playlists" onclick="setStartTab('playlists')">Плейлисты</button>
+                <button class="seg-btn" id="st-account" onclick="setStartTab('account')">Аккаунт</button>
+            </div></div>
+            <div class="settings-subsection"><p class="settings-subtitle">Взаимодействие · быстрый переход в заметках</p><div class="seg-row" style="flex-wrap:wrap;">
                 <button class="seg-btn active" id="lnk-vk" onclick="setDefaultLinkSvc('vk')">VK Музыка</button>
                 <button class="seg-btn" id="lnk-yt" onclick="setDefaultLinkSvc('yt')">YouTube</button>
                 <button class="seg-btn" id="lnk-ya" onclick="setDefaultLinkSvc('ya')">Яндекс</button>
                 <button class="seg-btn" id="lnk-src" onclick="setDefaultLinkSvc('src')">Из поиска</button>
-            </div>
-        </div>
-
-                <div class="set-group">
-            <p class="set-title">Крестик закрытия мини-плеера</p>
-            <div class="seg-row">
+            </div></div>
+            <div class="settings-subsection"><p class="settings-subtitle">Крестик закрытия мини-плеера</p><div class="seg-row">
                 <button class="seg-btn active" id="mc-on" onclick="setMiniClose(true)">Показывать</button>
                 <button class="seg-btn" id="mc-off" onclick="setMiniClose(false)">Скрывать</button>
-            </div>
+            </div></div>
+            <div class="settings-subsection"><p class="settings-subtitle">Кнопка громкости в полноразмерном плеере</p><div class="seg-row">
+                <button class="seg-btn active" id="vol-btn-on" onclick="setVolumeButtonVisible(true)">Показывать</button>
+                <button class="seg-btn" id="vol-btn-off" onclick="setVolumeButtonVisible(false)">Скрывать</button>
+            </div></div>
         </div>
-
+        <div class="set-group"><p class="set-title">Язык интерфейса</p><div class="seg-row">
+            <button class="seg-btn" id="lang-en" onclick="setLanguage('en')">English</button>
+            <button class="seg-btn" id="lang-ru" onclick="setLanguage('ru')">Русский</button>
+        </div></div>
         <div class="set-group">
             <p class="set-title">Тактильная отдача</p>
             <div class="seg-row">
@@ -444,9 +479,9 @@
 
     <!-- НИЖНЕЕ МЕНЮ -->
     <div class="tab-bar">
-        <button class="tab-item" id="nav-notes" onclick="switchTab('notes')"><span class="tab-icon">📝</span><span>Коллекция</span></button>
-        <button class="tab-item" id="nav-media" onclick="switchTab('media')"><span class="tab-icon">▶️</span><span>Медиа</span></button>
-        <button class="tab-item" id="nav-settings" onclick="switchTab('settings')"><span class="tab-icon">⚙️</span><span>Настройки</span></button>
+        <button class="tab-item" id="nav-notes" onclick="switchTab('notes')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M10 13h6M10 17h6"/></svg><span>Коллекция</span></button>
+        <button class="tab-item" id="nav-media" onclick="switchTab('media')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16l14-8z"/></svg><span>Медиа</span></button>
+        <button class="tab-item" id="nav-settings" onclick="switchTab('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.6 2.8-.2-.1a1.7 1.7 0 0 0-1.9.2l-.2.1h-3.2l-.1-.2a1.7 1.7 0 0 0-1.5-1.1l-.2-.1-1.6-2.8.1-.2a1.7 1.7 0 0 0-.3-1.8l-.1-.2v-3.2l.2-.1a1.7 1.7 0 0 0 .2-1.9l-.1-.2 1.6-2.8.2.1a1.7 1.7 0 0 0 1.8-.3l.2-.1h3.2l.1.2a1.7 1.7 0 0 0 1.9.2l.2-.1 1.6 2.8-.1.2a1.7 1.7 0 0 0 .3 1.8l.1.2v3.2z"/></svg><span>Настройки</span></button>
     </div>
 
         <!-- ПЛЕЕР -->
@@ -458,17 +493,18 @@
         </div>
         <div class="mini-controls" onclick="event.stopPropagation()">
             <button class="icon-btn" id="mini-close-btn" onclick="closeMiniPlayer()" style="font-size:15px; color:var(--text-sub); margin-right:2px;">✕</button>
-            <button class="icon-btn" onclick="prevTrack()">⏮</button>
-            <button class="icon-btn" onclick="togglePlay()" id="mini-play-btn">▶</button>
-            <button class="icon-btn" onclick="nextTrack()">⏭</button>
+            <button class="icon-btn" onclick="prevTrack()" aria-label="Предыдущий трек"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14M19 5 9 12l10 7z"/></svg></button>
+            <button class="icon-btn" onclick="togglePlay()" id="mini-play-btn" aria-label="Воспроизвести"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4L19 12z"/></svg></button>
+            <button class="icon-btn" onclick="nextTrack()" aria-label="Следующий трек"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
         </div>
         <div class="mini-progress" id="mini-progress"></div>
     </div>
 
      <div class="full-player" id="full-player">
+    <img class="fp-dynamic-backdrop" id="fp-dynamic-backdrop" alt="" aria-hidden="true">
     <!-- Верхняя строка: закрыть, источник воспроизведения, громкость и очередь -->
-    <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-        <button class="icon-btn" onclick="closeFull()" aria-label="Закрыть плеер" style="font-size:26px;flex:0 0 34px;">⌄</button>
+    <div id="full-player-handle" class="fp-top-handle" style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;position:relative;padding-top:5px;">
+        <button class="icon-btn" onclick="closeFull()" aria-label="Свернуть плеер" title="Свернуть" style="font-size:26px;flex:0 0 34px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
 
       <div style="display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;gap:3px;position:relative;left:8px;">
             <span style="font-size:12px;color:var(--text-sub);letter-spacing:1px;">СЕЙЧАС ИГРАЕТ</span>
@@ -477,14 +513,14 @@
 
         <div style="display:flex;flex:0 0 auto;gap:8px;align-items:center;">
             <div style="position:relative;">
-                <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" aria-label="Громкость" style="font-size:20px;">🔊</button>
+                <button class="icon-btn" id="vol-icon" onclick="toggleVolPopup(event)" aria-label="Громкость" style="font-size:20px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M17 9a5 5 0 0 1 0 6M19.5 6.5a8.5 8.5 0 0 1 0 11"/></svg></button>
                 <div id="vol-popup" onclick="event.stopPropagation()" style="display:none;position:absolute;right:0;top:42px;background:var(--bg-card);border:1px solid var(--border);padding:10px 14px;border-radius:14px;align-items:center;gap:10px;z-index:520;box-shadow:0 8px 24px rgba(0,0,0,0.6);">
                     <input type="range" id="big-vol" value="100" min="0" max="100" style="width:120px;accent-color:var(--accent);" oninput="setVolume(this.value)">
                     <span id="vol-val" style="font-size:12px;color:var(--text-sub);min-width:32px;text-align:right;">100%</span>
                 </div>
             </div>
-            <button class="icon-btn" id="video-pip-btn" onclick="enterVideoPictureInPicture()" aria-label="Картинка в картинке" title="Картинка в картинке" style="display:none;font-size:20px;">▣</button>
-            <button class="icon-btn" onclick="openQueue()" aria-label="Открыть очередь" style="font-size:22px;">☰</button>
+            <button class="icon-btn" id="video-pip-btn" onclick="enterVideoPictureInPicture()" aria-label="Картинка в картинке" title="Картинка в картинке" style="display:none;font-size:20px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 12h6v4h-6z"/></svg></button>
+            <button class="icon-btn" onclick="openQueue()" aria-label="Открыть очередь" style="font-size:22px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
         </div>
     </div>
 
@@ -522,11 +558,11 @@
             <span id="big-dur">0:00</span>
         </div>
         <div class="fp-controls">
-            <button class="icon-btn" id="btn-shuffle" onclick="toggleShuffle()">🔀</button>
-            <button class="icon-btn" onclick="prevTrack()" style="font-size:28px;">⏮</button>
-            <button class="fp-play" onclick="togglePlay()" id="big-play-btn">▶</button>
-            <button class="icon-btn" onclick="nextTrack()" style="font-size:28px;">⏭</button>
-            <button class="icon-btn" id="btn-repeat" onclick="toggleRepeat()">🔁</button>
+            <button class="icon-btn" id="btn-shuffle" onclick="toggleShuffle()" aria-label="Перемешать"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+            <button class="icon-btn" onclick="prevTrack()" aria-label="Предыдущий трек"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v14M19 5 9 12l10 7z"/></svg></button>
+            <button class="fp-play" onclick="togglePlay()" id="big-play-btn" aria-label="Воспроизвести"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4L19 12z"/></svg></button>
+            <button class="icon-btn" onclick="nextTrack()" aria-label="Следующий трек"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
+            <button class="icon-btn" id="btn-repeat" onclick="toggleRepeat()" aria-label="Повтор"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg></button>
         </div>
     </div>
 </div>
@@ -609,8 +645,8 @@
         <div class="modal-card">
             <h3 id="note-modal-title" style="margin-top:0;">Новая карточка</h3>
             <input type="hidden" id="note-edit-id">
-            <select id="note-kind" style="margin-bottom:8px;"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option></select>
             <input type="text" id="note-name" placeholder="Введи артиста или альбом для поиска..." oninput="searchCatalog(this.value)">
+            <select id="note-kind" style="margin-bottom:8px;"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option><option value="external_album">Внешний альбом</option></select>
             <div id="api-results" style="max-height:160px; overflow-y:auto; margin-bottom:10px; display:none; border:1px solid var(--border); border-radius:10px; background:var(--bg-body);"></div>
             <input type="hidden" id="note-cover">
             <div style="display:flex; gap:8px;">
@@ -627,7 +663,8 @@
             <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('vk')">🎵 VK</button>
             <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('yt')">▶ YouTube</button>
             <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('ya')">🔔 Яндекс</button>
-            <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('src')">🌐 Оригинал</button>
+            <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('src')">Оригинал</button>
+            <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('sc')">SoundCloud</button>
         </div>
             <textarea id="note-review" placeholder="Напиши свою рецензию на этот релиз..." style="height: 80px; resize: vertical;"></textarea>
             <div style="display:flex; gap:10px; justify-content:flex-end;">
@@ -668,13 +705,13 @@
 
             <!-- Кнопки действий -->
             <button class="modal-action-btn" onclick="taAddToPlaylist()">
-                <span style="font-size:18px; margin-right:12px; color:var(--text-sub);">➕</span> Добавить в плейлист
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg> Добавить в плейлист
             </button>
             <button class="modal-action-btn" onclick="taGoToArtist()">
-                <span style="font-size:18px; margin-right:12px; color:var(--text-sub);">👤</span> Перейти к артисту
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg> Перейти к артисту
             </button>
            <button class="modal-action-btn" style="color:#ef4444;" onclick="taDeleteTrack()">
-    <span style="font-size:18px; margin-right:12px;">🗑</span><span id="ta-delete-track-label">Удалить трек</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg><span id="ta-delete-track-label">Удалить трек</span>
 </button>
             
             <!-- Кнопка закрытия -->

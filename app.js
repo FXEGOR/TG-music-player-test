@@ -7,6 +7,7 @@ var defaultCover = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My
 var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
 var fxHapticsEnabled = localStorage.getItem('fx_haptics') !== '0';
+var fxMediaSortMode = localStorage.getItem('fx_media_sort') || 'default';
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
 // Загружаем плейлисты
@@ -103,7 +104,11 @@ var FX_EN_TRANSLATIONS = {
     "Сервер не подключен в настройках (config.js)":"Server is not configured in config.js",
     "Ошибка: открой через кнопку Menu в боте":"Error: open the app using the bot Menu button",
     "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min.",
-    "Добавить следующим":"Play next"
+    "Добавить следующим":"Play next",
+    "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
+    "Главное":"Home","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
+    "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
+    "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links"
 };
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
@@ -443,9 +448,12 @@ function restoreLocalQueuePlayerUI() {
     var bigTitle = document.getElementById('big-title');
     var bigArtist = document.getElementById('big-artist');
     if (miniTitle) miniTitle.textContent = title;
-    if (miniArtist) miniArtist.textContent = track.artist || 'FXMusic';
+    var restoredArtist = track.type === 'tg_video'
+        ? (fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ')
+        : (track.artist || 'FXMusic');
+    if (miniArtist) miniArtist.textContent = restoredArtist;
     if (bigTitle) bigTitle.textContent = title;
-    if (bigArtist) bigArtist.textContent = track.artist || '';
+    if (bigArtist) bigArtist.textContent = track.type === 'tg_video' ? restoredArtist : (track.artist || '');
     updateMediaSessionMetadata(track);
     updateMediaSessionPlaybackState('paused');
     syncBtns('▶');
@@ -747,18 +755,20 @@ if (savedVol !== null) {
         grid.appendChild(d);
     });
 
-    var startTab = localStorage.getItem('fx_start_tab') || 'media';
+    var startTab = normalizeStartTab(localStorage.getItem('fx_start_tab') || 'home');
     updateStartButtons(startTab);
     updateLinkSvcButtons(localStorage.getItem('fx_link_svc') || 'vk');
     setMiniClose(localStorage.getItem('fx_mini_close') !== '0');
+    setVolumeButtonVisible(localStorage.getItem('fx_show_volume_button') !== '0');
     setHapticsEnabled(localStorage.getItem('fx_haptics') !== '0');
+    initializeFullPlayerSwipe();
+    updateMediaSortMenuSelection();
     restoreLocalQueuePlayerUI();
     loadTgMedia();
     persistDualQueues();
     loadCloudTracks(function() {
         tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks);
-        selectMediaSection('all', 'Все треки');
-        switchTab(startTab);
+        openConfiguredStartTab(startTab);
     });
 }
 
@@ -967,7 +977,26 @@ function setTheme(t) {
     document.getElementById('th-default').classList.toggle('active', t !== 'amoled');
     document.getElementById('th-amoled').classList.toggle('active', t === 'amoled');
 }
-function setStartTab(tab) { localStorage.setItem('fx_start_tab', tab); updateStartButtons(tab); }
+function normalizeStartTab(tab) {
+    if (tab === 'notes' || tab === 'collection') return 'collection';
+    if (tab === 'playlists') return 'playlists';
+    if (tab === 'settings' || tab === 'account') return 'account';
+    return 'home';
+}
+function setStartTab(tab) {
+    tab = normalizeStartTab(tab);
+    localStorage.setItem('fx_start_tab', tab);
+    updateStartButtons(tab);
+}
+function openConfiguredStartTab(tab) {
+    tab = normalizeStartTab(tab);
+    if (tab === 'collection') switchTab('notes');
+    else if (tab === 'account') switchTab('settings');
+    else {
+        switchTab('media');
+        if (tab === 'playlists') selectMediaSection('playlists', fxLanguage === 'en' ? 'Playlists' : 'Плейлисты');
+    }
+}
 function setDefaultLinkSvc(svc) {
     localStorage.setItem('fx_link_svc', svc);
     updateLinkSvcButtons(svc);
@@ -989,13 +1018,16 @@ function fillNoteLink(svc) {
     else if (svc === 'yt') inp.value = name ? (atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + q) : '';
     else if (svc === 'ya') inp.value = name ? (atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + q) : '';
     else if (svc === 'src') inp.value = window.lastFoundLink || inp.value;
+    else if (svc === 'sc') inp.value = name ? ('https://soundcloud.com/search?q=' + q) : '';
 }
 
 function updateStartButtons(tab) {
-    var media = document.getElementById('st-media');
-    var notes = document.getElementById('st-notes');
-    if (media) media.classList.toggle('active', tab === 'media');
-    if (notes) notes.classList.toggle('active', tab === 'notes');
+    tab = normalizeStartTab(tab);
+    var ids = { home:'st-media', collection:'st-notes', playlists:'st-playlists', account:'st-account' };
+    Object.keys(ids).forEach(function(key) {
+        var button = document.getElementById(ids[key]);
+        if (button) button.classList.toggle('active', key === tab);
+    });
 }
 
 // A full-size cover is looked up only when the user opens the full player.
@@ -1015,6 +1047,8 @@ function applyTrackCovers(track) {
         };
         big.src = largeCover;
     }
+    var backdrop = document.getElementById('fp-dynamic-backdrop');
+    if (backdrop) backdrop.src = largeCover || smallCover;
 }
 
 function resolveTelegramLargeCover(track) {
@@ -1096,6 +1130,25 @@ function openFull() {
 }
 
 function closeFull() { document.getElementById('full-player').classList.remove('open'); }
+function initializeFullPlayerSwipe() {
+    var handle = document.getElementById('full-player-handle');
+    if (!handle || handle.dataset.fxSwipeBound) return;
+    handle.dataset.fxSwipeBound = '1';
+    var startX = 0, startY = 0, tracking = false;
+    handle.addEventListener('touchstart', function(event) {
+        if (!event.touches || !event.touches.length) return;
+        startX = event.touches[0].clientX;
+        startY = event.touches[0].clientY;
+        tracking = true;
+    }, {passive:true});
+    handle.addEventListener('touchend', function(event) {
+        if (!tracking || !event.changedTouches || !event.changedTouches.length) return;
+        tracking = false;
+        var dx = event.changedTouches[0].clientX - startX;
+        var dy = event.changedTouches[0].clientY - startY;
+        if (dy > 78 && Math.abs(dx) < 70) closeFull();
+    }, {passive:true});
+}
 function openVideoModal() { document.getElementById('video-modal').style.display = 'flex'; 
     applyLanguage(fxLanguage);
 }
@@ -1107,7 +1160,7 @@ function openNoteModal() {
     document.getElementById('note-status').value = 'plan'; document.getElementById('note-score').value = '';
     document.getElementById('note-tag').value = ''; document.getElementById('note-link').value = '';
     document.getElementById('note-review').value = '';
-    document.getElementById('note-kind').value = (collectionFilter === 'album' || collectionFilter === 'single') ? collectionFilter : 'artist';
+    document.getElementById('note-kind').value = ['album','single','external_album'].indexOf(collectionFilter) !== -1 ? collectionFilter : 'artist';
     document.getElementById('note-modal').style.display = 'flex';
     document.getElementById('note-cover').value = '';
     document.getElementById('api-results').style.display = 'none';
@@ -1232,7 +1285,7 @@ function renderCollectionCategoryCards() {
 }
 
 function setCollectionFilter(type) {
-    if (['artist', 'album', 'single', 'playlist'].indexOf(type) === -1) return;
+    if (['artist', 'album', 'single', 'external_album', 'playlist'].indexOf(type) === -1) return;
     collectionFilter = type;
     renderCollectionCategoryCards();
     renderNotesList();
@@ -1337,7 +1390,9 @@ function getTrackDuration(track) {
 }
 
 function trackMetaText(track) {
-    var artist = String((track && track.artist) || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель')).trim();
+    var artist = track && track.type === 'tg_video'
+        ? (fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ')
+        : String((track && track.artist) || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель')).trim();
     var duration = getTrackDuration(track);
     return duration ? artist + ' · ' + fmtTime(duration) : artist;
 }
@@ -1462,6 +1517,47 @@ function formatTrackCount(count) {
 
 // --- МЕДИА ---
 // --- ОТРИСОВКА СПИСКА ТРЕКОВ ---
+function getMediaAddedValue(track) {
+    var fields = ['addedAt','added_at','dateAdded','date_added','createdAt','created_at','timestamp'];
+    for (var i = 0; i < fields.length; i++) {
+        var value = track && track[fields[i]];
+        if (value === undefined || value === null || value === '') continue;
+        var numeric = Number(value);
+        if (Number.isFinite(numeric) && numeric > 0) return numeric < 100000000000 ? numeric * 1000 : numeric;
+        var parsed = Date.parse(value);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    var id = Number(track && track.id);
+    return Number.isFinite(id) && id > 0 ? id : 0;
+}
+function getMediaYearValue(track) {
+    var value = track && (track.year || track.releaseYear || track.release_year || track.albumYear);
+    var year = Number(String(value || '').slice(0,4));
+    return Number.isFinite(year) ? year : 0;
+}
+function toggleMediaSortMenu(event) {
+    if (event) event.stopPropagation();
+    var menu = document.getElementById('media-sort-menu');
+    if (menu) menu.classList.toggle('open');
+    updateMediaSortMenuSelection();
+}
+function setMediaSortMode(mode) {
+    var modes = ['default','date','title','artist','year','video'];
+    if (modes.indexOf(mode) === -1) return;
+    fxMediaSortMode = mode;
+    try { localStorage.setItem('fx_media_sort', mode); } catch (e) {}
+    var menu = document.getElementById('media-sort-menu');
+    if (menu) menu.classList.remove('open');
+    if (currentPl !== 'playlists') renderMediaList();
+}
+function updateMediaSortMenuSelection() {
+    var menu = document.getElementById('media-sort-menu');
+    if (!menu) return;
+    menu.querySelectorAll('[data-sort]').forEach(function(button) {
+        button.classList.toggle('active', button.getAttribute('data-sort') === fxMediaSortMode);
+    });
+}
+
 function renderMediaList() {
     var box = document.getElementById('media-list');
     if (!box) return;
@@ -1478,7 +1574,22 @@ function renderMediaList() {
 
     var searchInput = document.getElementById('search-input');
     var q = searchInput ? searchInput.value.toLowerCase().trim() : '';
-    var list = !q ? browseList : browseList.filter(function(x) { return cleanName(x.title).toLowerCase().indexOf(q) !== -1; });
+    var list = !q ? browseList.slice() : browseList.filter(function(x) {
+        return cleanName(x.title).toLowerCase().indexOf(q) !== -1 ||
+            String(x.artist || '').toLowerCase().indexOf(q) !== -1;
+    });
+    if (fxMediaSortMode === 'video') {
+        list = list.filter(function(x) { return x && (x.type === 'tg_video' || x.type === 'yt' || x.type === 'video'); });
+    } else if (fxMediaSortMode === 'date') {
+        list.sort(function(a,b) { return getMediaAddedValue(b) - getMediaAddedValue(a); });
+    } else if (fxMediaSortMode === 'title') {
+        list.sort(function(a,b) { return cleanName(a.title).localeCompare(cleanName(b.title), undefined, {sensitivity:'base'}); });
+    } else if (fxMediaSortMode === 'artist') {
+        list.sort(function(a,b) { return String(a.artist || '').localeCompare(String(b.artist || ''), undefined, {sensitivity:'base'}); });
+    } else if (fxMediaSortMode === 'year') {
+        list.sort(function(a,b) { return getMediaYearValue(b) - getMediaYearValue(a); });
+    }
+    updateMediaSortMenuSelection();
 
     if (!list || list.length === 0) {
         box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">' +
@@ -1602,6 +1713,11 @@ function selectMediaSection(id, name) {
 }
 
 function refreshCurrentMediaView(rebuildPlaylistDetails) {
+    if (currentPl === 'all') {
+        browseList = tracks.filter(function(x) { return x && x.type !== 'note'; });
+        renderMediaList();
+        return;
+    }
     if (currentPl === 'playlists') {
         renderPlaylistsGrid();
         return;
@@ -1810,10 +1926,11 @@ function playQueueTrack(i, options) {
     applyTrackCovers(x);
     document.getElementById('mini-title').textContent = tc;
     var miniArtistEl = document.getElementById('mini-artist');
-    if (miniArtistEl) miniArtistEl.textContent = x.artist || 'FXMusic';
+    var videoLabel = fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ';
+    if (miniArtistEl) miniArtistEl.textContent = x.type === 'tg_video' ? videoLabel : (x.artist || 'FXMusic');
     updateMediaSessionMetadata(x);
     document.getElementById('big-title').textContent = tc;
-    document.getElementById('big-artist').textContent = x.artist || '';
+    document.getElementById('big-artist').textContent = x.type === 'tg_video' ? videoLabel : (x.artist || '');
     var fullPlayerEl = document.getElementById('full-player');
     if (fullPlayerEl && fullPlayerEl.classList.contains('open')) resolveTelegramLargeCover(x);
     var mp = document.getElementById('mini-progress');
@@ -1847,7 +1964,7 @@ tgVid.load();
         }
         document.getElementById('mini-player').classList.add('visible');
         document.getElementById('mini-title').textContent = x.title || (fxLanguage === 'en' ? 'Video' : 'Видео');
-        document.getElementById('mini-artist').textContent = x.artist || (fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ');
+        document.getElementById('mini-artist').textContent = fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ';
         syncBtns('⏳');
         persistDualQueues();
         renderQueueList();
@@ -1951,8 +2068,14 @@ vkPlayerObj.on('paused', function() {
 function syncBtns(ic) {
     var mini = document.getElementById('mini-play-btn');
     var big = document.getElementById('big-play-btn');
-    if (mini) mini.innerText = ic;
-    if (big) big.innerText = ic;
+    var svg = ic === '❚❚'
+        ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
+        : (ic === '⏳'
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8" stroke-dasharray="31 20"/></svg>'
+            : (ic === '!' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 22 21H2zM12 9v5m0 3v.1"/></svg>'
+                : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4L19 12z"/></svg>'));
+    if (mini) mini.innerHTML = svg;
+    if (big) big.innerHTML = svg;
 }
 
 function setPlaybackState(state, session) {
@@ -2425,7 +2548,9 @@ function toggleRepeat() {
     q.repeatMode = repeatMode;
     var b = document.getElementById('btn-repeat');
     if (b) {
-        b.innerText = (repeatMode === 2) ? '🔂' : '🔁';
+        b.innerHTML = repeatMode === 2
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/><path d="M12 9v6m-2-2 2 2 2-2"/></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg>';
         b.classList.toggle('active', repeatMode > 0);
     }
     persistDualQueues();
@@ -2508,6 +2633,7 @@ function renderSearchItems(items, box) {
             document.getElementById('note-name').value = it.fullName;
             document.getElementById('note-tag').value = it.genre || it.artist || '';
             document.getElementById('note-cover').value = it.cover || '';
+            if (it.collectionType) document.getElementById('note-kind').value = it.collectionType;
             window.lastFoundLink = it.link || '';
             fillNoteLink(localStorage.getItem('fx_link_svc') || 'vk');
             box.style.display = 'none';
@@ -2525,10 +2651,11 @@ function searchCatalog(q) {
         var all = [], seen = {};
         function addUnique(obj) {
             var k = (obj.fullName || obj.title).toLowerCase();
-            if (seen[k]) return;
+            if (seen[k]) return null;
             seen[k] = true;
             all.push(obj);
             renderSearchItems(all, box);
+            return obj;
         }
 
         // 1. iTunes Search API
@@ -2538,8 +2665,9 @@ function searchCatalog(q) {
                 (data.results || []).forEach(function(item) {
                     var title = item.collectionName || item.artistName;
                     if (!title) return;
-                    addUnique({
-                        source: '🍎 iTunes',
+                    var artistResult = !item.collectionName;
+                    var resultItem = addUnique({
+                        source: 'iTunes',
                         title: title,
                         artist: item.artistName || '',
                         year: (item.releaseDate || '').slice(0, 4),
@@ -2547,14 +2675,28 @@ function searchCatalog(q) {
                         fullName: item.collectionName ? (item.artistName + ' - ' + item.collectionName) : item.artistName,
                         thumb: item.artworkUrl100 || '',
                         cover: item.artworkUrl100 ? item.artworkUrl100.replace('100x100bb', '600x600bb') : '',
+                        collectionType: artistResult ? 'artist' : (String(item.collectionType || '').toLowerCase() === 'single' ? 'single' : 'album'),
                         link: item.collectionViewUrl || item.artistLinkUrl || ''
                     });
+                    if (artistResult && resultItem && !resultItem.cover && item.artistId) {
+                        fetch('https://itunes.apple.com/lookup?id=' + encodeURIComponent(item.artistId) + '&entity=album&limit=8&country=ru')
+                            .then(function(r) { return r.json(); })
+                            .then(function(lookup) {
+                                var album = (lookup.results || []).find(function(entry) {
+                                    return entry.wrapperType === 'collection' && entry.artworkUrl100;
+                                });
+                                if (!album) return;
+                                resultItem.cover = album.artworkUrl100.replace('100x100bb', '600x600bb');
+                                resultItem.thumb = album.artworkUrl100;
+                                renderSearchItems(all, box);
+                            }).catch(function() {});
+                    }
                 });
             }).catch(function() {});
 
-        // 2. Deezer API (через CORS-прокси)
-        var dzUrl = 'https://deezer.com' + encodeURIComponent(q) + '&limit=4';
-        fetch('https://allorigins.win' + encodeURIComponent(dzUrl))
+        // 2. Deezer album search through the AllOrigins CORS proxy.
+        var dzUrl = 'https://api.deezer.com/search/album?q=' + encodeURIComponent(q) + '&limit=4';
+        fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(dzUrl))
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 (data.data || []).forEach(function(alb) {
@@ -2569,19 +2711,23 @@ function searchCatalog(q) {
                         fullName: art ? (art + ' - ' + alb.title) : alb.title,
                         thumb: alb.cover_medium || '',
                         cover: alb.cover_xl || alb.cover_big || alb.cover_medium || '',
+                        collectionType: String(alb.record_type || '').toLowerCase() === 'single' ? 'single' : 'album',
                         link: alb.link || ''
                     });
                 });
             }).catch(function() {});
 
-        // 3. MusicBrainz + Cover Art Archive
-        fetch('https://musicbrainz.org' + encodeURIComponent(q) + '&fmt=json&limit=4')
+        // 3. MusicBrainz release-group search + Cover Art Archive.
+        fetch('https://musicbrainz.org/ws/2/release-group/?query=' + encodeURIComponent(q) + '&inc=artist-credits&fmt=json&limit=4')
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 (data['release-groups'] || []).forEach(function(rg) {
                     if (!rg.title) return;
                     var ac = rg['artist-credit'] || [];
-                    var art = ac.length ? (ac[0].name || '') : '';
+                    var firstCredit = ac.length ? ac[0] : null;
+                    var art = firstCredit
+                        ? (firstCredit.name || (firstCredit.artist && firstCredit.artist.name) || '')
+                        : '';
                     var tags = (rg.tags || []).slice(0, 2).map(function(t) { return t.name; }).join(', ');
                     var mbid = rg.id || '';
                     addUnique({
@@ -2591,9 +2737,10 @@ function searchCatalog(q) {
                         year: (rg['first-release-date'] || '').slice(0, 4),
                         genre: tags,
                         fullName: art ? (art + ' - ' + rg.title) : rg.title,
-                        thumb: mbid ? ('https://coverartarchive.org' + mbid + '/front-250') : '',
-                        cover: mbid ? ('https://coverartarchive.org' + mbid + '/front-500') : '',
-                        link: mbid ? ('https://musicbrainz.org' + mbid) : ''
+                        thumb: mbid ? ('https://coverartarchive.org/release-group/' + mbid + '/front-250') : '',
+                        cover: mbid ? ('https://coverartarchive.org/release-group/' + mbid + '/front-500') : '',
+                        collectionType: String(rg['primary-type'] || '').toLowerCase() === 'single' ? 'single' : 'album',
+                        link: mbid ? ('https://musicbrainz.org/release-group/' + mbid) : ''
                     });
                 });
             }).catch(function() {});
@@ -2771,7 +2918,16 @@ function openReleaseDetails(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
     if (!item) return;
     currentReleaseId = id;
-    
+
+    var releaseTypeLabels = {
+        artist: 'Исполнитель',
+        album: 'Альбом',
+        single: 'Сингл',
+        external_album: 'Внешний альбом'
+    };
+    var releaseTypeEl = document.getElementById('rel-type');
+    if (releaseTypeEl) releaseTypeEl.textContent = releaseTypeLabels[item.collectionType || 'album'] || 'Альбом';
+
     document.getElementById('rel-cover').src = item.cover || defaultCover;
     document.getElementById('rel-title').textContent = cleanName(item.title);
     document.getElementById('rel-artist').textContent = item.artist || 'Жанр не указан';
@@ -2816,6 +2972,7 @@ function openReleaseDetails(id) {
     var isSpotifyUrl = u.indexOf('spotify.com') !== -1;
     var isDeezerUrl = u.indexOf('deezer.com') !== -1;
     var isMbUrl = u.indexOf('musicbrainz.org') !== -1;
+    var isSoundCloudUrl = u.indexOf('soundcloud.com') !== -1;
 
     var mainBtn = {
         name: 'Apple Music',
@@ -2827,6 +2984,8 @@ function openReleaseDetails(id) {
         mainBtn = { name: 'Deezer', icon: '🎧', url: u, color: '#A238FF' };
     } else if (isMbUrl) {
         mainBtn = { name: 'MusicBrainz', icon: '🎼', url: u, color: '#BA478F' };
+    } else if (isSoundCloudUrl) {
+        mainBtn = { name: 'SoundCloud', icon: 'SC', url: u, color: '#ff5500' };
     }
 
     var services = [
@@ -2834,7 +2993,8 @@ function openReleaseDetails(id) {
         { name: 'VK Музыка', icon: '🎵', url: atob('aHR0cHM6Ly92ay5jb20vYXVkaW8/cT0=') + query, color: '#0077FF' },
         { name: 'Яндекс', icon: '🔔', url: atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + query, color: '#FFCC00' },
         { name: 'YouTube', icon: '▶', url: atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + query, color: '#FF0000' },
-        { name: 'Spotify', icon: '🟢', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' }
+        { name: 'Spotify', icon: '●', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' },
+        { name: 'SoundCloud', icon: 'SC', url: isSoundCloudUrl ? u : ('https://soundcloud.com/search?q=' + query), color: '#ff5500' }
     ];
 
     services.forEach(function(s) {
@@ -2864,10 +3024,13 @@ function editNoteFromDetails() {
     closeReleaseDetails();
     editNote(currentReleaseId);
 }
-document.addEventListener('click', function() {
+document.addEventListener('click', function(event) {
     document.querySelectorAll('.card-menu.open').forEach(function(m) {
         m.classList.remove('open');
     });
+    var sortMenu = document.getElementById('media-sort-menu');
+    var sortControl = document.querySelector('.sort-control');
+    if (sortMenu && sortControl && !sortControl.contains(event.target)) sortMenu.classList.remove('open');
 });
 
 var lastVol = 100;
@@ -2904,7 +3067,9 @@ function setVolume(val) {
     var iconEl = document.getElementById('vol-icon');
     if (slider && Number(slider.value) !== v) slider.value = String(v);
     if (valEl) valEl.textContent = v + '%';
-    if (iconEl) iconEl.textContent = (v === 0) ? '🔇' : (v < 50 ? '🔉' : '🔊');
+    if (iconEl) iconEl.innerHTML = v === 0
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="m17 9 5 6m0-6-5 6"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M17 9a5 5 0 0 1 0 6M19.5 6.5a8.5 8.5 0 0 1 0 11"/></svg>';
 }
 
 function toggleVolPopup(e) {
@@ -2958,6 +3123,17 @@ function fxHaptic(kind) {
             navigator.vibrate(kind === 'strong' ? 24 : (kind === 'success' ? 16 : 10));
         }
     } catch (e) {}
+}
+
+function setVolumeButtonVisible(show) {
+    show = !!show;
+    try { localStorage.setItem('fx_show_volume_button', show ? '1' : '0'); } catch (e) {}
+    var button = document.getElementById('vol-icon');
+    if (button) button.style.display = show ? 'inline-flex' : 'none';
+    var on = document.getElementById('vol-btn-on');
+    var off = document.getElementById('vol-btn-off');
+    if (on) on.classList.toggle('active', show);
+    if (off) off.classList.toggle('active', !show);
 }
 
 function setMiniClose(show) {
