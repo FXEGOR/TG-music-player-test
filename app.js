@@ -2724,7 +2724,10 @@ function searchCatalog(q) {
                 (data['release-groups'] || []).forEach(function(rg) {
                     if (!rg.title) return;
                     var ac = rg['artist-credit'] || [];
-                    var art = ac.length ? (ac[0].name || '') : '';
+                    var firstCredit = ac.length ? ac[0] : null;
+                    var art = firstCredit
+                        ? (firstCredit.name || (firstCredit.artist && firstCredit.artist.name) || '')
+                        : '';
                     var tags = (rg.tags || []).slice(0, 2).map(function(t) { return t.name; }).join(', ');
                     var mbid = rg.id || '';
                     addUnique({
