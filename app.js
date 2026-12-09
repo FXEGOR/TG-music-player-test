@@ -6,6 +6,7 @@ var vmpSections = [
 var defaultCover = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIj48cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzI4MjgyOCIvPjx0ZXh0IHg9IjUwIiB5PSI2NSIgZm9udC1zaXplPSI0MCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+8J+OtTwvdGV4dD48L3N2Zz4=';
 var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
+var fxHapticsEnabled = localStorage.getItem('fx_haptics') !== '0';
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
 // Загружаем плейлисты
@@ -445,6 +446,8 @@ function restoreLocalQueuePlayerUI() {
     if (miniArtist) miniArtist.textContent = track.artist || 'FXMusic';
     if (bigTitle) bigTitle.textContent = title;
     if (bigArtist) bigArtist.textContent = track.artist || '';
+    updateMediaSessionMetadata(track);
+    updateMediaSessionPlaybackState('paused');
     syncBtns('▶');
 }
 
@@ -2320,6 +2323,7 @@ function nextTrack() {
         q.position = 0;
         q.isPlaying = false;
         q.playbackState = 'paused';
+        updateMediaSessionPlaybackState('paused');
         audio.pause();
         var video = document.getElementById('tg-video');
         if (video) video.pause();
@@ -3394,48 +3398,113 @@ setTimeout(function() {
     handleSwipe('queue-modal', null, closeQueue); // На очереди свайп вправо закрывает её
 }, 1000);
 
+// Remove one exact item from the user's library. Telegram duplicates are
+// identified by their database row ID, not by title/artist.
+function deleteTelegramMediaOnServer(track) {
+    if (!track || (track.type !== 'tg_audio' && track.type !== 'tg_video')) return Promise.resolve();
+    if (track.id === undefined || track.id === null) {
+        return Promise.reject(new Error('У записи Telegram нет ID. Обнови медиатеку и попробуй ещё раз.'));
+    }
+    var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
+    var uid = webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user
+        ? webApp.initDataUnsafe.user.id : null;
+    if (!uid || !webApp.initData) {
+        return Promise.reject(new Error('Открой FX через Telegram, чтобы удалить файл из облачной медиатеки.'));
+    }
+    var base = (SYNC_URL || 'https://cute1world.pythonanywhere.com').replace(/\/$/, '');
+    return fetch(base + '/api/tg_media/' + encodeURIComponent(uid) + '/' + encodeURIComponent(track.id), {
+        method: 'DELETE',
+        headers: telegramAuthHeaders()
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(data) {
+            if (!response.ok) throw new Error(data.message || ('HTTP ' + response.status));
+            return data;
+        });
+    });
+}
+
+function removeTrackFromLibraryLocal(track) {
+    var key = trackIdentity(track);
+    if (!key) return;
+    var activeWasDeleted = currentList[idx] && trackIdentity(currentList[idx]) === key;
+    var savedBefore = savedTracks.length;
+
+    tgMediaTracks = (tgMediaTracks || []).filter(function(item) { return trackIdentity(item) !== key; });
+    savedTracks = savedTracks.filter(function(item) { return trackIdentity(item) !== key; });
+    if (savedTracks.length !== savedBefore) saveCloudTracks();
+    if (Array.isArray(myMusic)) myMusic = myMusic.filter(function(item) { return trackIdentity(item) !== key; });
+    if (typeof localSessionTracks !== 'undefined' && Array.isArray(localSessionTracks)) {
+        localSessionTracks = localSessionTracks.filter(function(item) { return trackIdentity(item) !== key; });
+    }
+
+    queueSlots.forEach(function(q) {
+        var oldCurrentKey = trackIdentity(q.tracks[q.index]);
+        var oldIndex = q.index;
+        var removedAt = q.tracks.findIndex(function(item) { return trackIdentity(item) === key; });
+        if (removedAt < 0) return;
+        q.tracks = q.tracks.filter(function(item) { return trackIdentity(item) !== key; });
+        if (oldCurrentKey === key) {
+            q.index = Math.min(removedAt, Math.max(0, q.tracks.length - 1));
+            q.position = 0;
+        } else {
+            var nextCurrentIndex = q.tracks.findIndex(function(item) { return trackIdentity(item) === oldCurrentKey; });
+            q.index = nextCurrentIndex >= 0 ? nextCurrentIndex : Math.min(oldIndex, Math.max(0, q.tracks.length - 1));
+        }
+        if (removedAt < (Number(q.insertCursor) || 0)) q.insertCursor = Math.max(0, (Number(q.insertCursor) || 0) - 1);
+        q.insertCursor = Math.max(q.index + 1, Math.min(q.insertCursor || q.index + 1, q.tracks.length));
+    });
+
+    syncActiveQueueAliases();
+    tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
+    if (Array.isArray(browseList)) {
+        browseList = browseList.filter(function(item) { return trackIdentity(item) !== key; });
+    }
+    refreshCurrentMediaView(true);
+    if (typeof renderNotesList === 'function') renderNotesList();
+    persistDualQueues();
+
+    if (activeWasDeleted) {
+        if (currentList.length) {
+            playQueueTrack(Math.min(idx, currentList.length - 1), { resume: false });
+        } else {
+            closeMiniPlayer();
+            closeFull();
+            updateMediaSessionMetadata(null);
+            updateMediaSessionPlaybackState('idle');
+        }
+    }
+    renderQueueList();
+}
+
+function deleteTrackFromLibrary(track) {
+    return deleteTelegramMediaOnServer(track).then(function() {
+        removeTrackFromLibraryLocal(track);
+        return true;
+    });
+}
+
 // --- ПОЛНОЕ УДАЛЕНИЕ ТРЕКА ИЗ БИБЛИОТЕКИ (Из плеера) ---
 function deleteCurrentTrack() {
     var track = currentList[idx];
     if (!track) return;
+    fxHaptic('strong');
 
-    // Используем наше кастомное окно подтверждения
-    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» насовсем?';
+    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» из медиатеки?';
     document.getElementById('confirm-modal').style.display = 'flex';
+    var confirmButton = document.getElementById('confirm-ok-btn');
+    confirmButton.disabled = false;
+    confirmButton.textContent = 'Удалить';
 
-    document.getElementById('confirm-ok-btn').onclick = function() {
-        // 1. Удаляем из сохраненных заметок (если это карточка)
-        if (track.id) {
-            savedTracks = savedTracks.filter(function(t) { return String(t.id) !== String(track.id); });
-            saveCloudTracks();
-        }
-        
-        // 2. Удаляем из локальных файлов (если трек добавлен с устройства)
-        if (track.pl === 'local' && typeof localSessionTracks !== 'undefined') {
-            localSessionTracks = localSessionTracks.filter(function(t) { return t.url !== track.url; });
-        }
-
-        // 3. Удаляем из текущей очереди
-        currentList.splice(idx, 1);
-
-        // 4. Логика переключения после удаления
-        if (currentList.length === 0) {
-            // Если очередь пуста — полностью выключаем плеер
-            closeMiniPlayer();
-            closeFull();
-        } else {
-            // Если есть еще треки, включаем следующий (или первый)
-            if (idx >= currentList.length) idx = 0;
-            playQueueTrack(idx, { resume: false });
-        }
-
-        // 5. Обновляем списки в фоне
-        tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
-        if (typeof renderMediaList === 'function') renderMediaList();
-        if (typeof renderNotesList === 'function') renderNotesList();
-        
-        // 6. Закрываем окно подтверждения и обновляем UI
-        closeConfirmModal();
+    confirmButton.onclick = function() {
+        confirmButton.disabled = true;
+        confirmButton.textContent = 'Удаляем…';
+        deleteTrackFromLibrary(track).then(function() {
+            closeConfirmModal();
+        }).catch(function(error) {
+            confirmButton.disabled = false;
+            confirmButton.textContent = 'Удалить';
+            alert('Не удалось удалить трек: ' + error.message);
+        });
     };
 }
 
@@ -3564,95 +3633,59 @@ function taGoToArtist() {
 
 function taDeleteTrack() {
     if (!currentActionTrack) return;
-    if (currentActionPlaylistId !== null) {
+    var trackToDelete = currentActionTrack;
     var playlistId = currentActionPlaylistId;
-    var trackToRemove = currentActionTrack;
     var originalIndex = currentActionSourceIndex;
-    var playlist = userPlaylists.find(function(pl) { return String(pl.id) === String(playlistId); });
-    var playlistName = playlist ? (playlist.name || 'Плейлист') : 'плейлист';
 
+    if (playlistId !== null) {
+        var playlist = userPlaylists.find(function(pl) { return String(pl.id) === String(playlistId); });
+        var playlistName = playlist ? (playlist.name || 'Плейлист') : 'плейлист';
+        closeTrackActions();
+        document.getElementById('confirm-text').textContent =
+            'Удалить «' + cleanName(trackToDelete.title) + '» из плейлиста «' + playlistName + '»? Трек останется в медиатеке.';
+        document.getElementById('confirm-modal').style.display = 'flex';
+        var playlistConfirm = document.getElementById('confirm-ok-btn');
+        playlistConfirm.disabled = false;
+        playlistConfirm.textContent = 'Удалить';
+        playlistConfirm.onclick = function() {
+            var livePlaylist = userPlaylists.find(function(pl) { return String(pl.id) === String(playlistId); });
+            if (livePlaylist && Array.isArray(livePlaylist.tracks)) {
+                var removeAt = -1;
+                if (originalIndex >= 0 && livePlaylist.tracks[originalIndex] &&
+                    trackIdentity(livePlaylist.tracks[originalIndex]) === trackIdentity(trackToDelete)) {
+                    removeAt = originalIndex;
+                } else {
+                    removeAt = livePlaylist.tracks.findIndex(function(item) {
+                        return trackIdentity(item) === trackIdentity(trackToDelete);
+                    });
+                }
+                if (removeAt >= 0) removeTrackFromPlaylist(playlistId, removeAt);
+            }
+            closeConfirmModal();
+        };
+        return;
+    }
+
+    fxHaptic('strong');
+    // Close the action sheet before opening the confirmation modal so the
+    // confirmation is always the topmost dialog.
     closeTrackActions();
     document.getElementById('confirm-text').textContent =
-        'Удалить «' + cleanName(trackToRemove.title) + '» из плейлиста «' + playlistName + '»? Трек останется в общей медиатеке.';
+        'Удалить «' + cleanName(trackToDelete.title) + '» из медиатеки?';
     document.getElementById('confirm-modal').style.display = 'flex';
-
-    document.getElementById('confirm-ok-btn').onclick = function() {
-        var livePlaylist = userPlaylists.find(function(pl) { return String(pl.id) === String(playlistId); });
-        if (livePlaylist && Array.isArray(livePlaylist.tracks)) {
-            var removeAt = -1;
-            if (originalIndex >= 0 && livePlaylist.tracks[originalIndex] &&
-                trackIdentity(livePlaylist.tracks[originalIndex]) === trackIdentity(trackToRemove)) {
-                removeAt = originalIndex;
-            } else {
-                removeAt = livePlaylist.tracks.findIndex(function(item) {
-                    return trackIdentity(item) === trackIdentity(trackToRemove);
-                });
-            }
-            if (removeAt >= 0) removeTrackFromPlaylist(playlistId, removeAt);
-        }
-        closeConfirmModal();
-    };
-    return;
-}
-    
-    // Используем твое окно подтверждения
-    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(currentActionTrack.title) + '»?';
-    document.getElementById('confirm-modal').style.display = 'flex';
-    
-    document.getElementById('confirm-ok-btn').onclick = function() {
-        var trackToDelete = currentActionTrack;
-
-        // 1. Удаляем из заметок/карточек
-        if (trackToDelete.id) {
-            savedTracks = savedTracks.filter(function(t) { return String(t.id) !== String(trackToDelete.id); });
-            saveCloudTracks();
-        }
-        
-        // 2. Удаляем из локальных файлов (если добавлен с устройства)
-        if (trackToDelete.pl === 'local' && typeof localSessionTracks !== 'undefined') {
-            localSessionTracks = localSessionTracks.filter(function(t) { return t.url !== trackToDelete.url; });
-        }
-        
-        // 3. Удаляем композицию из обеих локальных очередей, сохраняя текущий трек каждой очереди.
-        var activeWasDeleted = currentList[idx] && trackIdentity(currentList[idx]) === trackIdentity(trackToDelete);
-        queueSlots.forEach(function(q) {
-            var oldCurrent = q.tracks[q.index];
-            var oldCurrentKey = trackIdentity(oldCurrent);
-            var wasCurrentDeleted = oldCurrentKey && oldCurrentKey === trackIdentity(trackToDelete);
-            q.tracks = q.tracks.filter(function(t) { return trackIdentity(t) !== trackIdentity(trackToDelete); });
-            if (wasCurrentDeleted) q.index = Math.min(q.index, Math.max(0, q.tracks.length - 1));
-            else {
-                var stillAt = q.tracks.findIndex(function(t) { return trackIdentity(t) === oldCurrentKey; });
-                if (stillAt >= 0) q.index = stillAt;
-                else q.index = Math.min(q.index, Math.max(0, q.tracks.length - 1));
-            }
-            q.position = wasCurrentDeleted ? 0 : q.position;
-            q.insertCursor = Math.max(q.index + 1, Math.min(q.insertCursor || q.index + 1, q.tracks.length));
+    var confirmButton = document.getElementById('confirm-ok-btn');
+    confirmButton.disabled = false;
+    confirmButton.textContent = 'Удалить';
+    confirmButton.onclick = function() {
+        confirmButton.disabled = true;
+        confirmButton.textContent = 'Удаляем…';
+        deleteTrackFromLibrary(trackToDelete).then(function() {
+            closeConfirmModal();
+        }).catch(function(error) {
+            confirmButton.disabled = false;
+            confirmButton.textContent = 'Удалить';
+            alert('Не удалось удалить трек: ' + error.message);
         });
-        syncActiveQueueAliases();
-        persistDualQueues();
-        if (activeWasDeleted) {
-            if (currentList.length) playQueueTrack(idx, { resume: false });
-            else closeMiniPlayer();
-        }
-
-        // Обновляем общий список
-        tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
-        
-        // Перерисовываем списки
-        renderMediaList();
-        if (typeof renderNotesList === 'function') renderNotesList();
-        
-        // Закрываем окна
-        closeConfirmModal();
-        closeTrackActions();
-        
-        // Если удалили играющий трек — останавливаем плеер или включаем следующий
-        // (Для простоты пока просто остановим, если очередь опустела)
-        if (currentList.length === 0) {
-            if (typeof closeMiniPlayer === 'function') closeMiniPlayer();
-            if (typeof closeFull === 'function') closeFull();
-        }
     };
 }
 
@@ -4335,6 +4368,7 @@ function addTrackToPlaylist(track, plId) {
         return isSamePlaylistTrack(item, track);
     });
 
+    var wasAdded = existingIndex === -1;
     if (existingIndex !== -1) {
         // Повторное нажатие снимает отметку и убирает трек из плейлиста.
         pl.tracks.splice(existingIndex, 1);
@@ -4356,6 +4390,7 @@ function addTrackToPlaylist(track, plId) {
 
     persistPlaylistsLocal();
     renderPlaylistChoices();
+    if (wasAdded) fxHaptic('success');
 }
 
 // --- ИСТОРИЯ ПРОСЛУШИВАНИЙ ---
