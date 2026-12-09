@@ -2459,7 +2459,7 @@ function refreshCatalogAdminAccess() {
     entry.style.display = 'none';
     if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) return;
 
-    fetch(SYNC_URL.replace(/\\/$/, '') + '/api/catalog/admin/status', {
+    fetch(SYNC_URL + '/api/catalog/admin/status', {
         method: 'GET',
         headers: telegramAuthHeaders()
     }).then(function(response) {
