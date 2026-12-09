@@ -711,9 +711,16 @@ function saveCloudTracks() {
 }
 
 
+document.addEventListener('visibilitychange', function() {
+    // Do not pause audio on backgrounding. Android's system media controls
+    // and the Media Session API manage explicit play/pause requests.
+    if (document.hidden) persistDualQueues();
+});
+
 function init() {
     initializeLanguagePreference();
     refreshCatalogAdminAccess();
+    initializeMediaSessionControls();
     if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
     setTheme(localStorage.getItem('fx_theme') || 'default');
     var savedVol = localStorage.getItem('fx_vol');
@@ -741,6 +748,7 @@ if (savedVol !== null) {
     updateStartButtons(startTab);
     updateLinkSvcButtons(localStorage.getItem('fx_link_svc') || 'vk');
     setMiniClose(localStorage.getItem('fx_mini_close') !== '0');
+    setHapticsEnabled(localStorage.getItem('fx_haptics') !== '0');
     restoreLocalQueuePlayerUI();
     loadTgMedia();
     persistDualQueues();
@@ -854,6 +862,30 @@ function seekAudio(val) {
     }
 }
 
+function updateBufferedTimeline(mediaElement, current, total) {
+    var bufferLine = document.getElementById('big-buffer-line');
+    var playedLine = document.getElementById('big-played-line');
+    if (!bufferLine && !playedLine) return;
+
+    var playedPercent = Number.isFinite(current) && total > 0
+        ? Math.max(0, Math.min(100, current / total * 100)) : 0;
+    var bufferedPercent = playedPercent;
+    if (mediaElement && mediaElement.buffered && total > 0) {
+        try {
+            for (var i = 0; i < mediaElement.buffered.length; i++) {
+                var start = mediaElement.buffered.start(i);
+                var end = mediaElement.buffered.end(i);
+                if (current >= start - 0.25 && current <= end + 0.25) {
+                    bufferedPercent = Math.max(bufferedPercent, end / total * 100);
+                }
+            }
+        } catch (e) {}
+    }
+    bufferedPercent = Math.max(playedPercent, Math.min(100, bufferedPercent));
+    if (bufferLine) bufferLine.style.width = bufferedPercent + '%';
+    if (playedLine) playedLine.style.width = playedPercent + '%';
+}
+
 function updatePlaybackTimeline(currentTime, duration) {
     var current = Number(currentTime);
     var total = Number(duration);
@@ -865,11 +897,15 @@ function updatePlaybackTimeline(currentTime, duration) {
     var currentLabel = document.getElementById('big-cur');
     var durationLabel = document.getElementById('big-dur');
     var miniProgress = document.getElementById('mini-progress');
+    var activeMedia = window._fxPlaybackKind === 'tg_video'
+        ? document.getElementById('tg-video') : audio;
 
     if (seek) seek.value = String(percent);
     if (currentLabel) currentLabel.textContent = fmtTime(current);
     if (durationLabel) durationLabel.textContent = fmtTime(total);
     if (miniProgress) miniProgress.style.width = percent + '%';
+    updateBufferedTimeline(activeMedia, current, total);
+    updateMediaSessionPosition(current, total);
 
     var track = currentList && currentList[idx];
     if (track && !getTrackDuration(track)) {
@@ -893,6 +929,12 @@ function configureFullPlayerMedia(kind, openAutomatically) {
     if (cover) cover.style.display = isVideo ? 'none' : '';
     if (tgBox) tgBox.style.display = isTelegramVideo ? 'block' : 'none';
     if (vkBox) vkBox.style.display = isVkVideo ? 'block' : 'none';
+    var pipButton = document.getElementById('video-pip-btn');
+    if (pipButton) {
+        pipButton.style.display = (isTelegramVideo && document.pictureInPictureEnabled &&
+            document.getElementById('tg-video') &&
+            typeof document.getElementById('tg-video').requestPictureInPicture === 'function') ? 'inline-flex' : 'none';
+    }
 
     if (isTelegramVideo) fitTelegramVideoStage();
 }
@@ -1766,6 +1808,7 @@ function playQueueTrack(i, options) {
     document.getElementById('mini-title').textContent = tc;
     var miniArtistEl = document.getElementById('mini-artist');
     if (miniArtistEl) miniArtistEl.textContent = x.artist || 'FXMusic';
+    updateMediaSessionMetadata(x);
     document.getElementById('big-title').textContent = tc;
     document.getElementById('big-artist').textContent = x.artist || '';
     var fullPlayerEl = document.getElementById('full-player');
@@ -1913,6 +1956,7 @@ function setPlaybackState(state, session) {
 
     q.playbackState = state;
     q.isPlaying = (state === 'playing' || state === 'buffering');
+    updateMediaSessionPlaybackState(state);
     var icons = {
         loading: '⏳',
         buffering: '⏳',
@@ -2069,9 +2113,23 @@ function bindMediaPlaybackEvents(mediaElement, expectedType) {
         if (!mediaElement.paused && mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('buffering', fxPlaybackSession);
     });
     mediaElement.addEventListener('pause', function() {
-        // The native Telegram video controls can pause without using our custom button.
-        if (expectedType === 'tg_video' && !mediaElement.ended && mediaEventMatchesSession(mediaElement, expectedType)) {
+        // Android may pause HTML media when headphones are unplugged or when
+        // a system media control sends a pause command. Keep FX's queue state in sync.
+        if (!mediaElement.ended && mediaEventMatchesSession(mediaElement, expectedType)) {
+            var q = getActiveQueue();
+            q.position = Math.max(0, Number(mediaElement.currentTime) || 0);
             setPlaybackState('paused', fxPlaybackSession);
+            persistDualQueues();
+        }
+    });
+    mediaElement.addEventListener('progress', function() {
+        if (mediaEventMatchesSession(mediaElement, expectedType)) {
+            updateBufferedTimeline(mediaElement, Number(mediaElement.currentTime) || 0, Number(mediaElement.duration) || 0);
+        }
+    });
+    mediaElement.addEventListener('loadedmetadata', function() {
+        if (mediaEventMatchesSession(mediaElement, expectedType)) {
+            updateBufferedTimeline(mediaElement, Number(mediaElement.currentTime) || 0, Number(mediaElement.duration) || 0);
         }
     });
     mediaElement.addEventListener('error', function() {
@@ -2082,7 +2140,135 @@ function bindMediaPlaybackEvents(mediaElement, expectedType) {
 bindMediaPlaybackEvents(audio, null);
 bindMediaPlaybackEvents(document.getElementById('tg-video'), 'tg_video');
 
-function togglePlay() {
+function updateMediaSessionMetadata(track) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+        if (!track) {
+            navigator.mediaSession.metadata = null;
+            return;
+        }
+        var artworkUrl = track.cover_large || track.cover || track.cover_small || '';
+        var artwork = [];
+        if (artworkUrl && /^(https?:|data:)/i.test(artworkUrl)) {
+            artwork.push({ src: artworkUrl, sizes: '512x512' });
+        }
+        var source = getActiveQueue() && getActiveQueue().source || 'FX Music';
+        if (typeof window.MediaMetadata === 'function') {
+            navigator.mediaSession.metadata = new MediaMetadata({
+                title: cleanName(track.title || 'FX Music'),
+                artist: track.artist || 'Unknown artist',
+                album: source,
+                artwork: artwork
+            });
+        }
+    } catch (e) {
+        console.warn('[FX media session] metadata update failed', e);
+    }
+}
+
+function updateMediaSessionPlaybackState(state) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+        if (state === 'playing' || state === 'buffering') navigator.mediaSession.playbackState = 'playing';
+        else if (state === 'paused' || state === 'loading' || state === 'error' || state === 'idle') {
+            navigator.mediaSession.playbackState = state === 'idle' ? 'none' : 'paused';
+        }
+    } catch (e) {}
+}
+
+function updateMediaSessionPosition(current, duration) {
+    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+    if (!Number.isFinite(current) || !Number.isFinite(duration) || duration <= 0) return;
+    try {
+        navigator.mediaSession.setPositionState({
+            duration: duration,
+            playbackRate: 1,
+            position: Math.max(0, Math.min(current, duration))
+        });
+    } catch (e) {}
+}
+
+function seekMediaSessionTo(time) {
+    var value = Math.max(0, Number(time) || 0);
+    var kind = window._fxPlaybackKind || 'audio';
+    var video = document.getElementById('tg-video');
+    if (kind === 'tg_video' && video && video.src) {
+        try { video.currentTime = Math.min(value, Number(video.duration) || value); } catch (e) {}
+    } else if (kind === 'yt' && vkPlayerObj && typeof vkPlayerObj.seek === 'function') {
+        try { vkPlayerObj.seek(value); } catch (e) {}
+    } else if (audio) {
+        try { audio.currentTime = Math.min(value, Number(audio.duration) || value); } catch (e) {}
+    }
+}
+
+function initializeMediaSessionControls() {
+    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setActionHandler !== 'function') return;
+    var session = navigator.mediaSession;
+    function handler(action, callback) {
+        try { session.setActionHandler(action, callback); } catch (e) {}
+    }
+    handler('play', function() { togglePlay(true); });
+    handler('pause', function() {
+        pauseCurrentMediaAndRememberPosition();
+        setPlaybackState('paused', fxPlaybackSession);
+        syncBtns('▶');
+    });
+    handler('previoustrack', function() { prevTrack(); });
+    handler('nexttrack', function() { nextTrack(); });
+    handler('seekto', function(details) {
+        if (details && Number.isFinite(Number(details.seekTime))) seekMediaSessionTo(details.seekTime);
+    });
+    handler('seekbackward', function(details) {
+        var offset = details && Number(details.seekOffset) || 10;
+        var current = window._fxPlaybackKind === 'tg_video'
+            ? Number(document.getElementById('tg-video').currentTime) || 0
+            : Number(audio.currentTime) || 0;
+        seekMediaSessionTo(Math.max(0, current - offset));
+    });
+    handler('seekforward', function(details) {
+        var offset = details && Number(details.seekOffset) || 10;
+        var video = document.getElementById('tg-video');
+        var current = window._fxPlaybackKind === 'tg_video'
+            ? Number(video.currentTime) || 0 : Number(audio.currentTime) || 0;
+        seekMediaSessionTo(current + offset);
+    });
+    handler('stop', function() {
+        pauseCurrentMediaAndRememberPosition();
+        seekMediaSessionTo(0);
+        var q = getActiveQueue();
+        q.position = 0;
+        setPlaybackState('paused', fxPlaybackSession);
+        syncBtns('▶');
+        persistDualQueues();
+    });
+    handler('enterpictureinpicture', function() {
+        var video = document.getElementById('tg-video');
+        if (video && document.pictureInPictureEnabled &&
+            typeof video.requestPictureInPicture === 'function' &&
+            !document.pictureInPictureElement) {
+            video.requestPictureInPicture().catch(function() {});
+        }
+    });
+}
+
+function enterVideoPictureInPicture() {
+    var video = document.getElementById('tg-video');
+    if (!video || !document.pictureInPictureEnabled ||
+        typeof video.requestPictureInPicture !== 'function') {
+        alert(fxLanguage === 'en'
+            ? 'Picture-in-picture is not supported in this Telegram WebView.'
+            : 'Картинка в картинке не поддерживается в этом окне Telegram.');
+        return;
+    }
+    video.requestPictureInPicture().catch(function() {
+        alert(fxLanguage === 'en'
+            ? 'Android did not allow picture-in-picture. Start the video and try again.'
+            : 'Android не разрешил режим «картинка в картинке». Запустите видео и попробуйте ещё раз.');
+    });
+}
+
+function togglePlay(fromMediaSession) {
+    if (!fromMediaSession) fxHaptic('light');
     var q = getActiveQueue();
     var video = document.getElementById('tg-video');
     if (ytBox && ytBox.style.display === 'block') {
@@ -2736,6 +2922,34 @@ function closeMiniPlayer() {
     if (ytFrame) ytFrame.src = '';
     var mp = document.getElementById('mini-player');
     if (mp) mp.classList.remove('visible');
+    updateMediaSessionMetadata(null);
+    updateMediaSessionPlaybackState('idle');
+}
+
+function setHapticsEnabled(enabled) {
+    fxHapticsEnabled = !!enabled;
+    localStorage.setItem('fx_haptics', fxHapticsEnabled ? '1' : '0');
+    var on = document.getElementById('haptics-on');
+    var off = document.getElementById('haptics-off');
+    if (on) on.classList.toggle('active', fxHapticsEnabled);
+    if (off) off.classList.toggle('active', !fxHapticsEnabled);
+}
+
+function fxHaptic(kind) {
+    if (!fxHapticsEnabled) return;
+    try {
+        var webApp = window.Telegram && Telegram.WebApp;
+        var haptic = webApp && webApp.HapticFeedback;
+        if (haptic && typeof haptic.impactOccurred === 'function') {
+            haptic.impactOccurred(kind === 'strong' ? 'heavy' : (kind === 'success' ? 'medium' : 'light'));
+            return;
+        }
+    } catch (e) {}
+    try {
+        if (navigator && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(kind === 'strong' ? 24 : (kind === 'success' ? 16 : 10));
+        }
+    } catch (e) {}
 }
 
 function setMiniClose(show) {
