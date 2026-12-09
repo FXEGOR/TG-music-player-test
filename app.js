@@ -1011,6 +1011,7 @@ function fillNoteLink(svc) {
     else if (svc === 'yt') inp.value = name ? (atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + q) : '';
     else if (svc === 'ya') inp.value = name ? (atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + q) : '';
     else if (svc === 'src') inp.value = window.lastFoundLink || inp.value;
+    else if (svc === 'sc') inp.value = name ? ('https://soundcloud.com/search?q=' + q) : '';
 }
 
 function updateStartButtons(tab) {
@@ -1152,7 +1153,7 @@ function openNoteModal() {
     document.getElementById('note-status').value = 'plan'; document.getElementById('note-score').value = '';
     document.getElementById('note-tag').value = ''; document.getElementById('note-link').value = '';
     document.getElementById('note-review').value = '';
-    document.getElementById('note-kind').value = (collectionFilter === 'album' || collectionFilter === 'single') ? collectionFilter : 'artist';
+    document.getElementById('note-kind').value = ['album','single','external_album'].indexOf(collectionFilter) !== -1 ? collectionFilter : 'artist';
     document.getElementById('note-modal').style.display = 'flex';
     document.getElementById('note-cover').value = '';
     document.getElementById('api-results').style.display = 'none';
@@ -1919,10 +1920,10 @@ function playQueueTrack(i, options) {
     document.getElementById('mini-title').textContent = tc;
     var miniArtistEl = document.getElementById('mini-artist');
     var videoLabel = fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ';
-    if (miniArtistEl) miniArtistEl.textContent = x.artist || (x.type === 'tg_video' ? videoLabel : 'FXMusic');
+    if (miniArtistEl) miniArtistEl.textContent = x.type === 'tg_video' ? videoLabel : (x.artist || 'FXMusic');
     updateMediaSessionMetadata(x);
     document.getElementById('big-title').textContent = tc;
-    document.getElementById('big-artist').textContent = x.artist || (x.type === 'tg_video' ? videoLabel : '');
+    document.getElementById('big-artist').textContent = x.type === 'tg_video' ? videoLabel : (x.artist || '');
     var fullPlayerEl = document.getElementById('full-player');
     if (fullPlayerEl && fullPlayerEl.classList.contains('open')) resolveTelegramLargeCover(x);
     var mp = document.getElementById('mini-progress');
@@ -2625,6 +2626,7 @@ function renderSearchItems(items, box) {
             document.getElementById('note-name').value = it.fullName;
             document.getElementById('note-tag').value = it.genre || it.artist || '';
             document.getElementById('note-cover').value = it.cover || '';
+            if (it.collectionType) document.getElementById('note-kind').value = it.collectionType;
             window.lastFoundLink = it.link || '';
             fillNoteLink(localStorage.getItem('fx_link_svc') || 'vk');
             box.style.display = 'none';
@@ -2642,10 +2644,11 @@ function searchCatalog(q) {
         var all = [], seen = {};
         function addUnique(obj) {
             var k = (obj.fullName || obj.title).toLowerCase();
-            if (seen[k]) return;
+            if (seen[k]) return null;
             seen[k] = true;
             all.push(obj);
             renderSearchItems(all, box);
+            return obj;
         }
 
         // 1. iTunes Search API
@@ -2655,8 +2658,9 @@ function searchCatalog(q) {
                 (data.results || []).forEach(function(item) {
                     var title = item.collectionName || item.artistName;
                     if (!title) return;
-                    addUnique({
-                        source: '🍎 iTunes',
+                    var artistResult = !item.collectionName;
+                    var resultItem = addUnique({
+                        source: 'iTunes',
                         title: title,
                         artist: item.artistName || '',
                         year: (item.releaseDate || '').slice(0, 4),
@@ -2664,14 +2668,28 @@ function searchCatalog(q) {
                         fullName: item.collectionName ? (item.artistName + ' - ' + item.collectionName) : item.artistName,
                         thumb: item.artworkUrl100 || '',
                         cover: item.artworkUrl100 ? item.artworkUrl100.replace('100x100bb', '600x600bb') : '',
+                        collectionType: artistResult ? 'artist' : (String(item.collectionType || '').toLowerCase() === 'single' ? 'single' : 'album'),
                         link: item.collectionViewUrl || item.artistLinkUrl || ''
                     });
+                    if (artistResult && resultItem && !resultItem.cover && item.artistId) {
+                        fetch('https://itunes.apple.com/lookup?id=' + encodeURIComponent(item.artistId) + '&entity=album&limit=8&country=ru')
+                            .then(function(r) { return r.json(); })
+                            .then(function(lookup) {
+                                var album = (lookup.results || []).find(function(entry) {
+                                    return entry.wrapperType === 'collection' && entry.artworkUrl100;
+                                });
+                                if (!album) return;
+                                resultItem.cover = album.artworkUrl100.replace('100x100bb', '600x600bb');
+                                resultItem.thumb = album.artworkUrl100;
+                                renderSearchItems(all, box);
+                            }).catch(function() {});
+                    }
                 });
             }).catch(function() {});
 
-        // 2. Deezer API (через CORS-прокси)
-        var dzUrl = 'https://deezer.com' + encodeURIComponent(q) + '&limit=4';
-        fetch('https://allorigins.win' + encodeURIComponent(dzUrl))
+        // 2. Deezer album search through the AllOrigins CORS proxy.
+        var dzUrl = 'https://api.deezer.com/search/album?q=' + encodeURIComponent(q) + '&limit=4';
+        fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(dzUrl))
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 (data.data || []).forEach(function(alb) {
@@ -2686,13 +2704,14 @@ function searchCatalog(q) {
                         fullName: art ? (art + ' - ' + alb.title) : alb.title,
                         thumb: alb.cover_medium || '',
                         cover: alb.cover_xl || alb.cover_big || alb.cover_medium || '',
+                        collectionType: String(alb.record_type || '').toLowerCase() === 'single' ? 'single' : 'album',
                         link: alb.link || ''
                     });
                 });
             }).catch(function() {});
 
-        // 3. MusicBrainz + Cover Art Archive
-        fetch('https://musicbrainz.org' + encodeURIComponent(q) + '&fmt=json&limit=4')
+        // 3. MusicBrainz release-group search + Cover Art Archive.
+        fetch('https://musicbrainz.org/ws/2/release-group/?query=' + encodeURIComponent(q) + '&inc=artist-credits&fmt=json&limit=4')
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 (data['release-groups'] || []).forEach(function(rg) {
@@ -2708,9 +2727,10 @@ function searchCatalog(q) {
                         year: (rg['first-release-date'] || '').slice(0, 4),
                         genre: tags,
                         fullName: art ? (art + ' - ' + rg.title) : rg.title,
-                        thumb: mbid ? ('https://coverartarchive.org' + mbid + '/front-250') : '',
-                        cover: mbid ? ('https://coverartarchive.org' + mbid + '/front-500') : '',
-                        link: mbid ? ('https://musicbrainz.org' + mbid) : ''
+                        thumb: mbid ? ('https://coverartarchive.org/release-group/' + mbid + '/front-250') : '',
+                        cover: mbid ? ('https://coverartarchive.org/release-group/' + mbid + '/front-500') : '',
+                        collectionType: String(rg['primary-type'] || '').toLowerCase() === 'single' ? 'single' : 'album',
+                        link: mbid ? ('https://musicbrainz.org/release-group/' + mbid) : ''
                     });
                 });
             }).catch(function() {});
@@ -2951,7 +2971,8 @@ function openReleaseDetails(id) {
         { name: 'VK Музыка', icon: '🎵', url: atob('aHR0cHM6Ly92ay5jb20vYXVkaW8/cT0=') + query, color: '#0077FF' },
         { name: 'Яндекс', icon: '🔔', url: atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + query, color: '#FFCC00' },
         { name: 'YouTube', icon: '▶', url: atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + query, color: '#FF0000' },
-        { name: 'Spotify', icon: '🟢', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' }
+        { name: 'Spotify', icon: '●', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' },
+        { name: 'SoundCloud', icon: 'SC', url: 'https://soundcloud.com/search?q=' + query, color: '#ff5500' }
     ];
 
     services.forEach(function(s) {
@@ -2981,10 +3002,13 @@ function editNoteFromDetails() {
     closeReleaseDetails();
     editNote(currentReleaseId);
 }
-document.addEventListener('click', function() {
+document.addEventListener('click', function(event) {
     document.querySelectorAll('.card-menu.open').forEach(function(m) {
         m.classList.remove('open');
     });
+    var sortMenu = document.getElementById('media-sort-menu');
+    var sortControl = document.querySelector('.sort-control');
+    if (sortMenu && sortControl && !sortControl.contains(event.target)) sortMenu.classList.remove('open');
 });
 
 var lastVol = 100;
