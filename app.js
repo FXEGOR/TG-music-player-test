@@ -7,6 +7,7 @@ var defaultCover = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My
 var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
 var fxHapticsEnabled = localStorage.getItem('fx_haptics') !== '0';
+var fxMediaSortMode = localStorage.getItem('fx_media_sort') || 'default';
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
 // Загружаем плейлисты
@@ -747,18 +748,20 @@ if (savedVol !== null) {
         grid.appendChild(d);
     });
 
-    var startTab = localStorage.getItem('fx_start_tab') || 'media';
+    var startTab = normalizeStartTab(localStorage.getItem('fx_start_tab') || 'home');
     updateStartButtons(startTab);
     updateLinkSvcButtons(localStorage.getItem('fx_link_svc') || 'vk');
     setMiniClose(localStorage.getItem('fx_mini_close') !== '0');
+    setVolumeButtonVisible(localStorage.getItem('fx_show_volume_button') !== '0');
     setHapticsEnabled(localStorage.getItem('fx_haptics') !== '0');
+    initializeFullPlayerSwipe();
+    updateMediaSortMenuSelection();
     restoreLocalQueuePlayerUI();
     loadTgMedia();
     persistDualQueues();
     loadCloudTracks(function() {
         tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks);
-        selectMediaSection('all', 'Все треки');
-        switchTab(startTab);
+        openConfiguredStartTab(startTab);
     });
 }
 
@@ -967,7 +970,26 @@ function setTheme(t) {
     document.getElementById('th-default').classList.toggle('active', t !== 'amoled');
     document.getElementById('th-amoled').classList.toggle('active', t === 'amoled');
 }
-function setStartTab(tab) { localStorage.setItem('fx_start_tab', tab); updateStartButtons(tab); }
+function normalizeStartTab(tab) {
+    if (tab === 'notes' || tab === 'collection') return 'collection';
+    if (tab === 'playlists') return 'playlists';
+    if (tab === 'settings' || tab === 'account') return 'account';
+    return 'home';
+}
+function setStartTab(tab) {
+    tab = normalizeStartTab(tab);
+    localStorage.setItem('fx_start_tab', tab);
+    updateStartButtons(tab);
+}
+function openConfiguredStartTab(tab) {
+    tab = normalizeStartTab(tab);
+    if (tab === 'collection') switchTab('notes');
+    else if (tab === 'account') switchTab('settings');
+    else {
+        switchTab('media');
+        if (tab === 'playlists') selectMediaSection('playlists', fxLanguage === 'en' ? 'Playlists' : 'Плейлисты');
+    }
+}
 function setDefaultLinkSvc(svc) {
     localStorage.setItem('fx_link_svc', svc);
     updateLinkSvcButtons(svc);
@@ -992,10 +1014,12 @@ function fillNoteLink(svc) {
 }
 
 function updateStartButtons(tab) {
-    var media = document.getElementById('st-media');
-    var notes = document.getElementById('st-notes');
-    if (media) media.classList.toggle('active', tab === 'media');
-    if (notes) notes.classList.toggle('active', tab === 'notes');
+    tab = normalizeStartTab(tab);
+    var ids = { home:'st-media', collection:'st-notes', playlists:'st-playlists', account:'st-account' };
+    Object.keys(ids).forEach(function(key) {
+        var button = document.getElementById(ids[key]);
+        if (button) button.classList.toggle('active', key === tab);
+    });
 }
 
 // A full-size cover is looked up only when the user opens the full player.
@@ -1015,6 +1039,8 @@ function applyTrackCovers(track) {
         };
         big.src = largeCover;
     }
+    var backdrop = document.getElementById('fp-dynamic-backdrop');
+    if (backdrop) backdrop.src = largeCover || smallCover;
 }
 
 function resolveTelegramLargeCover(track) {
@@ -1096,6 +1122,25 @@ function openFull() {
 }
 
 function closeFull() { document.getElementById('full-player').classList.remove('open'); }
+function initializeFullPlayerSwipe() {
+    var handle = document.getElementById('full-player-handle');
+    if (!handle || handle.dataset.fxSwipeBound) return;
+    handle.dataset.fxSwipeBound = '1';
+    var startX = 0, startY = 0, tracking = false;
+    handle.addEventListener('touchstart', function(event) {
+        if (!event.touches || !event.touches.length) return;
+        startX = event.touches[0].clientX;
+        startY = event.touches[0].clientY;
+        tracking = true;
+    }, {passive:true});
+    handle.addEventListener('touchend', function(event) {
+        if (!tracking || !event.changedTouches || !event.changedTouches.length) return;
+        tracking = false;
+        var dx = event.changedTouches[0].clientX - startX;
+        var dy = event.changedTouches[0].clientY - startY;
+        if (dy > 78 && Math.abs(dx) < 70) closeFull();
+    }, {passive:true});
+}
 function openVideoModal() { document.getElementById('video-modal').style.display = 'flex'; 
     applyLanguage(fxLanguage);
 }
@@ -1232,7 +1277,7 @@ function renderCollectionCategoryCards() {
 }
 
 function setCollectionFilter(type) {
-    if (['artist', 'album', 'single', 'playlist'].indexOf(type) === -1) return;
+    if (['artist', 'album', 'single', 'external_album', 'playlist'].indexOf(type) === -1) return;
     collectionFilter = type;
     renderCollectionCategoryCards();
     renderNotesList();
@@ -1337,7 +1382,9 @@ function getTrackDuration(track) {
 }
 
 function trackMetaText(track) {
-    var artist = String((track && track.artist) || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель')).trim();
+    var artist = track && track.type === 'tg_video'
+        ? (fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ')
+        : String((track && track.artist) || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель')).trim();
     var duration = getTrackDuration(track);
     return duration ? artist + ' · ' + fmtTime(duration) : artist;
 }
@@ -1462,6 +1509,47 @@ function formatTrackCount(count) {
 
 // --- МЕДИА ---
 // --- ОТРИСОВКА СПИСКА ТРЕКОВ ---
+function getMediaAddedValue(track) {
+    var fields = ['addedAt','added_at','dateAdded','date_added','createdAt','created_at','timestamp'];
+    for (var i = 0; i < fields.length; i++) {
+        var value = track && track[fields[i]];
+        if (value === undefined || value === null || value === '') continue;
+        var numeric = Number(value);
+        if (Number.isFinite(numeric) && numeric > 0) return numeric < 100000000000 ? numeric * 1000 : numeric;
+        var parsed = Date.parse(value);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    var id = Number(track && track.id);
+    return Number.isFinite(id) && id > 0 ? id : 0;
+}
+function getMediaYearValue(track) {
+    var value = track && (track.year || track.releaseYear || track.release_year || track.albumYear);
+    var year = Number(String(value || '').slice(0,4));
+    return Number.isFinite(year) ? year : 0;
+}
+function toggleMediaSortMenu(event) {
+    if (event) event.stopPropagation();
+    var menu = document.getElementById('media-sort-menu');
+    if (menu) menu.classList.toggle('open');
+    updateMediaSortMenuSelection();
+}
+function setMediaSortMode(mode) {
+    var modes = ['default','date','title','artist','year','video'];
+    if (modes.indexOf(mode) === -1) return;
+    fxMediaSortMode = mode;
+    try { localStorage.setItem('fx_media_sort', mode); } catch (e) {}
+    var menu = document.getElementById('media-sort-menu');
+    if (menu) menu.classList.remove('open');
+    if (currentPl !== 'playlists') renderMediaList();
+}
+function updateMediaSortMenuSelection() {
+    var menu = document.getElementById('media-sort-menu');
+    if (!menu) return;
+    menu.querySelectorAll('[data-sort]').forEach(function(button) {
+        button.classList.toggle('active', button.getAttribute('data-sort') === fxMediaSortMode);
+    });
+}
+
 function renderMediaList() {
     var box = document.getElementById('media-list');
     if (!box) return;
@@ -1478,7 +1566,22 @@ function renderMediaList() {
 
     var searchInput = document.getElementById('search-input');
     var q = searchInput ? searchInput.value.toLowerCase().trim() : '';
-    var list = !q ? browseList : browseList.filter(function(x) { return cleanName(x.title).toLowerCase().indexOf(q) !== -1; });
+    var list = !q ? browseList.slice() : browseList.filter(function(x) {
+        return cleanName(x.title).toLowerCase().indexOf(q) !== -1 ||
+            String(x.artist || '').toLowerCase().indexOf(q) !== -1;
+    });
+    if (fxMediaSortMode === 'video') {
+        list = list.filter(function(x) { return x && (x.type === 'tg_video' || x.type === 'yt' || x.type === 'video'); });
+    } else if (fxMediaSortMode === 'date') {
+        list.sort(function(a,b) { return getMediaAddedValue(b) - getMediaAddedValue(a); });
+    } else if (fxMediaSortMode === 'title') {
+        list.sort(function(a,b) { return cleanName(a.title).localeCompare(cleanName(b.title), undefined, {sensitivity:'base'}); });
+    } else if (fxMediaSortMode === 'artist') {
+        list.sort(function(a,b) { return String(a.artist || '').localeCompare(String(b.artist || ''), undefined, {sensitivity:'base'}); });
+    } else if (fxMediaSortMode === 'year') {
+        list.sort(function(a,b) { return getMediaYearValue(b) - getMediaYearValue(a); });
+    }
+    updateMediaSortMenuSelection();
 
     if (!list || list.length === 0) {
         box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">' +
@@ -1602,6 +1705,11 @@ function selectMediaSection(id, name) {
 }
 
 function refreshCurrentMediaView(rebuildPlaylistDetails) {
+    if (currentPl === 'all') {
+        browseList = tracks.filter(function(x) { return x && x.type !== 'note'; });
+        renderMediaList();
+        return;
+    }
     if (currentPl === 'playlists') {
         renderPlaylistsGrid();
         return;
@@ -1810,10 +1918,11 @@ function playQueueTrack(i, options) {
     applyTrackCovers(x);
     document.getElementById('mini-title').textContent = tc;
     var miniArtistEl = document.getElementById('mini-artist');
-    if (miniArtistEl) miniArtistEl.textContent = x.artist || 'FXMusic';
+    var videoLabel = fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ';
+    if (miniArtistEl) miniArtistEl.textContent = x.artist || (x.type === 'tg_video' ? videoLabel : 'FXMusic');
     updateMediaSessionMetadata(x);
     document.getElementById('big-title').textContent = tc;
-    document.getElementById('big-artist').textContent = x.artist || '';
+    document.getElementById('big-artist').textContent = x.artist || (x.type === 'tg_video' ? videoLabel : '');
     var fullPlayerEl = document.getElementById('full-player');
     if (fullPlayerEl && fullPlayerEl.classList.contains('open')) resolveTelegramLargeCover(x);
     var mp = document.getElementById('mini-progress');
@@ -1951,8 +2060,14 @@ vkPlayerObj.on('paused', function() {
 function syncBtns(ic) {
     var mini = document.getElementById('mini-play-btn');
     var big = document.getElementById('big-play-btn');
-    if (mini) mini.innerText = ic;
-    if (big) big.innerText = ic;
+    var svg = ic === '❚❚'
+        ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
+        : (ic === '⏳'
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8" stroke-dasharray="31 20"/></svg>'
+            : (ic === '!' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 22 21H2zM12 9v5m0 3v.1"/></svg>'
+                : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4L19 12z"/></svg>'));
+    if (mini) mini.innerHTML = svg;
+    if (big) big.innerHTML = svg;
 }
 
 function setPlaybackState(state, session) {
@@ -2425,7 +2540,9 @@ function toggleRepeat() {
     q.repeatMode = repeatMode;
     var b = document.getElementById('btn-repeat');
     if (b) {
-        b.innerText = (repeatMode === 2) ? '🔂' : '🔁';
+        b.innerHTML = repeatMode === 2
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/><path d="M12 9v6m-2-2 2 2 2-2"/></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg>';
         b.classList.toggle('active', repeatMode > 0);
     }
     persistDualQueues();
@@ -2904,7 +3021,9 @@ function setVolume(val) {
     var iconEl = document.getElementById('vol-icon');
     if (slider && Number(slider.value) !== v) slider.value = String(v);
     if (valEl) valEl.textContent = v + '%';
-    if (iconEl) iconEl.textContent = (v === 0) ? '🔇' : (v < 50 ? '🔉' : '🔊');
+    if (iconEl) iconEl.innerHTML = v === 0
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="m17 9 5 6m0-6-5 6"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M17 9a5 5 0 0 1 0 6M19.5 6.5a8.5 8.5 0 0 1 0 11"/></svg>';
 }
 
 function toggleVolPopup(e) {
@@ -2958,6 +3077,17 @@ function fxHaptic(kind) {
             navigator.vibrate(kind === 'strong' ? 24 : (kind === 'success' ? 16 : 10));
         }
     } catch (e) {}
+}
+
+function setVolumeButtonVisible(show) {
+    show = !!show;
+    try { localStorage.setItem('fx_show_volume_button', show ? '1' : '0'); } catch (e) {}
+    var button = document.getElementById('vol-icon');
+    if (button) button.style.display = show ? 'inline-flex' : 'none';
+    var on = document.getElementById('vol-btn-on');
+    var off = document.getElementById('vol-btn-off');
+    if (on) on.classList.toggle('active', show);
+    if (off) off.classList.toggle('active', !show);
 }
 
 function setMiniClose(show) {
