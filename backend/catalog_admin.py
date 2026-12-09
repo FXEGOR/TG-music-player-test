@@ -1,0 +1,517 @@
+"""Admin-only API for the FX music catalogue.
+
+The host application must register this blueprint with its existing
+Telegram WebApp authentication decorator and an allow-list provider.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from contextlib import contextmanager
+from functools import wraps
+from typing import Callable, Iterable, Optional
+from urllib.parse import urlparse
+
+from flask import Blueprint, current_app, g, jsonify, request
+
+from .catalog_db import connect_catalog_db, initialize_catalog_db
+
+
+TRACK_VERSION_TYPES = {
+    "original", "remix", "live", "acoustic", "remaster", "edit",
+    "instrumental", "demo", "cover", "mashup", "extended",
+    "radio_edit", "other",
+}
+TRACK_STATUSES = {"draft", "needs_review", "verified", "rejected"}
+ARTIST_TYPES = {"person", "group", "project", "orchestra", "other", "unknown"}
+
+
+def parse_admin_ids(raw: object) -> set[str]:
+    """Normalize FX_CATALOG_ADMIN_IDS from env/private config."""
+    if raw is None:
+        return set()
+    if isinstance(raw, (list, tuple, set)):
+        parts = raw
+    else:
+        parts = re.split(r"[,;\s]+", str(raw))
+    return {str(item).strip() for item in parts if str(item).strip().isdigit()}
+
+
+def _json_error(message: str, status: int = 400):
+    return jsonify({"status": "error", "message": message}), status
+
+
+def _text(value, *, required=False, max_length=500) -> Optional[str]:
+    if value is None:
+        return None
+    result = str(value).strip()
+    if required and not result:
+        raise ValueError("Поле обязательно")
+    if len(result) > max_length:
+        raise ValueError(f"Слишком длинное значение (максимум {max_length})")
+    return result or None
+
+
+def _duration_ms(value):
+    if value in (None, ""):
+        return None
+    number = int(value)
+    if number < 0 or number > 24 * 60 * 60 * 1000:
+        raise ValueError("Некорректная длительность")
+    return number
+
+
+def _https_url(value: str) -> str:
+    parsed = urlparse(value)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError("Для обложки нужна полная HTTPS-ссылка")
+    return value
+
+
+def _record_edit(conn, entity_type: str, entity_id: int, field: str,
+                 old_value, new_value, actor_id: str) -> None:
+    if old_value == new_value:
+        return
+    conn.execute(
+        """INSERT INTO metadata_edits
+           (entity_type, entity_id, field_name, old_value, new_value,
+            actor_type, actor_id, reason)
+           VALUES (?, ?, ?, ?, ?, 'catalog_admin', ?, 'Ручная правка в FX Catalog')""",
+        (entity_type, entity_id, field, None if old_value is None else str(old_value),
+         None if new_value is None else str(new_value), actor_id),
+    )
+    if entity_type in {"artist", "release", "track", "genre"}:
+        conn.execute(
+            """INSERT INTO metadata_provenance
+               (entity_type, entity_id, field_name, source_type, source_name,
+                confidence, verification_status, is_manual_override)
+               VALUES (?, ?, ?, 'manual', 'FX Catalog Admin', 1.0, 'confirmed', 1)""",
+            (entity_type, entity_id, field),
+        )
+
+
+def create_catalog_admin_blueprint(
+    *,
+    require_telegram_user: Callable,
+    admin_ids_provider: Callable[[], Iterable[str]],
+    database_path=None,
+    initialize: bool = True,
+) -> Blueprint:
+    """Create the catalogue API, reusing the host app's verified Telegram auth."""
+    if initialize:
+        initialize_catalog_db(database_path)
+
+    bp = Blueprint("fx_catalog_admin", __name__)
+
+    @contextmanager
+    def connect():
+        connection = connect_catalog_db(database_path)
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def is_admin() -> bool:
+        try:
+            allowed = {str(item).strip() for item in admin_ids_provider() if str(item).strip()}
+        except Exception:
+            current_app.logger.exception("Could not read FX catalog admin allow-list")
+            allowed = set()
+        return str(getattr(g, "telegram_user_id", "")) in allowed
+
+    def admin_required(view):
+        @wraps(view)
+        @require_telegram_user
+        def wrapped(*args, **kwargs):
+            if not is_admin():
+                return jsonify({"status": "error", "code": "CATALOG_ADMIN_REQUIRED",
+                                "message": "Нет доступа к управлению каталогом"}), 403
+            return view(*args, **kwargs)
+        return wrapped
+
+    @bp.get("/api/catalog/admin/status")
+    @require_telegram_user
+    def admin_status():
+        return jsonify({"status": "ok", "is_admin": is_admin()})
+
+    @bp.get("/api/catalog/admin/stats")
+    @admin_required
+    def stats():
+        try:
+            with connect() as conn:
+                result = {}
+                for key, table in (("tracks", "tracks"), ("artists", "artists"),
+                                   ("releases", "releases"), ("genres", "genres")):
+                    result[key] = int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+            return jsonify({"status": "ok", "counts": result})
+        except Exception:
+            current_app.logger.exception("Catalog stats request failed")
+            return _json_error("Не удалось прочитать каталог", 500)
+
+    @bp.get("/api/catalog/admin/tracks")
+    @admin_required
+    def list_tracks():
+        query = (request.args.get("q") or "").strip()[:120]
+        try:
+            limit = max(1, min(int(request.args.get("limit", 50)), 100))
+            offset = max(0, min(int(request.args.get("offset", 0)), 1_000_000))
+        except ValueError:
+            return _json_error("Некорректная пагинация")
+        like = f"%{query}%"
+        where = """
+            WHERE (? = '' OR t.title LIKE ? COLLATE NOCASE
+              OR EXISTS (SELECT 1 FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
+                         WHERE ta.track_id=t.id AND a.name LIKE ? COLLATE NOCASE)
+              OR EXISTS (SELECT 1 FROM track_genres tg JOIN genres ge ON ge.id=tg.genre_id
+                         WHERE tg.track_id=t.id AND ge.name LIKE ? COLLATE NOCASE))
+        """
+        try:
+            with connect() as conn:
+                total = conn.execute(
+                    "SELECT COUNT(*) FROM tracks t " + where,
+                    (query, like, like, like),
+                ).fetchone()[0]
+                rows = conn.execute(
+                    """SELECT t.public_id, t.title, t.version_label, t.version_type,
+                              t.duration_ms, t.verification_status, t.updated_at,
+                              (SELECT group_concat(a.name, ', ')
+                                 FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
+                                WHERE ta.track_id=t.id) AS artist_names,
+                              (SELECT group_concat(ge.name, ', ')
+                                 FROM track_genres tg JOIN genres ge ON ge.id=tg.genre_id
+                                WHERE tg.track_id=t.id) AS genre_names
+                       FROM tracks t """ + where +
+                    " ORDER BY t.updated_at DESC, t.id DESC LIMIT ? OFFSET ?",
+                    (query, like, like, like, limit, offset),
+                ).fetchall()
+            return jsonify({"status": "ok", "total": int(total), "limit": limit,
+                            "offset": offset, "items": [dict(row) for row in rows]})
+        except Exception:
+            current_app.logger.exception("Catalog track search failed")
+            return _json_error("Не удалось выполнить поиск треков", 500)
+
+    @bp.get("/api/catalog/admin/tracks/<public_id>")
+    @admin_required
+    def get_track(public_id: str):
+        try:
+            with connect() as conn:
+                row = conn.execute("SELECT * FROM tracks WHERE public_id=?", (public_id,)).fetchone()
+                if not row:
+                    return _json_error("Трек не найден", 404)
+                track = dict(row)
+                track["artists"] = [dict(x) for x in conn.execute(
+                    """SELECT a.id, a.public_id, a.name, ta.role, ta.position
+                       FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
+                       WHERE ta.track_id=? ORDER BY ta.position, ta.role, a.name""", (row["id"],)
+                ).fetchall()]
+                track["genres"] = [dict(x) for x in conn.execute(
+                    """SELECT ge.id, ge.name, ge.parent_id, tg.is_primary
+                       FROM track_genres tg JOIN genres ge ON ge.id=tg.genre_id
+                       WHERE tg.track_id=? ORDER BY tg.is_primary DESC, ge.name""", (row["id"],)
+                ).fetchall()]
+                art = conn.execute(
+                    """SELECT aa.source_url FROM track_artworks ta
+                       JOIN artwork_assets aa ON aa.id=ta.artwork_id
+                       WHERE ta.track_id=? AND ta.is_primary=1 LIMIT 1""", (row["id"],)
+                ).fetchone()
+                track["artwork_url"] = art["source_url"] if art else ""
+                track["releases"] = [dict(x) for x in conn.execute(
+                    """SELECT r.public_id, r.title, rt.disc_number, rt.track_number
+                       FROM release_tracks rt JOIN releases r ON r.id=rt.release_id
+                       WHERE rt.track_id=? ORDER BY r.title""", (row["id"],)
+                ).fetchall()]
+            return jsonify({"status": "ok", "item": track})
+        except Exception:
+            current_app.logger.exception("Catalog track detail failed")
+            return _json_error("Не удалось прочитать трек", 500)
+
+    @bp.get("/api/catalog/admin/artists")
+    @admin_required
+    def list_artists():
+        query = (request.args.get("q") or "").strip()[:120]
+        like = f"%{query}%"
+        try:
+            with connect() as conn:
+                rows = conn.execute(
+                    """SELECT id, public_id, name, artist_type, verification_status
+                       FROM artists WHERE (?='' OR name LIKE ? COLLATE NOCASE
+                         OR sort_name LIKE ? COLLATE NOCASE)
+                       ORDER BY name COLLATE NOCASE LIMIT 100""",
+                    (query, like, like),
+                ).fetchall()
+            return jsonify({"status": "ok", "items": [dict(row) for row in rows]})
+        except Exception:
+            current_app.logger.exception("Catalog artist search failed")
+            return _json_error("Не удалось прочитать исполнителей", 500)
+
+    @bp.post("/api/catalog/admin/artists")
+    @admin_required
+    def create_artist():
+        data = request.get_json(silent=True) or {}
+        try:
+            name = _text(data.get("name"), required=True, max_length=200)
+            artist_type = _text(data.get("artist_type") or "unknown")
+            if artist_type not in ARTIST_TYPES:
+                return _json_error("Неизвестный тип исполнителя")
+            description = _text(data.get("description"), max_length=5000)
+            public_id = str(uuid.uuid4())
+            with connect() as conn:
+                cursor = conn.execute(
+                    """INSERT INTO artists (public_id, name, artist_type, description, verification_status)
+                       VALUES (?, ?, ?, ?, 'needs_review')""",
+                    (public_id, name, artist_type, description),
+                )
+                artist_id = int(cursor.lastrowid)
+                _record_edit(conn, "artist", artist_id, "name", None, name, str(g.telegram_user_id))
+                if description:
+                    _record_edit(conn, "artist", artist_id, "description", None, description, str(g.telegram_user_id))
+            return jsonify({"status": "ok", "id": artist_id, "public_id": public_id}), 201
+        except (ValueError, TypeError) as exc:
+            return _json_error(str(exc))
+        except Exception:
+            current_app.logger.exception("Catalog artist creation failed")
+            return _json_error("Не удалось создать исполнителя", 500)
+
+    @bp.get("/api/catalog/admin/genres")
+    @admin_required
+    def list_genres():
+        try:
+            with connect() as conn:
+                rows = conn.execute(
+                    """SELECT ge.id, ge.name, ge.slug, ge.parent_id, parent.name AS parent_name
+                       FROM genres ge LEFT JOIN genres parent ON parent.id=ge.parent_id
+                       ORDER BY COALESCE(parent.name, ge.name) COLLATE NOCASE, ge.name COLLATE NOCASE"""
+                ).fetchall()
+            return jsonify({"status": "ok", "items": [dict(row) for row in rows]})
+        except Exception:
+            current_app.logger.exception("Catalog genre list failed")
+            return _json_error("Не удалось прочитать жанры", 500)
+
+    @bp.post("/api/catalog/admin/genres")
+    @admin_required
+    def create_genre():
+        data = request.get_json(silent=True) or {}
+        try:
+            name = _text(data.get("name"), required=True, max_length=100)
+            supplied_slug = _text(data.get("slug"), max_length=120)
+            slug = supplied_slug or (re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")
+                                     or "genre-" + uuid.uuid4().hex[:10])
+            parent_id = data.get("parent_id")
+            parent_id = int(parent_id) if parent_id not in (None, "") else None
+            with connect() as conn:
+                if parent_id is not None and not conn.execute("SELECT 1 FROM genres WHERE id=?", (parent_id,)).fetchone():
+                    return _json_error("Родительский жанр не найден")
+                cursor = conn.execute(
+                    "INSERT INTO genres (name, slug, parent_id) VALUES (?, ?, ?)",
+                    (name, slug, parent_id),
+                )
+                genre_id = int(cursor.lastrowid)
+            return jsonify({"status": "ok", "id": genre_id}), 201
+        except (ValueError, TypeError) as exc:
+            return _json_error(str(exc))
+        except Exception as exc:
+            if "UNIQUE constraint failed" in str(exc):
+                return _json_error("Такой slug уже существует", 409)
+            current_app.logger.exception("Catalog genre creation failed")
+            return _json_error("Не удалось создать жанр", 500)
+
+    @bp.post("/api/catalog/admin/tracks")
+    @admin_required
+    def create_track():
+        data = request.get_json(silent=True) or {}
+        try:
+            title = _text(data.get("title"), required=True, max_length=300)
+            version_type = _text(data.get("version_type") or "original")
+            if version_type not in TRACK_VERSION_TYPES:
+                return _json_error("Неизвестный тип версии трека")
+            version_label = _text(data.get("version_label"), max_length=200)
+            notes = _text(data.get("notes"), max_length=5000)
+            duration_ms = _duration_ms(data.get("duration_ms"))
+            status_value = _text(data.get("verification_status") or "draft")
+            if status_value not in TRACK_STATUSES:
+                return _json_error("Неизвестный статус проверки")
+            artist_id = data.get("artist_id")
+            artist_id = int(artist_id) if artist_id not in (None, "") else None
+            genre_ids = data.get("genre_ids", [])
+            if not isinstance(genre_ids, list):
+                return _json_error("genre_ids должен быть списком")
+            genre_ids = list(dict.fromkeys(int(x) for x in genre_ids))
+            primary_genre_id = data.get("primary_genre_id")
+            primary_genre_id = int(primary_genre_id) if primary_genre_id not in (None, "") else None
+            if primary_genre_id is not None and primary_genre_id not in genre_ids:
+                return _json_error("Основной жанр должен присутствовать в списке жанров")
+            artwork_url = _text(data.get("artwork_url"), max_length=2000)
+            if artwork_url:
+                artwork_url = _https_url(artwork_url)
+            public_id = str(uuid.uuid4())
+            with connect() as conn:
+                if artist_id is not None and not conn.execute("SELECT 1 FROM artists WHERE id=?", (artist_id,)).fetchone():
+                    return _json_error("Исполнитель не найден")
+                if genre_ids:
+                    placeholders = ",".join("?" for _ in genre_ids)
+                    found = conn.execute(f"SELECT COUNT(*) FROM genres WHERE id IN ({placeholders})", genre_ids).fetchone()[0]
+                    if found != len(genre_ids):
+                        return _json_error("Один из жанров не найден")
+                cursor = conn.execute(
+                    """INSERT INTO tracks
+                       (public_id, title, version_label, version_type, duration_ms, notes, verification_status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (public_id, title, version_label, version_type, duration_ms, notes, status_value),
+                )
+                track_id = int(cursor.lastrowid)
+                if artist_id is not None:
+                    conn.execute("INSERT INTO track_artists (track_id, artist_id, role) VALUES (?, ?, 'primary')",
+                                 (track_id, artist_id))
+                    _record_edit(conn, "track", track_id, "primary_artist_id", None, artist_id, str(g.telegram_user_id))
+                for genre_id in genre_ids:
+                    conn.execute("INSERT INTO track_genres (track_id, genre_id, is_primary) VALUES (?, ?, ?)",
+                                 (track_id, genre_id, 1 if genre_id == primary_genre_id else 0))
+                if artwork_url:
+                    artwork_id = int(conn.execute(
+                        "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, 'user_supplied')",
+                        (str(uuid.uuid4()), artwork_url),
+                    ).lastrowid)
+                    conn.execute("INSERT INTO track_artworks (track_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
+                                 (track_id, artwork_id))
+                _record_edit(conn, "track", track_id, "title", None, title, str(g.telegram_user_id))
+                if version_label:
+                    _record_edit(conn, "track", track_id, "version_label", None, version_label, str(g.telegram_user_id))
+                if notes:
+                    _record_edit(conn, "track", track_id, "notes", None, notes, str(g.telegram_user_id))
+                if genre_ids:
+                    _record_edit(conn, "track", track_id, "genre_ids", None, sorted(genre_ids), str(g.telegram_user_id))
+            return jsonify({"status": "ok", "id": track_id, "public_id": public_id}), 201
+        except (ValueError, TypeError) as exc:
+            return _json_error(str(exc))
+        except Exception:
+            current_app.logger.exception("Catalog track creation failed")
+            return _json_error("Не удалось создать трек", 500)
+
+    @bp.put("/api/catalog/admin/tracks/<public_id>")
+    @admin_required
+    def update_track(public_id: str):
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return _json_error("Ожидается JSON-объект")
+        try:
+            artist_update = "artist_id" in data
+            artist_id = None
+            if artist_update and data.get("artist_id") not in (None, ""):
+                artist_id = int(data.get("artist_id"))
+
+            genre_update = "genre_ids" in data
+            genre_ids = []
+            primary_genre_id = None
+            if genre_update:
+                raw_genres = data.get("genre_ids")
+                if not isinstance(raw_genres, list):
+                    return _json_error("genre_ids должен быть списком")
+                genre_ids = list(dict.fromkeys(int(x) for x in raw_genres))
+                primary_genre_id = data.get("primary_genre_id")
+                primary_genre_id = int(primary_genre_id) if primary_genre_id not in (None, "") else None
+                if primary_genre_id is not None and primary_genre_id not in genre_ids:
+                    return _json_error("Основной жанр должен присутствовать в списке жанров")
+
+            artwork_update = "artwork_url" in data
+            artwork_url = _text(data.get("artwork_url"), max_length=2000) if artwork_update else None
+            if artwork_url:
+                artwork_url = _https_url(artwork_url)
+
+            with connect() as conn:
+                row = conn.execute("SELECT * FROM tracks WHERE public_id=?", (public_id,)).fetchone()
+                if not row:
+                    return _json_error("Трек не найден", 404)
+                track_id = int(row["id"])
+
+                # Validate all referenced entities before changing any rows.
+                if artist_update and artist_id is not None and not conn.execute(
+                    "SELECT 1 FROM artists WHERE id=?", (artist_id,)
+                ).fetchone():
+                    return _json_error("Исполнитель не найден")
+                if genre_update and genre_ids:
+                    placeholders = ",".join("?" for _ in genre_ids)
+                    found = conn.execute(
+                        f"SELECT COUNT(*) FROM genres WHERE id IN ({placeholders})", genre_ids
+                    ).fetchone()[0]
+                    if found != len(genre_ids):
+                        return _json_error("Один из жанров не найден")
+
+                updates = {}
+                if "title" in data:
+                    updates["title"] = _text(data["title"], required=True, max_length=300)
+                if "version_label" in data:
+                    updates["version_label"] = _text(data["version_label"], max_length=200)
+                if "version_type" in data:
+                    value = _text(data["version_type"] or "original")
+                    if value not in TRACK_VERSION_TYPES:
+                        return _json_error("Неизвестный тип версии трека")
+                    updates["version_type"] = value
+                if "duration_ms" in data:
+                    updates["duration_ms"] = _duration_ms(data["duration_ms"])
+                if "notes" in data:
+                    updates["notes"] = _text(data["notes"], max_length=5000)
+                if "verification_status" in data:
+                    value = _text(data["verification_status"])
+                    if value not in TRACK_STATUSES:
+                        return _json_error("Неизвестный статус проверки")
+                    updates["verification_status"] = value
+
+                for field, new_value in updates.items():
+                    _record_edit(conn, "track", track_id, field, row[field], new_value, str(g.telegram_user_id))
+                if updates:
+                    assignments = ", ".join(f"{field}=?" for field in updates)
+                    conn.execute(f"UPDATE tracks SET {assignments}, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",
+                                 (*updates.values(), track_id))
+
+                if artist_update:
+                    previous = conn.execute("SELECT artist_id FROM track_artists WHERE track_id=? AND role='primary'", (track_id,)).fetchone()
+                    old_artist_id = previous["artist_id"] if previous else None
+                    if old_artist_id != artist_id:
+                        _record_edit(conn, "track", track_id, "primary_artist_id", old_artist_id, artist_id, str(g.telegram_user_id))
+                        conn.execute("DELETE FROM track_artists WHERE track_id=? AND role='primary'", (track_id,))
+                        if artist_id is not None:
+                            conn.execute("INSERT INTO track_artists (track_id, artist_id, role) VALUES (?, ?, 'primary')",
+                                         (track_id, artist_id))
+
+                if genre_update:
+                    old_genres = [x["genre_id"] for x in conn.execute("SELECT genre_id FROM track_genres WHERE track_id=? ORDER BY genre_id", (track_id,))]
+                    if old_genres != sorted(genre_ids):
+                        _record_edit(conn, "track", track_id, "genre_ids", old_genres, sorted(genre_ids), str(g.telegram_user_id))
+                        conn.execute("DELETE FROM track_genres WHERE track_id=?", (track_id,))
+                        for genre_id in genre_ids:
+                            conn.execute("INSERT INTO track_genres (track_id, genre_id, is_primary) VALUES (?, ?, ?)",
+                                         (track_id, genre_id, 1 if genre_id == primary_genre_id else 0))
+
+                if artwork_update:
+                    if artwork_url:
+                        existing = conn.execute(
+                            """SELECT aa.id, aa.source_url FROM track_artworks ta
+                               JOIN artwork_assets aa ON aa.id=ta.artwork_id
+                               WHERE ta.track_id=? AND ta.is_primary=1 LIMIT 1""", (track_id,)
+                        ).fetchone()
+                        if existing:
+                            artwork_id = int(existing["id"])
+                            _record_edit(conn, "artwork", artwork_id, "source_url", existing["source_url"], artwork_url, str(g.telegram_user_id))
+                            conn.execute("UPDATE artwork_assets SET source_url=?, rights_status='user_supplied' WHERE id=?",
+                                         (artwork_url, artwork_id))
+                            conn.execute("UPDATE track_artworks SET manually_set=1 WHERE track_id=? AND artwork_id=?",
+                                         (track_id, artwork_id))
+                        else:
+                            artwork_id = int(conn.execute(
+                                "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, 'user_supplied')",
+                                (str(uuid.uuid4()), artwork_url),
+                            ).lastrowid)
+                            conn.execute("INSERT INTO track_artworks (track_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
+                                         (track_id, artwork_id))
+                return jsonify({"status": "ok", "public_id": public_id})
+        except (ValueError, TypeError) as exc:
+            return _json_error(str(exc))
+        except Exception:
+            current_app.logger.exception("Catalog track update failed")
+            return _json_error("Не удалось сохранить изменения трека", 500)
+
+    return bp
