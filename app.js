@@ -728,11 +728,51 @@ document.addEventListener('visibilitychange', function() {
     if (document.hidden) persistDualQueues();
 });
 
+// Keep mobile content below Telegram's own top controls in expanded/fullscreen mode.
+function initializeTelegramContentSafeArea() {
+    var webApp = window.Telegram && window.Telegram.WebApp;
+    if (!webApp) return;
+
+    var root = document.documentElement;
+    function updateContentSafeArea() {
+        var platform = String(webApp.platform || '').toLowerCase();
+        var mobilePlatform = /^(ios|android)/.test(platform);
+        var narrowViewport = false;
+        try {
+            narrowViewport = !!(window.matchMedia && window.matchMedia('(max-width: 600px)').matches);
+        } catch (e) {}
+
+        // Keep desktop layout unchanged. The width fallback covers mobile Telegram Web clients
+        // whose platform identifier is reported as "web".
+        if (!mobilePlatform && !narrowViewport) {
+            root.style.setProperty('--fx-content-safe-top', '0px');
+            return;
+        }
+
+        var topInset = 0;
+        var contentInsetTop = Number(webApp.contentSafeAreaInset && webApp.contentSafeAreaInset.top);
+        var deviceInsetTop = Number(webApp.safeAreaInset && webApp.safeAreaInset.top);
+        if (Number.isFinite(contentInsetTop)) topInset = Math.max(topInset, contentInsetTop);
+        if (Number.isFinite(deviceInsetTop)) topInset = Math.max(topInset, deviceInsetTop);
+
+        root.style.setProperty('--fx-content-safe-top', Math.max(0, topInset) + 'px');
+    }
+
+    updateContentSafeArea();
+
+    if (typeof webApp.onEvent === 'function') {
+        ['contentSafeAreaChanged', 'safeAreaChanged', 'viewportChanged', 'fullscreenChanged'].forEach(function(eventName) {
+            webApp.onEvent(eventName, updateContentSafeArea);
+        });
+    }
+    window.addEventListener('resize', updateContentSafeArea, { passive: true });
+}
+
 function init() {
     initializeLanguagePreference();
     refreshCatalogAdminAccess();
     initializeMediaSessionControls();
-    if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
+    if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); initializeTelegramContentSafeArea(); }
     setTheme(localStorage.getItem('fx_theme') || 'default');
     var savedVol = localStorage.getItem('fx_vol');
 if (savedVol !== null) {

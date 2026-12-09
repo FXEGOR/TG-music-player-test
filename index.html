@@ -10,7 +10,7 @@
         :root { --bg-body: #121212; --bg-card: #1e1e1e; --bg-bar: #222; --accent: #1db954; --text-main: #fff; --text-sub: #a0a0a0; --border: #2c2c2c; }
         body.amoled-theme { --bg-body:#000; --bg-card:#050505; --bg-bar:#000; --accent:#86a4ff; --text-main:#f5f7ff; --text-sub:#858a98; --border:#171717; }
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-        body { background: var(--bg-body); color: var(--text-main); font-family: sans-serif; margin: 0 auto; max-width: 480px; padding: 14px 16px 155px; }
+        body { background: var(--bg-body); color: var(--text-main); font-family: sans-serif; margin: 0 auto; max-width: 480px; padding: calc(14px + var(--fx-content-safe-top, 0px)) 16px 155px; }
         .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; height: 38px; }
         .header h2 { margin: 0; font-size: 22px; }
         .header-actions { display: flex; gap: 8px; }
