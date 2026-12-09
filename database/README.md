@@ -76,7 +76,10 @@ The workbook should be treated as a **staging source**, not imported blindly as 
 - Remixer names are artist credits with the `remixer` role when the relationship is confirmed.
 - Ambiguous versions and identities remain `needs_review` rather than being auto-merged.
 
-## Local verification\n\nRun the initializer tests from the repository root with `python -m unittest discover -s tests`. The helper records the applied schema version and checksum; do not edit the v1 SQL after it has been applied to a real database. Schema changes after deployment must use a new numbered migration.\n\n## v1 does not implement yet
+## Local verification
+
+Run the initializer tests from the repository root with `python -m unittest discover -s tests`. The helper records the applied schema version and checksum; do not edit the v1 SQL after it has been applied to a real database. Schema changes after deployment must use a new numbered migration.
+## v1 does not implement yet
 
 - PythonAnywhere database initialization or migration.
 - Catalog API endpoints or admin editing UI.
