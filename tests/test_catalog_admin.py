@@ -72,6 +72,16 @@ class CatalogAdminArtistTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM artists").fetchone()[0], 1)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM track_artists").fetchone()[0], 2)
 
+    def test_placeholder_artist_values_are_not_created_as_real_artists(self):
+        response = self.client.post("/api/catalog/admin/tracks", json={
+            "title": "Track without a known artist",
+            "artists": [{"name": "Telegram"}],
+        })
+        self.assertEqual(response.status_code, 400)
+        with connect_catalog_db(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM artists").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 0)
+
     def test_update_track_can_add_artist_and_clear_all_artists(self):
         created = self.client.post("/api/catalog/admin/tracks", json={
             "title": "Editable track",
