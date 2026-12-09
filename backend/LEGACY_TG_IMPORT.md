@@ -12,7 +12,7 @@ This standalone importer reads the old \`backups.db\` and writes only to the sep
 - Default execution is a read-only dry-run. A write requires both \`--apply\` and \`--confirm IMPORT-PERSONAL-FX-MEDIA\`.
 - Before any write, the script makes an SQLite online backup of \`catalog.db\` in the same folder.
 - Source rows are idempotent using \`provider='fx_legacy_tg_media'\` plus the original \`tg_media.id\`. Re-running does not create another source for a row already imported.
-- Exact normalized title + primary artist matches reuse one track record and attach distinct audio sources. Ambiguous matches, missing fields, or conflicting Telegram file IDs stop the entire write and must be reviewed.
+- Exact normalized title + primary artist matches reuse one track record and attach distinct audio sources. Placeholder artist values such as `Telegram` / `<unknown>` do not create fake artists; those files remain separate draft tracks until the artist is identified. Ambiguous matches, missing titles/file IDs, or conflicting Telegram file IDs stop the entire write and must be reviewed.
 - Existing track/artist records are not overwritten. New tracks and artists are created as \`needs_review\`.
 - The catalog stores the Telegram \`file_id\` reference needed for a future playback integration. It does not store the Telegram user ID, chat ID, or raw file path. Cover URLs are preserved only when they are HTTPS; image rights remain \`unknown\`.
 
