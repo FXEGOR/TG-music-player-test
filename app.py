@@ -1,0 +1,1615 @@
+# -*- coding: utf-8 -*-
+"""FX Music Player test backend.
+
+This version keeps the existing SQLite data and API payload format, while
+adding Telegram WebApp authentication, safe stream URLs, and additive DB
+migrations. Secrets should live in private_config.py or environment variables.
+"""
+
+from __future__ import annotations
+
+import base64
+import difflib
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import sqlite3
+import time
+import unicodedata
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+from pathlib import Path
+from typing import Any, Dict, Iterable, Optional, Tuple
+from urllib.parse import parse_qsl, urlparse
+
+import requests
+from flask import Flask, Response, g, jsonify, request, stream_with_context
+
+from backend.catalog_admin import create_catalog_admin_blueprint, parse_admin_ids
+from flask_cors import CORS
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+
+try:
+    import private_config  # This file must NOT be committed to GitHub.
+except ImportError:
+    private_config = None
+
+
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = Path(os.environ.get("FX_DB_PATH") or (BASE_DIR / "backups.db"))
+
+
+def _setting(name: str, default: Any = None) -> Any:
+    env_value = os.environ.get(name)
+    if env_value not in (None, ""):
+        return env_value
+    if private_config is not None and hasattr(private_config, name):
+        return getattr(private_config, name)
+    return default
+
+
+BOT_TOKEN = str(_setting("BOT_TOKEN", "") or "").strip()
+APP_SECRET_KEY = str(_setting("APP_SECRET_KEY", "") or "").strip()
+TELEGRAM_WEBHOOK_SECRET = str(_setting("TELEGRAM_WEBHOOK_SECRET", "") or "").strip()
+TELEGRAM_PROXY_URL = str(_setting("TELEGRAM_PROXY_URL", "") or "").strip()
+PA_PROXY_SETTING = _setting("PA_PROXY", None)
+MEDIA_GATEWAY_URL = str(_setting("MEDIA_GATEWAY_URL", "") or "").strip().rstrip("/")
+MEDIA_GATEWAY_SECRET = str(_setting("MEDIA_GATEWAY_SECRET", "") or "").strip()
+CORS_ALLOWED_ORIGINS = _setting("CORS_ALLOWED_ORIGINS", "*")
+
+if isinstance(CORS_ALLOWED_ORIGINS, str):
+    CORS_ALLOWED_ORIGINS = [x.strip() for x in CORS_ALLOWED_ORIGINS.split(",") if x.strip()]
+
+if not APP_SECRET_KEY:
+    # Stable fallback derived from the full private bot token. A dedicated
+    # APP_SECRET_KEY in private_config.py is still preferred.
+    APP_SECRET_KEY = (
+        hmac.new(BOT_TOKEN.encode("utf-8"), b"FX-MusicPlayer-stream-signing-v1", hashlib.sha256).hexdigest()
+        if BOT_TOKEN else "local-development-only-change-before-use"
+    )
+    logger_message = "APP_SECRET_KEY is not set; using a stable key derived from BOT_TOKEN"
+    print(logger_message)
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+CORS(
+    app,
+    resources={r"/api/.*": {"origins": CORS_ALLOWED_ORIGINS}},
+    allow_headers=["Content-Type", "X-Telegram-Init-Data", "Range"],
+    expose_headers=["Content-Length", "Content-Range", "Accept-Ranges", "Server-Timing"],
+    methods=["GET", "POST", "PUT", "OPTIONS", "HEAD"],
+)
+
+logging.basicConfig(level=logging.INFO)
+logger = app.logger
+
+_gateway_url_parts = urlparse(MEDIA_GATEWAY_URL) if MEDIA_GATEWAY_URL else None
+MEDIA_GATEWAY_ENABLED = bool(
+    _gateway_url_parts
+    and _gateway_url_parts.scheme == "https"
+    and _gateway_url_parts.netloc
+    and len(MEDIA_GATEWAY_SECRET) >= 32
+)
+if (MEDIA_GATEWAY_URL or MEDIA_GATEWAY_SECRET) and not MEDIA_GATEWAY_ENABLED:
+    logger.warning(
+        "Media gateway settings are incomplete or invalid; keeping the existing PythonAnywhere stream"
+    )
+
+VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v")
+AUDIO_EXTS = (".mp3", ".m4a", ".ogg", ".oga", ".wav", ".flac", ".aac")
+INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
+STREAM_TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
+DB_SCHEMA_VERSION = 4
+TELEGRAM_GET_MAX_ATTEMPTS = 3
+TELEGRAM_FILE_MAX_ATTEMPTS = 3
+OUTBOX_MAX_ATTEMPTS = 12
+OUTBOX_LEASE_SECONDS = 120
+COVER_NOT_FOUND_TTL_SECONDS = 30 * 24 * 60 * 60
+COVER_ERROR_RETRY_SECONDS = 15 * 60
+COVER_SEARCH_TIMEOUT = (3.5, 5.5)
+
+HTTP_PROXIES = None
+if isinstance(PA_PROXY_SETTING, dict) and PA_PROXY_SETTING:
+    # Supports the existing two-scheme PythonAnywhere proxy configuration.
+    HTTP_PROXIES = PA_PROXY_SETTING
+elif TELEGRAM_PROXY_URL:
+    HTTP_PROXIES = {"http": TELEGRAM_PROXY_URL, "https": TELEGRAM_PROXY_URL}
+
+stream_signer = URLSafeTimedSerializer(APP_SECRET_KEY, salt="fx-tg-media-stream-v1")
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def db_connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(DB_PATH), timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
+    return conn
+
+
+@contextmanager
+def db_session():
+    conn = db_connect()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def backup_database_before_migration() -> Optional[Path]:
+    """Use SQLite's backup API so WAL data is included in the backup."""
+    if not DB_PATH.exists() or DB_PATH.stat().st_size == 0:
+        return None
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = DB_PATH.with_name(f"{DB_PATH.stem}.before_migration_{stamp}{DB_PATH.suffix}")
+    source = sqlite3.connect(str(DB_PATH), timeout=30)
+    target = sqlite3.connect(str(backup_path), timeout=30)
+    try:
+        source.backup(target)
+        target.commit()
+    finally:
+        target.close()
+        source.close()
+    logger.info("SQLite migration backup created: %s", backup_path)
+    return backup_path
+
+
+def table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table_name,)
+    ).fetchone()
+    return row is not None
+
+
+def table_columns(conn: sqlite3.Connection, table_name: str) -> set:
+    if not table_exists(conn, table_name):
+        return set()
+    return {row["name"] for row in conn.execute(f'PRAGMA table_info("{table_name}")')}
+
+
+def add_column_if_missing(
+    conn: sqlite3.Connection, table_name: str, column_name: str, column_sql: str
+) -> None:
+    if column_name not in table_columns(conn, table_name):
+        conn.execute(f'ALTER TABLE "{table_name}" ADD COLUMN {column_sql}')
+        logger.info("Added missing SQLite column %s.%s", table_name, column_name)
+
+
+def telegram_id_from_legacy(value: Any) -> Optional[str]:
+    raw = str(value or "").strip()
+    if raw.isdigit():
+        return raw
+    match = re.fullmatch(r"test_(\d+)", raw)
+    if match:
+        return match.group(1)
+    return None
+
+
+def ensure_user_identity(conn: sqlite3.Connection, telegram_id: str) -> str:
+    """Create the future-proof internal user and Telegram identity mapping."""
+    internal_id = f"tg:{telegram_id}"
+    now = utc_now()
+    conn.execute(
+        "INSERT OR IGNORE INTO users (user_id, created_at, updated_at) VALUES (?, ?, ?)",
+        (internal_id, now, now),
+    )
+    conn.execute(
+        """INSERT OR IGNORE INTO user_identities
+           (provider, provider_user_id, user_id, created_at)
+           VALUES ('telegram', ?, ?, ?)""",
+        (telegram_id, internal_id, now),
+    )
+    conn.execute("UPDATE users SET updated_at=? WHERE user_id=?", (now, internal_id))
+    return internal_id
+
+
+def migrate_legacy_user_identities(conn: sqlite3.Connection) -> None:
+    legacy_ids = set()
+    for table in ("backups", "tg_media", "vk_tokens"):
+        if table_exists(conn, table) and "user_id" in table_columns(conn, table):
+            rows = conn.execute(f'SELECT DISTINCT user_id FROM "{table}"').fetchall()
+            legacy_ids.update(str(row[0]) for row in rows if row[0] is not None)
+        elif table == "vk_tokens" and table_exists(conn, table) and "tg_id" in table_columns(conn, table):
+            rows = conn.execute("SELECT DISTINCT tg_id FROM vk_tokens").fetchall()
+            legacy_ids.update(str(row[0]) for row in rows if row[0] is not None)
+
+    for legacy_id in legacy_ids:
+        telegram_id = telegram_id_from_legacy(legacy_id)
+        if telegram_id:
+            ensure_user_identity(conn, telegram_id)
+
+    # Preserve the Telegram ↔ VK association for accounts that already have a
+    # saved VK token. Conflicting VK IDs are logged, never silently reassigned.
+    if table_exists(conn, "vk_tokens") and {"tg_id", "vk_user_id"}.issubset(table_columns(conn, "vk_tokens")):
+        rows = conn.execute("SELECT tg_id, vk_user_id FROM vk_tokens WHERE vk_user_id IS NOT NULL AND vk_user_id != ''").fetchall()
+        for row in rows:
+            telegram_id = telegram_id_from_legacy(row["tg_id"])
+            vk_user_id = str(row["vk_user_id"])
+            if not telegram_id:
+                continue
+            internal_id = ensure_user_identity(conn, telegram_id)
+            existing = conn.execute(
+                "SELECT user_id FROM user_identities WHERE provider='vk' AND provider_user_id=?",
+                (vk_user_id,),
+            ).fetchone()
+            if existing and existing["user_id"] != internal_id:
+                logger.warning("VK identity %s is associated with more than one legacy Telegram account; not remapping", vk_user_id)
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO user_identities (provider, provider_user_id, user_id, created_at) VALUES ('vk', ?, ?, ?)",
+                (vk_user_id, internal_id, utc_now()),
+            )
+
+
+def init_db() -> None:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+    existing_version = 0
+    if DB_PATH.exists() and DB_PATH.stat().st_size:
+        try:
+            probe = sqlite3.connect(str(DB_PATH), timeout=15)
+            existing_version = int(probe.execute("PRAGMA user_version").fetchone()[0])
+            probe.close()
+        except sqlite3.Error:
+            logger.exception("Could not read SQLite user_version; refusing to migrate")
+            raise
+
+    if DB_PATH.exists() and DB_PATH.stat().st_size and existing_version < DB_SCHEMA_VERSION:
+        backup_database_before_migration()
+
+    conn = db_connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+
+        # Keep all existing tables and records. CREATE IF NOT EXISTS is safe for
+        # already-deployed databases.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS backups (user_id TEXT PRIMARY KEY, data TEXT)"
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS vk_tokens (
+                tg_id TEXT PRIMARY KEY,
+                vk_token TEXT,
+                vk_user_id TEXT
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS tg_media (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT,
+                media_type TEXT,
+                title TEXT,
+                artist TEXT,
+                file_id TEXT,
+                file_path TEXT,
+                cover_url TEXT,
+                thumb_file_id TEXT,
+                thumb_file_path TEXT,
+                created_at TEXT
+            )"""
+        )
+
+        # Repair the old tg_media layout. In the first app.py the comma between
+        # file_id and file_path was missing; SQLite treated the rest as part of
+        # file_id's declared type. We add the real file_path column here.
+        add_column_if_missing(conn, "tg_media", "file_path", "file_path TEXT")
+        add_column_if_missing(conn, "tg_media", "cover_url", "cover_url TEXT")
+        add_column_if_missing(conn, "tg_media", "thumb_file_id", "thumb_file_id TEXT")
+        add_column_if_missing(conn, "tg_media", "thumb_file_path", "thumb_file_path TEXT")
+        add_column_if_missing(conn, "tg_media", "cover_source", "cover_source TEXT")
+        add_column_if_missing(conn, "tg_media", "cover_checked_at", "cover_checked_at TEXT")
+        add_column_if_missing(conn, "tg_media", "cover_lookup_status", "cover_lookup_status TEXT")
+        add_column_if_missing(conn, "tg_media", "created_at", "created_at TEXT")
+        add_column_if_missing(conn, "backups", "updated_at", "updated_at TEXT")
+        add_column_if_missing(conn, "vk_tokens", "updated_at", "updated_at TEXT")
+
+        # Durable Telegram notification queue. Existing user/media tables are untouched.
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS telegram_outbox (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                next_attempt_at TEXT NOT NULL,
+                last_attempt_at TEXT,
+                lease_until TEXT,
+                sent_at TEXT,
+                last_error TEXT
+            )"""
+        )
+
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS users (
+                user_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS user_identities (
+                provider TEXT NOT NULL,
+                provider_user_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (provider, provider_user_id),
+                UNIQUE (user_id, provider),
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            )"""
+        )
+
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tg_media_user_id ON tg_media(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tg_media_file_id ON tg_media(file_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_backups_updated_at ON backups(updated_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_vk_tokens_tg_id ON vk_tokens(tg_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_telegram_outbox_due ON telegram_outbox(status, next_attempt_at)")
+
+        # Timestamp old rows without changing their user data or media IDs.
+        conn.execute("UPDATE tg_media SET created_at=? WHERE created_at IS NULL", (utc_now(),))
+        conn.execute("UPDATE backups SET updated_at=? WHERE updated_at IS NULL", (utc_now(),))
+        conn.execute("UPDATE vk_tokens SET updated_at=? WHERE updated_at IS NULL", (utc_now(),))
+
+        migrate_legacy_user_identities(conn)
+        conn.execute(f"PRAGMA user_version = {DB_SCHEMA_VERSION}")
+        conn.commit()
+        logger.info("SQLite schema is ready (version %s)", DB_SCHEMA_VERSION)
+    except Exception:
+        conn.rollback()
+        logger.exception("Database migration failed; transaction rolled back")
+        raise
+    finally:
+        conn.close()
+
+
+init_db()
+
+
+def validate_telegram_init_data(raw_init_data: str) -> Optional[Dict[str, Any]]:
+    """Validate Telegram Mini App initData using the bot-token HMAC scheme."""
+    if not BOT_TOKEN or not raw_init_data:
+        return None
+
+    try:
+        pairs = parse_qsl(raw_init_data, keep_blank_values=True, strict_parsing=True)
+        data = {}
+        for key, value in pairs:
+            if key in data:  # Reject ambiguous duplicate fields.
+                return None
+            data[key] = value
+
+        received_hash = data.pop("hash", None)
+        # For bot-token validation, the data-check-string contains all fields
+        # except `hash`, including any optional fields added by Telegram.
+        if not received_hash:
+            return None
+
+        auth_date_raw = data.get("auth_date")
+        if not auth_date_raw or not auth_date_raw.isdigit():
+            return None
+        auth_date = int(auth_date_raw)
+        now = int(time.time())
+        if auth_date > now + 60 or now - auth_date > INIT_DATA_MAX_AGE_SECONDS:
+            return None
+
+        check_string = "\n".join(f"{key}={value}" for key, value in sorted(data.items()))
+        secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode("utf-8"), hashlib.sha256).digest()
+        calculated_hash = hmac.new(
+            secret_key, check_string.encode("utf-8"), hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(calculated_hash, received_hash):
+            return None
+
+        user_raw = data.get("user")
+        if not user_raw:
+            return None
+        user = json.loads(user_raw)
+        if not isinstance(user, dict) or not user.get("id"):
+            return None
+        return user
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def require_telegram_user(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        raw_init_data = request.headers.get("X-Telegram-Init-Data", "")
+        user = validate_telegram_init_data(raw_init_data)
+        if not user:
+            return jsonify({"status": "error", "code": "UNAUTHORIZED", "message": "Откройте приложение через Telegram"}), 401
+
+        g.telegram_user = user
+        g.telegram_user_id = str(user["id"])
+        try:
+            with db_session() as conn:
+                ensure_user_identity(conn, g.telegram_user_id)
+        except sqlite3.Error:
+            logger.exception("Could not register Telegram user")
+            return jsonify({"status": "error", "message": "Ошибка базы данных"}), 500
+
+        return func(*args, **kwargs)
+
+    return wrapper
+
+
+# The catalogue uses a separate SQLite file; backups.db and its API remain unchanged.
+CATALOG_DB_PATH = Path(str(_setting("FX_CATALOG_DB_PATH") or (BASE_DIR / "data" / "catalog.db")))
+app.register_blueprint(create_catalog_admin_blueprint(
+    require_telegram_user=require_telegram_user,
+    admin_ids_provider=lambda: parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", "")),
+    database_path=CATALOG_DB_PATH,
+))
+
+
+def expected_legacy_user_ids(telegram_id: str) -> set:
+    return {str(telegram_id), f"test_{telegram_id}"}
+
+
+def ensure_requested_user_matches(user_id: str) -> bool:
+    return str(user_id) in expected_legacy_user_ids(g.telegram_user_id)
+
+
+def _normalise_backup_data(data: Any) -> Tuple[Optional[str], Optional[str]]:
+    if data is None:
+        return None, "Нет данных"
+    try:
+        if isinstance(data, str):
+            parsed = json.loads(data)
+        else:
+            parsed = data
+        if not isinstance(parsed, (dict, list)):
+            return None, "Неверный формат данных"
+        return json.dumps(parsed, ensure_ascii=False, separators=(",", ":")), None
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None, "Данные должны быть корректным JSON"
+
+
+def _backup_row_for_user(conn: sqlite3.Connection, telegram_id: str):
+    keys = [f"test_{telegram_id}", telegram_id]
+    placeholders = ",".join("?" for _ in keys)
+    return conn.execute(
+        f"SELECT user_id, data FROM backups WHERE user_id IN ({placeholders}) "
+        "ORDER BY CASE user_id WHEN ? THEN 0 ELSE 1 END LIMIT 1",
+        (*keys, f"test_{telegram_id}"),
+    ).fetchone()
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    try:
+        with db_session() as conn:
+            pending = conn.execute("SELECT COUNT(*) FROM telegram_outbox WHERE status='pending'").fetchone()[0]
+            uncertain = conn.execute("SELECT COUNT(*) FROM telegram_outbox WHERE status='uncertain'").fetchone()[0]
+    except sqlite3.Error:
+        pending, uncertain = None, None
+    return jsonify({
+        "status": "ok",
+        "db_schema": DB_SCHEMA_VERSION,
+        "telegram_outbox_pending": pending,
+        "telegram_outbox_uncertain": uncertain,
+    })
+
+
+@app.route("/api/save", methods=["POST"])
+@require_telegram_user
+def save_backup():
+    req_data = request.get_json(silent=True) or {}
+    if not isinstance(req_data, dict):
+        return jsonify({"status": "error", "message": "Ожидается JSON-объект"}), 400
+
+    supplied_user_id = req_data.get("user_id")
+    if supplied_user_id and not ensure_requested_user_matches(str(supplied_user_id)):
+        return jsonify({"status": "error", "code": "USER_MISMATCH", "message": "ID пользователя не совпадает"}), 403
+
+    data_text, error = _normalise_backup_data(req_data.get("data"))
+    if error:
+        return jsonify({"status": "error", "message": error}), 400
+    if len(data_text.encode("utf-8")) > 4 * 1024 * 1024:
+        return jsonify({"status": "error", "message": "Резервная копия слишком большая"}), 413
+
+    legacy_key = f"test_{g.telegram_user_id}"
+    now = utc_now()
+    try:
+        with db_session() as conn:
+            conn.execute(
+                """INSERT INTO backups (user_id, data, updated_at) VALUES (?, ?, ?)
+                   ON CONFLICT(user_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at""",
+                (legacy_key, data_text, now),
+            )
+    except sqlite3.Error:
+        logger.exception("Backup save failed for Telegram user %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось сохранить данные"}), 500
+
+    return jsonify({"status": "ok", "message": "Сохранено", "updated_at": now})
+
+
+@app.route("/api/get/<user_id>", methods=["GET"])
+@require_telegram_user
+def get_backup(user_id: str):
+    if not ensure_requested_user_matches(user_id):
+        return jsonify({"status": "error", "code": "USER_MISMATCH", "message": "ID пользователя не совпадает"}), 403
+
+    try:
+        with db_session() as conn:
+            row = _backup_row_for_user(conn, g.telegram_user_id)
+    except sqlite3.Error:
+        logger.exception("Backup read failed for Telegram user %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось прочитать данные"}), 500
+
+    if row:
+        # Keep `data` as a JSON string for compatibility with the current app.js.
+        # The updated client accepts both JSON strings and JSON objects.
+        return jsonify({"status": "ok", "data": row["data"]})
+    return jsonify({"status": "error", "message": "Не найдено"}), 404
+
+
+def _retry_delay(attempt: int) -> float:
+    """Short bounded delay for safe Telegram GET retries."""
+    return min(0.6 * (2 ** max(0, attempt - 1)), 2.4)
+
+
+def telegram_request(
+    method: str,
+    *,
+    http_method="GET",
+    params=None,
+    json_body=None,
+    stream=False,
+    headers=None,
+    timeout=(5, 12),
+    max_attempts=None,
+):
+    """Call the Bot API. GET requests are retried; POST is not retried here."""
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN is not configured")
+
+    method_upper = http_method.upper()
+    request_fn = requests.post if method_upper == "POST" else requests.get
+    attempts = max_attempts if max_attempts is not None else (TELEGRAM_GET_MAX_ATTEMPTS if method_upper == "GET" else 1)
+    attempts = max(1, int(attempts))
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    transient_statuses = {429, 500, 502, 503, 504}
+
+    for attempt in range(1, attempts + 1):
+        try:
+            response = request_fn(
+                url,
+                params=params,
+                json=json_body,
+                headers=headers,
+                proxies=HTTP_PROXIES,
+                timeout=timeout,
+                stream=stream,
+            )
+            if method_upper == "GET" and response.status_code in transient_statuses and attempt < attempts:
+                status = response.status_code
+                response.close()
+                logger.warning("Telegram %s returned HTTP %s; retry %s/%s", method, status, attempt, attempts)
+                time.sleep(_retry_delay(attempt))
+                continue
+            return response
+        except requests.RequestException as exc:
+            if method_upper != "GET" or attempt >= attempts:
+                raise
+            # Do not log the exception text: requests may include the bot-token URL.
+            logger.warning("Telegram %s GET failed (%s); retry %s/%s", method, type(exc).__name__, attempt, attempts)
+            time.sleep(_retry_delay(attempt))
+
+    raise requests.RequestException(f"Telegram {method} request failed after retries")
+
+
+def telegram_file_request(url: str, *, headers=None, stream=True, is_head=False, timeout=(6, 45), max_attempts=None):
+    """Retry opening Telegram file URLs before response headers are returned."""
+    attempts = max_attempts or TELEGRAM_FILE_MAX_ATTEMPTS
+    request_fn = requests.head if is_head else requests.get
+    transient_statuses = {429, 500, 502, 503, 504}
+
+    for attempt in range(1, attempts + 1):
+        try:
+            response = request_fn(
+                url,
+                headers=headers,
+                proxies=HTTP_PROXIES,
+                timeout=timeout,
+                stream=(stream and not is_head),
+            )
+            if response.status_code in transient_statuses and attempt < attempts:
+                status = response.status_code
+                response.close()
+                logger.warning("Telegram file endpoint returned HTTP %s; retry %s/%s", status, attempt, attempts)
+                time.sleep(_retry_delay(attempt))
+                continue
+            return response
+        except requests.RequestException as exc:
+            if attempt >= attempts:
+                raise
+            # Never log a traceback containing the Bot API file URL (it contains BOT_TOKEN).
+            logger.warning("Telegram file connection failed (%s); retry %s/%s", type(exc).__name__, attempt, attempts)
+            time.sleep(_retry_delay(attempt))
+
+    raise requests.RequestException("Telegram file request failed after retries")
+
+
+def fetch_tg_file_path(file_id: str, *, attempts: int = TELEGRAM_GET_MAX_ATTEMPTS) -> Optional[str]:
+    if not file_id:
+        return None
+    try:
+        response = telegram_request(
+            "getFile",
+            params={"file_id": file_id},
+            timeout=(5, 12),
+            max_attempts=attempts,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("ok"):
+            return payload["result"].get("file_path")
+        logger.warning("Telegram getFile returned API error: %s", payload.get("description", "unknown"))
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        # Avoid logger.exception here because the exception URL may contain BOT_TOKEN.
+        logger.warning("Telegram getFile failed (%s)", type(exc).__name__)
+    return None
+
+
+def _outbox_next_time(delay_seconds: int) -> str:
+    return (datetime.now(timezone.utc) + timedelta(seconds=max(1, delay_seconds))).isoformat(timespec="seconds")
+
+
+def _outbox_backoff_seconds(attempts: int) -> int:
+    return min(30 * (2 ** max(0, attempts - 1)), 3600)
+
+
+def _update_outbox_after_failure(outbox_id: int, attempts: int, error_code: str, *, retry_after=None, uncertain=False) -> str:
+    if uncertain:
+        status = "uncertain"
+        next_attempt = utc_now()
+    elif attempts >= OUTBOX_MAX_ATTEMPTS:
+        status = "failed"
+        next_attempt = utc_now()
+    else:
+        status = "pending"
+        delay = int(retry_after) if retry_after else _outbox_backoff_seconds(attempts)
+        next_attempt = _outbox_next_time(min(max(delay, 1), 86400))
+
+    with db_session() as conn:
+        conn.execute(
+            """UPDATE telegram_outbox
+               SET status=?, next_attempt_at=?, last_error=?, lease_until=NULL
+               WHERE id=?""",
+            (status, next_attempt, str(error_code)[:240], outbox_id),
+        )
+    logger.warning("Telegram outbox item %s is %s (attempt %s/%s; %s)", outbox_id, status, attempts, OUTBOX_MAX_ATTEMPTS, error_code)
+    return status
+
+
+def _deliver_outbox_item(outbox_id: int, *, force=False) -> str:
+    now = utc_now()
+    lease_until = _outbox_next_time(OUTBOX_LEASE_SECONDS)
+
+    # Claim the row atomically so a web request and a scheduled worker do not
+    # normally send the same message at the same time.
+    with db_session() as conn:
+        row = conn.execute(
+            """SELECT * FROM telegram_outbox
+               WHERE id=? AND (
+                   (status='pending' AND (?=1 OR next_attempt_at<=?))
+                   OR (status='sending' AND lease_until IS NOT NULL AND lease_until<=?)
+               )""",
+            (outbox_id, 1 if force else 0, now, now),
+        ).fetchone()
+        if not row:
+            return "not_due"
+        attempts = int(row["attempts"] or 0) + 1
+        conn.execute(
+            """UPDATE telegram_outbox
+               SET status='sending', attempts=?, last_attempt_at=?, lease_until=?
+               WHERE id=?""",
+            (attempts, now, lease_until, outbox_id),
+        )
+        chat_id = row["chat_id"]
+        message_text = row["text"]
+
+    if not BOT_TOKEN:
+        return _update_outbox_after_failure(outbox_id, attempts, "BOT_TOKEN_NOT_CONFIGURED")
+
+    try:
+        response = telegram_request(
+            "sendMessage",
+            http_method="POST",
+            json_body={"chat_id": chat_id, "text": message_text},
+            timeout=(4, 8),
+            max_attempts=1,
+        )
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {}
+
+        if response.ok and payload.get("ok"):
+            with db_session() as conn:
+                conn.execute(
+                    """UPDATE telegram_outbox
+                       SET status='sent', sent_at=?, last_error=NULL, lease_until=NULL
+                       WHERE id=?""",
+                    (utc_now(), outbox_id),
+                )
+            logger.info("Telegram outbox item %s sent", outbox_id)
+            return "sent"
+
+        status_code = response.status_code
+        description = payload.get("description") or f"HTTP_{status_code}"
+        if status_code in (400, 401, 403, 404):
+            with db_session() as conn:
+                conn.execute(
+                    """UPDATE telegram_outbox SET status='failed', last_error=?, lease_until=NULL WHERE id=?""",
+                    (str(description)[:240], outbox_id),
+                )
+            logger.warning("Telegram outbox item %s permanently rejected (HTTP %s)", outbox_id, status_code)
+            return "failed"
+
+        retry_after = None
+        if status_code == 429:
+            retry_after = ((payload.get("parameters") or {}).get("retry_after"))
+        return _update_outbox_after_failure(outbox_id, attempts, f"HTTP_{status_code}: {description}", retry_after=retry_after)
+
+    except requests.exceptions.ReadTimeout:
+        # Telegram may have accepted the message but the response was lost.
+        # Do not auto-retry this ambiguous case, to avoid duplicate replies.
+        return _update_outbox_after_failure(outbox_id, attempts, "READ_TIMEOUT_DELIVERY_UNKNOWN", uncertain=True)
+    except (requests.exceptions.ProxyError, requests.exceptions.ConnectTimeout, requests.exceptions.ConnectionError) as exc:
+        # A failed proxy CONNECT / connection means the request did not reach
+        # Telegram; it is safe to retry later from the durable queue.
+        return _update_outbox_after_failure(outbox_id, attempts, type(exc).__name__)
+    except requests.RequestException as exc:
+        return _update_outbox_after_failure(outbox_id, attempts, type(exc).__name__, uncertain=True)
+
+
+def process_pending_telegram_outbox(*, limit: int = 20, force: bool = False, only_id: Optional[int] = None) -> Dict[str, int]:
+    """Attempt delivery of due queued replies. Safe to run from a task or CLI worker."""
+    now = utc_now()
+    with db_session() as conn:
+        if only_id is not None:
+            rows = conn.execute("SELECT id FROM telegram_outbox WHERE id=?", (only_id,)).fetchall()
+        else:
+            if force:
+                rows = conn.execute(
+                    """SELECT id FROM telegram_outbox
+                       WHERE status='pending' OR (status='sending' AND lease_until<=?)
+                       ORDER BY id LIMIT ?""",
+                    (now, max(1, min(int(limit), 100))),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """SELECT id FROM telegram_outbox
+                       WHERE (status='pending' AND next_attempt_at<=?)
+                          OR (status='sending' AND lease_until<=?)
+                       ORDER BY id LIMIT ?""",
+                    (now, now, max(1, min(int(limit), 100))),
+                ).fetchall()
+
+    counts = {"attempted": 0, "sent": 0, "pending": 0, "failed": 0, "uncertain": 0, "not_due": 0}
+    for row in rows:
+        result = _deliver_outbox_item(int(row["id"]), force=force or only_id is not None)
+        counts["attempted"] += result != "not_due"
+        if result in counts:
+            counts[result] += 1
+    return counts
+
+def enqueue_tg_msg(chat_id: Any, text: str) -> Optional[int]:
+    if not BOT_TOKEN:
+        logger.error("BOT_TOKEN is not configured; Telegram reply was not queued")
+        return None
+    with db_session() as conn:
+        cursor = conn.execute(
+            """INSERT INTO telegram_outbox
+               (chat_id, text, status, attempts, created_at, next_attempt_at)
+               VALUES (?, ?, 'pending', 0, ?, ?)""",
+            (str(chat_id), str(text), utc_now(), utc_now()),
+        )
+        outbox_id = int(cursor.lastrowid)
+    logger.info("Telegram reply queued as outbox item %s", outbox_id)
+    return outbox_id
+
+
+def _stream_token(kind: str, media_id: int, telegram_id: str) -> str:
+    return stream_signer.dumps({"kind": kind, "media_id": int(media_id), "telegram_id": telegram_id})
+
+
+def _media_gateway_stream_url(
+    media_id: int,
+    telegram_id: str,
+    file_id: Optional[str],
+    file_path: Optional[str],
+    media_type: str,
+) -> Optional[str]:
+    """Create a short-lived HMAC URL for the Cloudflare media gateway.
+
+    The gateway receives only a Telegram file_id/path and signed claims. The
+    Telegram bot token remains a secret on the server side (PythonAnywhere and
+    Cloudflare Worker secrets); it is never included in the URL.
+    """
+    if not MEDIA_GATEWAY_ENABLED or not file_id:
+        return None
+
+    payload = {
+        "v": 1,
+        "mid": int(media_id),
+        "uid": str(telegram_id),
+        "fid": str(file_id),
+        "fp": str(file_path or ""),
+        "typ": str(media_type or "tg_audio"),
+        "exp": int(time.time()) + STREAM_TOKEN_MAX_AGE_SECONDS,
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload_part = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    signature = hmac.new(
+        MEDIA_GATEWAY_SECRET.encode("utf-8"), payload_part.encode("ascii"), hashlib.sha256
+    ).hexdigest()
+    return f"{MEDIA_GATEWAY_URL}/stream/{int(media_id)}?p={payload_part}&s={signature}"
+
+
+def _verify_stream_token(token: str, kind: str, media_id: int):
+    try:
+        payload = stream_signer.loads(token, max_age=STREAM_TOKEN_MAX_AGE_SECONDS)
+        if payload.get("kind") != kind or int(payload.get("media_id", -1)) != int(media_id):
+            return None
+        telegram_id = str(payload.get("telegram_id") or "")
+        if not telegram_id.isdigit():
+            return None
+        return telegram_id
+    except (BadSignature, SignatureExpired, ValueError, TypeError):
+        return None
+
+
+def _media_owner_matches(row, telegram_id: str) -> bool:
+    return str(row["user_id"]) in expected_legacy_user_ids(telegram_id)
+
+
+def _valid_external_cover(url: Optional[str]) -> Optional[str]:
+    if not url:
+        return None
+    try:
+        parsed = urlparse(str(url))
+        if parsed.scheme != "https" or not parsed.netloc:
+            return None
+        host = (parsed.hostname or "").lower()
+        if "telegram.org" in host or (BOT_TOKEN and BOT_TOKEN in str(url)):
+            return None
+        return str(url)
+    except Exception:
+        return None
+
+
+def _normalise_cover_text(value: Any) -> str:
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold().strip()
+    text = re.sub(r"\.(mp3|m4a|ogg|oga|wav|flac|aac|mp4|webm|mov|m4v)$", "", text)
+    text = re.sub(r"[^\w]+", " ", text, flags=re.UNICODE)
+    return " ".join(text.split())
+
+
+def _cover_similarity(left: Any, right: Any) -> float:
+    a = _normalise_cover_text(left)
+    b = _normalise_cover_text(right)
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    if len(a) >= 4 and (a in b or b in a):
+        return 0.88
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def _meaningful_cover_artist(artist: Any) -> str:
+    value = str(artist or "").strip()
+    placeholders = {"telegram", "видео тг", "видео telegram", "unknown", "неизвестный исполнитель"}
+    return "" if value.casefold() in placeholders else value
+
+
+def _cover_candidate_matches(title: str, artist: str, candidate_titles, candidate_artist: str) -> bool:
+    title_score = max((_cover_similarity(title, item) for item in candidate_titles if item), default=0.0)
+    expected_artist = _meaningful_cover_artist(artist)
+    if expected_artist:
+        artist_score = _cover_similarity(expected_artist, candidate_artist)
+        return artist_score >= 0.72 and title_score >= 0.58
+    return title_score >= 0.84
+
+
+def _large_cover_from_itunes(title: str, artist: str):
+    query = " ".join(part for part in (_meaningful_cover_artist(artist), title) if part)
+    response = requests.get(
+        "https://itunes.apple.com/search",
+        params={"term": query, "media": "music", "entity": "song", "limit": 10},
+        proxies=HTTP_PROXIES,
+        timeout=COVER_SEARCH_TIMEOUT,
+    )
+    response.raise_for_status()
+    for item in response.json().get("results", []):
+        candidate_artist = item.get("artistName") or ""
+        if not _cover_candidate_matches(
+            title,
+            artist,
+            [item.get("trackName"), item.get("collectionName")],
+            candidate_artist,
+        ):
+            continue
+        artwork = item.get("artworkUrl600") or item.get("artworkUrl100") or ""
+        if artwork:
+            artwork = re.sub(r"\d+x\d+bb", "600x600bb", artwork)
+            valid = _valid_external_cover(artwork)
+            if valid:
+                return valid
+    return None
+
+
+def _large_cover_from_deezer(title: str, artist: str):
+    query = " ".join(part for part in (_meaningful_cover_artist(artist), title) if part)
+    response = requests.get(
+        "https://api.deezer.com/search/track",
+        params={"q": query, "limit": 10},
+        proxies=HTTP_PROXIES,
+        timeout=COVER_SEARCH_TIMEOUT,
+    )
+    response.raise_for_status()
+    for item in response.json().get("data", []):
+        candidate_artist = (item.get("artist") or {}).get("name") or ""
+        if not _cover_candidate_matches(title, artist, [item.get("title")], candidate_artist):
+            continue
+        album = item.get("album") or {}
+        cover = album.get("cover_xl") or album.get("cover_big") or album.get("cover_medium") or ""
+        valid = _valid_external_cover(cover)
+        if valid:
+            return valid
+    return None
+
+
+def _large_cover_from_musicbrainz(title: str, artist: str):
+    safe_title = str(title or "").replace('"', " ").strip()
+    query = f'recording:"{safe_title}"'
+    expected_artist = _meaningful_cover_artist(artist)
+    if expected_artist:
+        query += f' AND artist:"{expected_artist.replace(chr(34), " ").strip()}"'
+    response = requests.get(
+        "https://musicbrainz.org/ws/2/recording/",
+        params={"query": query, "fmt": "json", "limit": 8},
+        headers={"User-Agent": "FXMusicPlayer/2.2 (cute1world@pythonanywhere.com)"},
+        proxies=HTTP_PROXIES,
+        timeout=COVER_SEARCH_TIMEOUT,
+    )
+    response.raise_for_status()
+    for recording in response.json().get("recordings", []):
+        credits = recording.get("artist-credit") or []
+        candidate_artist = " ".join(
+            str(part.get("name") or (part.get("artist") or {}).get("name") or "")
+            for part in credits if isinstance(part, dict)
+        ).strip()
+        if not _cover_candidate_matches(title, artist, [recording.get("title")], candidate_artist):
+            continue
+        for release in recording.get("releases") or []:
+            release_id = release.get("id")
+            if release_id:
+                return f"https://coverartarchive.org/release/{release_id}/front-500"
+    return None
+
+
+def _find_large_cover(title: str, artist: str):
+    """Return (cover_url, source, any_provider_responded). Never download image bytes."""
+    if len(_normalise_cover_text(title)) < 2:
+        return None, None, True
+
+    providers = (
+        ("iTunes", _large_cover_from_itunes),
+        ("Deezer", _large_cover_from_deezer),
+        ("MusicBrainz / Cover Art Archive", _large_cover_from_musicbrainz),
+    )
+    any_provider_responded = False
+    for source, lookup in providers:
+        try:
+            result = lookup(title, artist)
+            any_provider_responded = True
+            if result:
+                return result, source, True
+        except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+            # Do not log request URLs or response bodies; keep the token private.
+            logger.warning("Large-cover lookup via %s failed (%s)", source, type(exc).__name__)
+    return None, None, any_provider_responded
+
+
+def _cover_lookup_recent(checked_at: Optional[str], status: Optional[str]) -> bool:
+    if not checked_at:
+        return False
+    try:
+        checked = datetime.fromisoformat(checked_at)
+        if checked.tzinfo is None:
+            checked = checked.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - checked.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        return False
+    ttl = COVER_NOT_FOUND_TTL_SECONDS if status == "not_found" else COVER_ERROR_RETRY_SECONDS
+    return age < ttl
+
+
+@app.route("/api/media-cover-large/<int:media_id>", methods=["GET"])
+@require_telegram_user
+def resolve_large_media_cover(media_id: int):
+    """Resolve and cache a high-resolution external cover only when full player opens."""
+    try:
+        with db_session() as conn:
+            row = conn.execute(
+                """SELECT user_id, media_type, title, artist, cover_url,
+                          cover_source, cover_checked_at, cover_lookup_status
+                   FROM tg_media WHERE id=?""",
+                (media_id,),
+            ).fetchone()
+        if not row or not _media_owner_matches(row, g.telegram_user_id):
+            return jsonify({"status": "error", "message": "Запись не найдена"}), 404
+
+        existing_cover = _valid_external_cover(row["cover_url"])
+        if existing_cover:
+            return jsonify({
+                "status": "ok", "cover_large": existing_cover,
+                "source": row["cover_source"], "cached": True,
+            })
+
+        if row["media_type"] != "tg_audio":
+            return jsonify({"status": "ok", "cover_large": None, "cached": True})
+
+        if _cover_lookup_recent(row["cover_checked_at"], row["cover_lookup_status"]):
+            return jsonify({
+                "status": "ok", "cover_large": None,
+                "cached": True, "lookup_status": row["cover_lookup_status"],
+            })
+
+        cover_url, source, provider_responded = _find_large_cover(row["title"] or "", row["artist"] or "")
+        status = "found" if cover_url else ("not_found" if provider_responded else "error")
+        with db_session() as conn:
+            conn.execute(
+                """UPDATE tg_media
+                   SET cover_url=?, cover_source=?, cover_checked_at=?, cover_lookup_status=?
+                   WHERE id=?""",
+                (cover_url, source, utc_now(), status, media_id),
+            )
+        return jsonify({
+            "status": "ok", "cover_large": cover_url,
+            "source": source, "cached": False, "lookup_status": status,
+        })
+    except sqlite3.Error:
+        logger.exception("Large-cover lookup database operation failed for media %s", media_id)
+        return jsonify({"status": "error", "message": "Ошибка базы данных"}), 500
+
+
+@app.route("/api/tg_media/<user_id>", methods=["GET"])
+@require_telegram_user
+def get_tg_media(user_id: str):
+    if not ensure_requested_user_matches(user_id):
+        return jsonify({"status": "error", "code": "USER_MISMATCH", "message": "ID пользователя не совпадает"}), 403
+
+    keys = sorted(expected_legacy_user_ids(g.telegram_user_id))
+    placeholders = ",".join("?" for _ in keys)
+    try:
+        with db_session() as conn:
+            rows = conn.execute(
+                f"""SELECT id, media_type, title, artist, file_id, file_path,
+                           cover_url, thumb_file_id, thumb_file_path, cover_source
+                    FROM tg_media WHERE user_id IN ({placeholders}) ORDER BY id DESC""",
+                keys,
+            ).fetchall()
+    except sqlite3.Error:
+        logger.exception("Telegram media list failed for user %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось получить медиатеку"}), 500
+
+    base_url = request.url_root.rstrip("/")
+    items = []
+    for row in rows:
+        media_id = int(row["id"])
+        cover_token = _stream_token("cover", media_id, g.telegram_user_id)
+        gateway_stream_url = _media_gateway_stream_url(
+            media_id,
+            g.telegram_user_id,
+            row["file_id"],
+            row["file_path"],
+            row["media_type"],
+        )
+        if gateway_stream_url:
+            stream_url = gateway_stream_url
+        else:
+            stream_token = _stream_token("stream", media_id, g.telegram_user_id)
+            stream_url = f"{base_url}/api/stream/{media_id}?token={stream_token}"
+        cover_small = None
+        if row["thumb_file_id"] or row["thumb_file_path"]:
+            cover_small = f"{base_url}/api/media-cover/{media_id}?token={cover_token}"
+        else:
+            # Older records without a Telegram thumbnail keep their saved external cover.
+            cover_small = _valid_external_cover(row["cover_url"])
+        cover_large = _valid_external_cover(row["cover_url"])
+
+        items.append({
+            "id": media_id,
+            "type": row["media_type"],
+            "title": row["title"],
+            "artist": row["artist"],
+            "file_id": row["file_id"],  # Legacy field; not used in stream URLs.
+            "cover": cover_small,  # Backward-compatible small-cover field.
+            "cover_small": cover_small,
+            "cover_large": cover_large,
+            "cover_source": row["cover_source"],
+            "stream_url": stream_url,
+        })
+
+    return jsonify({"status": "ok", "items": items})
+
+
+def _get_or_refresh_file_path(media_id: int, telegram_id: str):
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM tg_media WHERE id=?", (media_id,)).fetchone()
+        if not row or not _media_owner_matches(row, telegram_id):
+            return None, None
+        file_id = row["file_id"]
+        file_path = row["file_path"]
+
+    if not file_path:
+        file_path = fetch_tg_file_path(file_id)
+        if file_path:
+            with db_session() as conn:
+                conn.execute("UPDATE tg_media SET file_path=? WHERE id=?", (file_path, media_id))
+    return file_id, file_path
+
+
+def _proxy_telegram_file(media_id: int, telegram_id: str, *, is_head: bool = False):
+    stream_started_at = time.monotonic()
+    file_id, file_path = _get_or_refresh_file_path(media_id, telegram_id)
+    if not file_id:
+        return None, ("File not found", 404)
+    if not file_path:
+        return None, ("Telegram file path unavailable", 502)
+
+    range_header = request.headers.get("Range")
+
+    def make_request(path: str):
+        url = f"https://api.telegram.org/file/bot{BOT_TOKEN}/{path}"
+        headers = {}
+        if range_header:
+            headers["Range"] = range_header
+        return telegram_file_request(
+            url,
+            headers=headers,
+            stream=not is_head,
+            is_head=is_head,
+            timeout=(8, 90 if not is_head else 30),
+        )
+
+    try:
+        upstream = make_request(file_path)
+        # Telegram file URLs are time-limited. Refresh once if an old path fails.
+        if upstream.status_code in (400, 401, 403, 404):
+            upstream.close()
+            refreshed_path = fetch_tg_file_path(file_id)
+            if refreshed_path:
+                with db_session() as conn:
+                    conn.execute("UPDATE tg_media SET file_path=? WHERE id=?", (refreshed_path, media_id))
+                upstream = make_request(refreshed_path)
+        if upstream.status_code not in (200, 206, 416):
+            status = upstream.status_code
+            upstream.close()
+            logger.warning("Telegram file server returned HTTP %s for media_id=%s", status, media_id)
+            return None, ("Unable to retrieve Telegram media", 502)
+        upstream._fx_stream_started_at = stream_started_at
+        upstream._fx_headers_at = time.monotonic()
+        open_ms = int((upstream._fx_headers_at - stream_started_at) * 1000)
+        logger.info(
+            "Telegram stream headers media_id=%s status=%s open_ms=%s range=%s",
+            media_id, upstream.status_code, open_ms, bool(range_header)
+        )
+        return upstream, None
+    except requests.RequestException as exc:
+        # Do not log request tracebacks here: the upstream URL contains BOT_TOKEN.
+        logger.warning("Telegram media streaming request failed (%s)", type(exc).__name__)
+        return None, ("Telegram media is temporarily unavailable", 502)
+
+
+def _forward_file_response(upstream, media_type: str, *, is_head: bool = False, media_id: Optional[int] = None):
+    headers = {
+        "Accept-Ranges": upstream.headers.get("Accept-Ranges", "bytes"),
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    for name in ("Content-Length", "Content-Range"):
+        if upstream.headers.get(name):
+            headers[name] = upstream.headers[name]
+
+    started_at = getattr(upstream, "_fx_stream_started_at", None)
+    headers_at = getattr(upstream, "_fx_headers_at", None)
+    if started_at is not None and headers_at is not None:
+        open_ms = max(0, int((headers_at - started_at) * 1000))
+        headers["Server-Timing"] = "telegram;dur={}".format(open_ms)
+
+    content_type = upstream.headers.get("Content-Type")
+    if content_type and content_type.startswith(("audio/", "video/", "image/")):
+        headers["Content-Type"] = content_type
+    elif media_type == "tg_video":
+        headers["Content-Type"] = "video/mp4"
+    elif media_type == "image":
+        headers["Content-Type"] = "image/jpeg"
+    else:
+        headers["Content-Type"] = "audio/mpeg"
+
+    if is_head:
+        status = upstream.status_code
+        upstream.close()
+        return Response(status=status, headers=headers)
+
+    def generate():
+        first_chunk_seen = False
+        try:
+            for chunk in upstream.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                if not first_chunk_seen:
+                    first_chunk_seen = True
+                    if started_at is not None and headers_at is not None:
+                        first_chunk_ms = int((time.monotonic() - started_at) * 1000)
+                        after_headers_ms = int((time.monotonic() - headers_at) * 1000)
+                        logger.info(
+                            "Telegram stream first_chunk media_id=%s total_ms=%s after_headers_ms=%s first_chunk_bytes=%s",
+                            media_id, first_chunk_ms, after_headers_ms, len(chunk)
+                        )
+                yield chunk
+            if not first_chunk_seen:
+                logger.warning("Telegram stream ended without body media_id=%s status=%s", media_id, upstream.status_code)
+        except requests.RequestException as exc:
+            logger.warning("Telegram media stream interrupted media_id=%s (%s)", media_id, type(exc).__name__)
+        finally:
+            upstream.close()
+
+    return Response(
+        stream_with_context(generate()),
+        status=upstream.status_code,
+        headers=headers,
+        direct_passthrough=True,
+    )
+
+@app.route("/api/stream/<int:media_id>", methods=["GET", "HEAD"])
+def stream_tg_media(media_id: int):
+    telegram_id = _verify_stream_token(request.args.get("token", ""), "stream", media_id)
+    if not telegram_id:
+        return jsonify({"status": "error", "message": "Ссылка воспроизведения истекла или недействительна"}), 403
+
+    with db_session() as conn:
+        row = conn.execute("SELECT media_type FROM tg_media WHERE id=?", (media_id,)).fetchone()
+        if not row:
+            return "File not found", 404
+        media_type = row["media_type"]
+
+    upstream, error = _proxy_telegram_file(media_id, telegram_id, is_head=(request.method == "HEAD"))
+    if error:
+        return error
+    return _forward_file_response(upstream, media_type, is_head=(request.method == "HEAD"), media_id=media_id)
+
+
+@app.route("/api/media-cover/<int:media_id>", methods=["GET"])
+def stream_tg_cover(media_id: int):
+    telegram_id = _verify_stream_token(request.args.get("token", ""), "cover", media_id)
+    if not telegram_id:
+        return jsonify({"status": "error", "message": "Ссылка обложки истекла или недействительна"}), 403
+
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT user_id, thumb_file_id, thumb_file_path FROM tg_media WHERE id=?", (media_id,)
+        ).fetchone()
+    if not row or not _media_owner_matches(row, telegram_id):
+        return "Not found", 404
+
+    thumb_file_id = row["thumb_file_id"]
+    thumb_path = row["thumb_file_path"]
+    if thumb_file_id and not thumb_path:
+        thumb_path = fetch_tg_file_path(thumb_file_id)
+        if thumb_path:
+            with db_session() as conn:
+                conn.execute("UPDATE tg_media SET thumb_file_path=? WHERE id=?", (thumb_path, media_id))
+    if not thumb_path:
+        return "Not found", 404
+
+    try:
+        url = f"https://api.telegram.org/file/bot{BOT_TOKEN}/{thumb_path}"
+        upstream = telegram_file_request(url, timeout=(8, 45), stream=True)
+        if upstream.status_code != 200:
+            upstream.close()
+            return "Cover unavailable", 502
+        return _forward_file_response(upstream, "image/jpeg", media_id=media_id)
+    except requests.RequestException as exc:
+        logger.warning("Telegram thumbnail streaming failed (%s)", type(exc).__name__)
+        return "Cover unavailable", 502
+
+
+@app.route("/api/vk_callback", methods=["GET", "POST"])
+def vk_callback():
+    # Kept for compatibility with the current VK auth flow. The callback does
+    # not persist credentials; /api/vk_token does that after Mini App auth.
+    return """<!DOCTYPE html><html><head><meta charset='utf-8'><title>Вход выполнен</title></head>
+    <body style='background:#121212;color:#fff;text-align:center;padding-top:50px;font-family:sans-serif;'>
+    <h2>✅ Ответ получен</h2><p>Можно вернуться в приложение.</p>
+    <script>if(window.opener){window.opener.postMessage({type:'VK_AUTH_CODE'}, '*');window.close();}</script>
+    </body></html>"""
+
+
+@app.route("/api/vk_token", methods=["POST"])
+@require_telegram_user
+def save_vk_token():
+    req_data = request.get_json(silent=True) or {}
+    tg_id = str(req_data.get("tg_id") or g.telegram_user_id)
+    vk_token = req_data.get("vk_token")
+    vk_user_id = req_data.get("vk_user_id")
+    if tg_id != g.telegram_user_id or not vk_token:
+        return jsonify({"status": "error", "message": "Нет данных или ID не совпадает"}), 400
+
+    try:
+        with db_session() as conn:
+            internal_id = ensure_user_identity(conn, tg_id)
+            if vk_user_id:
+                existing = conn.execute(
+                    "SELECT user_id FROM user_identities WHERE provider='vk' AND provider_user_id=?",
+                    (str(vk_user_id),),
+                ).fetchone()
+                if existing and existing["user_id"] != internal_id:
+                    return jsonify({"status": "error", "code": "VK_ALREADY_LINKED", "message": "Этот VK ID уже привязан к другому аккаунту"}), 409
+                conn.execute(
+                    "DELETE FROM user_identities WHERE user_id=? AND provider='vk' AND provider_user_id!=?",
+                    (internal_id, str(vk_user_id)),
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO user_identities (provider, provider_user_id, user_id, created_at) VALUES ('vk', ?, ?, ?)",
+                    (str(vk_user_id), internal_id, utc_now()),
+                )
+            conn.execute(
+                """INSERT INTO vk_tokens (tg_id, vk_token, vk_user_id, updated_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(tg_id) DO UPDATE SET vk_token=excluded.vk_token,
+                   vk_user_id=excluded.vk_user_id, updated_at=excluded.updated_at""",
+                (tg_id, vk_token, vk_user_id, utc_now()),
+            )
+    except sqlite3.Error:
+        logger.exception("VK token save failed")
+        return jsonify({"status": "error", "message": "Не удалось сохранить VK-токен"}), 500
+    return jsonify({"status": "ok", "message": "Токен сохранен"})
+
+
+@app.route("/tg_webhook", methods=["POST"])
+def tg_webhook():
+    if TELEGRAM_WEBHOOK_SECRET:
+        supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if not hmac.compare_digest(supplied_secret, TELEGRAM_WEBHOOK_SECRET):
+            return jsonify({"ok": False, "description": "Forbidden"}), 403
+    else:
+        logger.warning("TELEGRAM_WEBHOOK_SECRET is not configured; webhook requests are not authenticated")
+
+    update = request.get_json(silent=True) or {}
+    msg = update.get("message") or update.get("channel_post")
+    if not msg:
+        return jsonify({"ok": True})
+
+    chat = msg.get("chat") or {}
+    chat_id = chat.get("id")
+    sender = msg.get("from") or {}
+    user_id = str(sender.get("id") or chat_id or "")
+    if not chat_id or not user_id:
+        return jsonify({"ok": True})
+
+    # Opportunistically retry one older queued reply on the next incoming
+    # Telegram update; this avoids requiring a permanently running worker.
+    try:
+        process_pending_telegram_outbox(limit=1, force=False)
+    except sqlite3.Error:
+        logger.exception("Telegram outbox recovery check failed")
+
+    caption = (msg.get("caption") or "").strip()
+    if msg.get("text"):
+        send_tg_msg(chat_id, "👋 Бот на связи! Отправь мне аудио или видео, чтобы добавить в плеер.")
+        return jsonify({"ok": True})
+
+    media_type = None
+    file_id = None
+    file_size = 0
+    title = ""
+    artist = "Telegram"
+
+    if msg.get("audio"):
+        item = msg["audio"]
+        media_type = "tg_audio"
+        file_id = item.get("file_id")
+        file_size = item.get("file_size", 0) or 0
+        title = item.get("title") or item.get("file_name") or caption or "Аудио из Telegram"
+        artist = item.get("performer") or "Telegram"
+    elif msg.get("video"):
+        item = msg["video"]
+        media_type = "tg_video"
+        file_id = item.get("file_id")
+        file_size = item.get("file_size", 0) or 0
+        title = caption or item.get("file_name") or "Видео из Telegram"
+        artist = "Видео ТГ"
+    elif msg.get("document"):
+        item = msg["document"]
+        file_name = (item.get("file_name") or "").lower()
+        file_id = item.get("file_id")
+        file_size = item.get("file_size", 0) or 0
+        if file_name.endswith(VIDEO_EXTS):
+            media_type = "tg_video"
+            title = caption or item.get("file_name") or "Видео из Telegram"
+            artist = "Видео ТГ"
+        elif file_name.endswith(AUDIO_EXTS):
+            media_type = "tg_audio"
+            title = caption or item.get("file_name") or "Аудио из Telegram"
+            artist = "Telegram"
+
+    if not media_type or not file_id:
+        return jsonify({"ok": True})
+
+    if file_size > 20 * 1024 * 1024:
+        send_tg_msg(chat_id, "❌ Файл больше 20 МБ. Стандартный Telegram Bot API не позволяет скачать его через getFile.")
+        return jsonify({"ok": True})
+
+    media_obj = msg.get("audio") or msg.get("video") or msg.get("document") or {}
+    thumb = media_obj.get("thumbnail") or media_obj.get("thumb") or {}
+    thumb_file_id = thumb.get("file_id")
+    thumb_file_path = fetch_tg_file_path(thumb_file_id, attempts=1) if thumb_file_id else None
+    file_path = fetch_tg_file_path(file_id, attempts=1)
+
+    try:
+        with db_session() as conn:
+            conn.execute(
+                """INSERT INTO tg_media
+                   (user_id, media_type, title, artist, file_id, file_path,
+                    thumb_file_id, thumb_file_path, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (user_id, media_type, title, artist, file_id, file_path,
+                 thumb_file_id, thumb_file_path, utc_now()),
+            )
+    except sqlite3.Error:
+        logger.exception("Could not save incoming Telegram media")
+        send_tg_msg(chat_id, "❌ Не удалось сохранить запись в медиатеку. Попробуй ещё раз.")
+        return jsonify({"ok": True})
+
+    icon = "🎬" if media_type == "tg_video" else "🎵"
+    send_tg_msg(chat_id, f"{icon} Добавлено в медиатеку: {title}")
+    return jsonify({"ok": True})
+
+
+def send_tg_msg(chat_id: Any, text: str) -> None:
+    """Persist every reply before attempting delivery, so proxy outages do not lose it."""
+    try:
+        outbox_id = enqueue_tg_msg(chat_id, text)
+        if outbox_id is not None:
+            process_pending_telegram_outbox(limit=1, force=True, only_id=outbox_id)
+    except sqlite3.Error:
+        logger.exception("Could not persist Telegram reply in outbox")
+
+
+@app.route("/api/music_search", methods=["GET"])
+def music_search():
+    query = (request.args.get("q") or "").strip()
+    if not query:
+        return jsonify({"status": "ok", "results": []})
+
+    results = []
+    seen = set()
+
+    # 1. Apple iTunes Search API.
+    try:
+        response = requests.get(
+            "https://itunes.apple.com/search",
+            params={"term": query, "media": "music", "entity": "album", "limit": 6},
+            proxies=HTTP_PROXIES,
+            timeout=8,
+        )
+        response.raise_for_status()
+        for item in response.json().get("results", []):
+            title = item.get("collectionName") or item.get("trackName") or ""
+            artist = item.get("artistName") or ""
+            key = f"{artist.casefold()}|{title.casefold()}"
+            if not title or key in seen:
+                continue
+            seen.add(key)
+            results.append({
+                "source": "iTunes",
+                "title": title,
+                "artist": artist,
+                "year": (item.get("releaseDate") or "")[:4],
+                "genre": item.get("primaryGenreName") or "",
+                "cover": (item.get("artworkUrl100") or "").replace("100x100bb", "600x600bb"),
+                "preview": item.get("previewUrl") or "",
+            })
+    except (requests.RequestException, ValueError, TypeError):
+        logger.exception("iTunes search failed")
+
+    # 2. Deezer album search.
+    try:
+        response = requests.get(
+            "https://api.deezer.com/search/album",
+            params={"q": query, "limit": 6},
+            proxies=HTTP_PROXIES,
+            timeout=8,
+        )
+        response.raise_for_status()
+        for item in response.json().get("data", []):
+            artist_obj = item.get("artist") or {}
+            title = item.get("title") or ""
+            artist = artist_obj.get("name") or ""
+            key = f"{artist.casefold()}|{title.casefold()}"
+            if not title or key in seen:
+                continue
+            seen.add(key)
+            results.append({
+                "source": "Deezer",
+                "title": title,
+                "artist": artist,
+                "year": "",
+                "genre": "",
+                "cover": item.get("cover_xl") or item.get("cover_big") or item.get("cover_medium") or "",
+                "preview": "",
+            })
+    except (requests.RequestException, ValueError, TypeError):
+        logger.exception("Deezer search failed")
+
+    # 3. MusicBrainz release groups; only call if the first sources were sparse.
+    if len(results) < 4:
+        try:
+            response = requests.get(
+                "https://musicbrainz.org/ws/2/release-group/",
+                params={"query": query, "fmt": "json", "limit": 4},
+                headers={"User-Agent": "FXMusicPlayer/2.1 (cute1world@pythonanywhere.com)"},
+                proxies=HTTP_PROXIES,
+                timeout=10,
+            )
+            response.raise_for_status()
+            for group in response.json().get("release-groups", []):
+                title = group.get("title") or ""
+                credits = group.get("artist-credit") or []
+                artist = ""
+                if credits and isinstance(credits[0], dict):
+                    artist = credits[0].get("name") or (credits[0].get("artist") or {}).get("name", "")
+                key = f"{artist.casefold()}|{title.casefold()}"
+                if not title or key in seen:
+                    continue
+                seen.add(key)
+                mbid = group.get("id")
+                tags = [tag.get("name") for tag in (group.get("tags") or [])[:3] if tag.get("name")]
+                results.append({
+                    "source": "MusicBrainz",
+                    "title": title,
+                    "artist": artist,
+                    "year": (group.get("first-release-date") or "")[:4],
+                    "genre": ", ".join(tags),
+                    "cover": f"https://coverartarchive.org/release-group/{mbid}/front-500" if mbid else "",
+                    "preview": "",
+                })
+        except (requests.RequestException, ValueError, TypeError):
+            logger.exception("MusicBrainz search failed")
+
+    return jsonify({"status": "ok", "results": results})
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify({"status": "error", "message": "Запрос слишком большой"}), 413
+
+
+@app.errorhandler(500)
+def internal_error(_error):
+    logger.exception("Unhandled server error")
+    return jsonify({"status": "error", "message": "Внутренняя ошибка сервера"}), 500
+
+
+if __name__ == "__main__":
+    # For local testing only. PythonAnywhere should load `app` via WSGI.
+    app.run(debug=False)
