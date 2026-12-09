@@ -4,7 +4,7 @@ This standalone importer reads the old \`backups.db\` and writes only to the sep
 
 ## Exact selection and safety checks
 
-- The operator enters their own positive Telegram user ID locally through a hidden terminal prompt. Never paste the ID into chat, GitHub, command-line arguments, or a log.
+- The operator enters their own positive Telegram user ID locally in the visible PythonAnywhere terminal prompt, then repeats it to confirm. The ID is shown only in that terminal session; never paste it into chat, GitHub, command-line arguments, or a log.
 - The ID must already exist in \`user_identities\` with provider \`telegram\`.
 - The selected ID must have exactly **1,054 total rows: 1,026 \`tg_audio\` and 28 \`tg_video\`**. If the count differs, the script stops without writing.
 - Only \`tg_audio\` rows for that one ID are considered. Videos are excluded. Channel/group IDs (negative IDs) and all other users are excluded by the exact \`user_id\` filter.
