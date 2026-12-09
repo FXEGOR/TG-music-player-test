@@ -3668,6 +3668,7 @@ function taDeleteTrack() {
     var originalIndex = currentActionSourceIndex;
 
     if (playlistId !== null) {
+        fxHaptic('strong');
         var playlist = userPlaylists.find(function(pl) { return String(pl.id) === String(playlistId); });
         var playlistName = playlist ? (playlist.name || 'Плейлист') : 'плейлист';
         closeTrackActions();
