@@ -448,9 +448,12 @@ function restoreLocalQueuePlayerUI() {
     var bigTitle = document.getElementById('big-title');
     var bigArtist = document.getElementById('big-artist');
     if (miniTitle) miniTitle.textContent = title;
-    if (miniArtist) miniArtist.textContent = track.artist || 'FXMusic';
+    var restoredArtist = track.type === 'tg_video'
+        ? (fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ')
+        : (track.artist || 'FXMusic');
+    if (miniArtist) miniArtist.textContent = restoredArtist;
     if (bigTitle) bigTitle.textContent = title;
-    if (bigArtist) bigArtist.textContent = track.artist || '';
+    if (bigArtist) bigArtist.textContent = track.type === 'tg_video' ? restoredArtist : (track.artist || '');
     updateMediaSessionMetadata(track);
     updateMediaSessionPlaybackState('paused');
     syncBtns('▶');
@@ -1961,7 +1964,7 @@ tgVid.load();
         }
         document.getElementById('mini-player').classList.add('visible');
         document.getElementById('mini-title').textContent = x.title || (fxLanguage === 'en' ? 'Video' : 'Видео');
-        document.getElementById('mini-artist').textContent = x.artist || (fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ');
+        document.getElementById('mini-artist').textContent = fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ';
         syncBtns('⏳');
         persistDualQueues();
         renderQueueList();
