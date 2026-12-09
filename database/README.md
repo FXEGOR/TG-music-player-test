@@ -76,11 +76,11 @@ The workbook should be treated as a **staging source**, not imported blindly as 
 - Remixer names are artist credits with the `remixer` role when the relationship is confirmed.
 - Ambiguous versions and identities remain `needs_review` rather than being auto-merged.
 
-## v1 does not implement yet
+## Local verification\n\nRun the initializer tests from the repository root with `python -m unittest discover -s tests`. The helper records the applied schema version and checksum; do not edit the v1 SQL after it has been applied to a real database. Schema changes after deployment must use a new numbered migration.\n\n## v1 does not implement yet
 
 - PythonAnywhere database initialization or migration.
 - Catalog API endpoints or admin editing UI.
 - Automatic matching/import from external catalogs.
 - User accounts, personal library links, public playlists, comments or community features.
 
-Those belong in later migrations and backend work. The next implementation step is to place the current backend source under version control (without `private_config.py`, bot tokens or other secrets), then add a small initializer that creates `catalog.db` without touching `backups.db`.
+Those belong in later migrations and backend work. This branch includes a standalone initializer in `backend/catalog_db.py`; it creates `data/catalog.db` (or uses `FX_CATALOG_DB_PATH`) and refuses to open a file named `backups.db`. It is not called by the live app yet. Before deployment, place the current backend source under version control (without `private_config.py`, bot tokens or other secrets), review its database paths, then integrate the initializer deliberately.
