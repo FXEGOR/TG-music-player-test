@@ -1,0 +1,12 @@
+# Local runtime databases and SQLite sidecar files
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Private backend settings
+/private_config.py
+
+# Python runtime
+__pycache__/
+*.py[cod]
