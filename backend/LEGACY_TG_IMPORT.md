@@ -4,7 +4,7 @@ This standalone importer reads the old \`backups.db\` and writes only to the sep
 
 ## Exact selection and safety checks
 
-- The operator enters their own positive Telegram user ID locally through a hidden terminal prompt. Never paste the ID into chat, GitHub, command-line arguments, or a log.
+- The operator enters their own positive Telegram user ID locally in the visible PythonAnywhere terminal prompt, then repeats it to confirm. The ID is shown only in that terminal session; never paste it into chat, GitHub, command-line arguments, or a log.
 - The ID must already exist in \`user_identities\` with provider \`telegram\`.
 - The selected ID must have exactly **1,054 total rows: 1,026 \`tg_audio\` and 28 \`tg_video\`**. If the count differs, the script stops without writing.
 - Only \`tg_audio\` rows for that one ID are considered. Videos are excluded. Channel/group IDs (negative IDs) and all other users are excluded by the exact \`user_id\` filter.
@@ -12,7 +12,7 @@ This standalone importer reads the old \`backups.db\` and writes only to the sep
 - Default execution is a read-only dry-run. A write requires both \`--apply\` and \`--confirm IMPORT-PERSONAL-FX-MEDIA\`.
 - Before any write, the script makes an SQLite online backup of \`catalog.db\` in the same folder.
 - Source rows are idempotent using \`provider='fx_legacy_tg_media'\` plus the original \`tg_media.id\`. Re-running does not create another source for a row already imported.
-- Exact normalized title + primary artist matches reuse one track record and attach distinct audio sources. Ambiguous matches, missing fields, or conflicting Telegram file IDs stop the entire write and must be reviewed.
+- Exact normalized title + primary artist matches reuse one track record and attach distinct audio sources. Placeholder artist values such as `Telegram` / `<unknown>` do not create fake artists; those files remain separate draft tracks until the artist is identified. Ambiguous matches, missing titles/file IDs, or conflicting Telegram file IDs stop the entire write and must be reviewed.
 - Existing track/artist records are not overwritten. New tracks and artists are created as \`needs_review\`.
 - The catalog stores the Telegram \`file_id\` reference needed for a future playback integration. It does not store the Telegram user ID, chat ID, or raw file path. Cover URLs are preserved only when they are HTTPS; image rights remain \`unknown\`.
 

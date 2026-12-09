@@ -39,6 +39,15 @@ TRACK_IMPORT_NOTE = (
     "Imported from the personal legacy FX Telegram media library. "
     "Release and version metadata have not yet been verified."
 )
+UNKNOWN_ARTIST_VALUES = {
+    "", "telegram", "<unknown>", "unknown", "unknown artist",
+    "неизвестен", "неизвестно", "без исполнителя", "n/a", "n.a.",
+    "none", "null", "-",
+}
+UNKNOWN_ARTIST_NOTE = (
+    "The legacy record did not contain a reliable artist credit. "
+    "No artist entity was created; identify the performer during catalog review."
+)
 
 
 @dataclass
@@ -188,29 +197,38 @@ def build_plan(rows: List[sqlite3.Row], catalog: sqlite3.Connection) -> List[Pla
         artist = (source["artist"] or "").strip()
         file_id = (source["file_id"] or "").strip()
         artist_key = normalize_label(artist)
-        track_key = (normalize_label(title), artist_key)
+        artist_is_known = artist_key not in UNKNOWN_ARTIST_VALUES
+        # Unknown credits are not safe deduplication keys. Keep each distinct
+        # Telegram file as its own draft track until a curator identifies it.
+        track_key = (
+            (normalize_label(title), artist_key)
+            if artist_is_known
+            else (normalize_label(title), "__unknown_artist_file__:" + file_id)
+        )
         cover_url = valid_https_url(source["cover_url"])
 
         if str(legacy_id) in existing_legacy_ids:
             plan.append(PlannedRow(legacy_id, title, artist, file_id, cover_url,
                                    "already_imported", "Legacy row already imported."))
             continue
-        if not title or not artist or not file_id:
+        if not title or not file_id:
             plan.append(PlannedRow(legacy_id, title, artist, file_id, cover_url,
-                                   "needs_review", "Missing title, artist, or Telegram file ID."))
+                                   "needs_review", "Missing title or Telegram file ID."))
             continue
 
-        artist_matches = artists.get(artist_key, [])
-        if len(artist_matches) > 1:
-            plan.append(PlannedRow(legacy_id, title, artist, file_id, cover_url,
-                                   "needs_review", "More than one catalog artist has this exact normalized name."))
-            continue
-        if artist_matches:
-            artist_ref = artist_matches[0]
-        else:
-            artist_ref = next_temp_artist
-            next_temp_artist -= 1
-            artists[artist_key].append(artist_ref)
+        artist_ref: Optional[int] = None
+        if artist_is_known:
+            artist_matches = artists.get(artist_key, [])
+            if len(artist_matches) > 1:
+                plan.append(PlannedRow(legacy_id, title, artist, file_id, cover_url,
+                                       "needs_review", "More than one catalog artist has this exact normalized name."))
+                continue
+            if artist_matches:
+                artist_ref = artist_matches[0]
+            else:
+                artist_ref = next_temp_artist
+                next_temp_artist -= 1
+                artists[artist_key].append(artist_ref)
 
         track_matches = tracks.get(track_key, [])
         creates_new_track = False
@@ -303,11 +321,15 @@ def apply_plan(conn: sqlite3.Connection, plan: List[PlannedRow]) -> Dict[str, in
         status = "needs_review"
         target_track_id = None
         action = row.action
+        artist_id: Optional[int] = None
 
         if action in ("create_track", "attach_source"):
             artist_ref = row.artist_ref
             if artist_ref is None:
-                action = "needs_review"
+                # Missing or placeholder artist credit is allowed only for a
+                # new isolated draft track, never for a guessed track match.
+                if action == "attach_source":
+                    action = "needs_review"
             elif artist_ref < 0:
                 if artist_ref not in artist_ids:
                     artist_cursor = conn.execute(
@@ -323,20 +345,25 @@ def apply_plan(conn: sqlite3.Connection, plan: List[PlannedRow]) -> Dict[str, in
 
             track_ref = row.track_ref
             if action == "create_track":
+                notes = TRACK_IMPORT_NOTE
+                if artist_id is None:
+                    notes += " " + UNKNOWN_ARTIST_NOTE
                 track_cursor = conn.execute(
                     """INSERT INTO tracks
                        (public_id, title, version_type, notes, verification_status)
                        VALUES (?, ?, 'other', ?, 'needs_review')""",
-                    (str(uuid.uuid4()), row.title, TRACK_IMPORT_NOTE),
+                    (str(uuid.uuid4()), row.title, notes),
                 )
                 target_track_id = int(track_cursor.lastrowid)
                 track_ids[track_ref] = target_track_id
-                conn.execute(
-                    "INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, 'primary', 0)",
-                    (target_track_id, artist_id),
-                )
+                if artist_id is not None:
+                    conn.execute(
+                        "INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, 'primary', 0)",
+                        (target_track_id, artist_id),
+                    )
                 record_provenance(conn, "track", target_track_id, "title", SOURCE_NAME)
-                record_provenance(conn, "track", target_track_id, "primary_artist", SOURCE_NAME)
+                if artist_id is not None:
+                    record_provenance(conn, "track", target_track_id, "primary_artist", SOURCE_NAME)
                 status = "imported"
                 counters["new_tracks"] += 1
             else:
