@@ -2960,6 +2960,7 @@ function openReleaseDetails(id) {
     var isSpotifyUrl = u.indexOf('spotify.com') !== -1;
     var isDeezerUrl = u.indexOf('deezer.com') !== -1;
     var isMbUrl = u.indexOf('musicbrainz.org') !== -1;
+    var isSoundCloudUrl = u.indexOf('soundcloud.com') !== -1;
 
     var mainBtn = {
         name: 'Apple Music',
@@ -2971,6 +2972,8 @@ function openReleaseDetails(id) {
         mainBtn = { name: 'Deezer', icon: '🎧', url: u, color: '#A238FF' };
     } else if (isMbUrl) {
         mainBtn = { name: 'MusicBrainz', icon: '🎼', url: u, color: '#BA478F' };
+    } else if (isSoundCloudUrl) {
+        mainBtn = { name: 'SoundCloud', icon: 'SC', url: u, color: '#ff5500' };
     }
 
     var services = [
@@ -2979,7 +2982,7 @@ function openReleaseDetails(id) {
         { name: 'Яндекс', icon: '🔔', url: atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + query, color: '#FFCC00' },
         { name: 'YouTube', icon: '▶', url: atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + query, color: '#FF0000' },
         { name: 'Spotify', icon: '●', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' },
-        { name: 'SoundCloud', icon: 'SC', url: 'https://soundcloud.com/search?q=' + query, color: '#ff5500' }
+        { name: 'SoundCloud', icon: 'SC', url: isSoundCloudUrl ? u : ('https://soundcloud.com/search?q=' + query), color: '#ff5500' }
     ];
 
     services.forEach(function(s) {
