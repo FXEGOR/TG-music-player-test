@@ -2,10 +2,9 @@
 
 ## Status
 
-This is the first version of the **catalog schema**, not a live database deployment.
-It is intentionally separate from the existing user-backup database (`backups.db`).
+This branch contains the v1 **catalog schema**, a separate initializer, the first admin-only catalogue API, the `catalog-admin.html` management screen, and a tracked source snapshot of the current test backend (`app.py`).
 
-The current PythonAnywhere backend source (`app.py`) is not part of this repository, so this pull request does not modify or deploy anything to PythonAnywhere. The schema must be integrated through a versioned backend migration before the new database is opened by the running app.
+This is still not a live database deployment: merging a GitHub pull request does not change PythonAnywhere automatically. The tracked backend files must be synced to the test PythonAnywhere project and the web app reloaded. On startup, the backend initializes `data/catalog.db` separately from the existing user-backup database (`backups.db`).
 
 ## Database boundary
 
