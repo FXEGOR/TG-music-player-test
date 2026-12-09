@@ -30,6 +30,7 @@ import requests
 from flask import Flask, Response, g, jsonify, request, stream_with_context
 
 from backend.catalog_admin import create_catalog_admin_blueprint, parse_admin_ids
+from backend.user_media import delete_personal_tg_media
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -81,7 +82,7 @@ CORS(
     resources={r"/api/.*": {"origins": CORS_ALLOWED_ORIGINS}},
     allow_headers=["Content-Type", "X-Telegram-Init-Data", "Range"],
     expose_headers=["Content-Length", "Content-Range", "Accept-Ranges", "Server-Timing"],
-    methods=["GET", "POST", "PUT", "OPTIONS", "HEAD"],
+    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -1149,6 +1150,30 @@ def get_tg_media(user_id: str):
         })
 
     return jsonify({"status": "ok", "items": items})
+
+
+@app.route("/api/tg_media/<user_id>/<int:media_id>", methods=["DELETE"])
+@require_telegram_user
+def delete_tg_media(user_id: str, media_id: int):
+    """Delete one exact media row from the authenticated user's personal library."""
+    if not ensure_requested_user_matches(user_id):
+        return jsonify({"status": "error", "code": "USER_MISMATCH",
+                        "message": "ID пользователя не совпадает"}), 403
+
+    try:
+        with db_session() as conn:
+            deleted = delete_personal_tg_media(
+                conn, media_id, expected_legacy_user_ids(g.telegram_user_id)
+            )
+    except sqlite3.Error:
+        logger.exception("Telegram media deletion failed for user %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось удалить трек"}), 500
+
+    if not deleted:
+        return jsonify({"status": "error", "code": "MEDIA_NOT_FOUND",
+                        "message": "Трек не найден в вашей медиатеке"}), 404
+
+    return jsonify({"status": "ok", "deleted_id": media_id})
 
 
 def _get_or_refresh_file_path(media_id: int, telegram_id: str):
