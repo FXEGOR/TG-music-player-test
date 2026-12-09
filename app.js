@@ -27,7 +27,7 @@ var FX_EN_TRANSLATIONS = {
     "🌑 Стандартная":"🌑 Standard","🖤 Тёмная (AMOLED)":"🖤 Dark (AMOLED)","Стартовый экран при запуске":"Startup screen",
     "▶️ Медиа":"▶️ Media","📝 Заметки":"📝 Collection","Быстрый переход 🔗 в заметках":"Quick links in Collection",
     "VK Музыка":"VK Music","Яндекс":"Yandex Music","Из поиска":"From search","Крестик закрытия мини-плеера":"Mini-player close button",
-    "Показывать":"Show","Скрывать":"Hide","Облачная синхронизация":"Cloud sync","📤 Сохранить в облако":"📤 Save to cloud",
+    "Показывать":"Show","Скрывать":"Hide","Тактильная отдача":"Haptic feedback","Включена":"Enabled","Выключена":"Disabled","Короткая вибрация только для важных действий: воспроизведение, добавление и удаление.":"A short vibration only for important actions: playback, adding and deleting.","Картинка в картинке":"Picture-in-picture","Облачная синхронизация":"Cloud sync","📤 Сохранить в облако":"📤 Save to cloud",
     "📥 Загрузить из облака":"📥 Restore from cloud","Обратная связь":"Feedback","Автор проекта в Telegram":"Project creator on Telegram",
     "Администрирование":"Administration","🎚 Управление каталогом FX":"🎚 FX Catalog Admin",
     "Заметки":"Collection","Медиа":"Media","Настройки":"Settings","Выберите трек":"Choose a track","СЕЙЧАС ИГРАЕТ":"NOW PLAYING",
