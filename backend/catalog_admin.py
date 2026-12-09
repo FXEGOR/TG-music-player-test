@@ -90,6 +90,78 @@ def _record_edit(conn, entity_type: str, entity_id: int, field: str,
         )
 
 
+ARTIST_ROLES = {"primary", "featured", "remixer", "producer", "composer", "lyricist", "vocalist", "performer", "other"}
+PLACEHOLDER_ARTIST_NAMES = {
+    "telegram", "<unknown>", "unknown", "unknown artist", "неизвестен",
+    "неизвестно", "без исполнителя", "n/a", "n.a.", "none", "null", "-",
+}
+
+
+def _resolve_track_artists(conn, raw_artists, actor_id: str):
+    """Resolve existing artists or create new ones while saving a track."""
+    if not isinstance(raw_artists, list):
+        raise ValueError("artists должен быть списком")
+    if len(raw_artists) > 20:
+        raise ValueError("У одного трека может быть не более 20 исполнителей")
+
+    resolved = []
+    seen = set()
+    primary_assigned = False
+    for position, item in enumerate(raw_artists):
+        if isinstance(item, str):
+            item = {"name": item}
+        if not isinstance(item, dict):
+            raise ValueError("Некорректная запись исполнителя")
+
+        raw_id = item.get("id", item.get("artist_id"))
+        artist_id = int(raw_id) if raw_id not in (None, "") else None
+        name = _text(item.get("name"), required=artist_id is None, max_length=200)
+        role = _text(item.get("role") or ("primary" if position == 0 else "featured"))
+        if role not in ARTIST_ROLES:
+            raise ValueError("Неизвестная роль исполнителя")
+        if artist_id is None and (not name or name.casefold() in PLACEHOLDER_ARTIST_NAMES):
+            raise ValueError("Укажите настоящее имя исполнителя, а не служебное значение")
+
+        if artist_id is not None:
+            artist = conn.execute("SELECT id, name FROM artists WHERE id=?", (artist_id,)).fetchone()
+            if not artist:
+                raise ValueError("Исполнитель не найден")
+            artist_id = int(artist["id"])
+            name = artist["name"]
+        else:
+            artist = conn.execute(
+                "SELECT id, name FROM artists WHERE name=? COLLATE NOCASE ORDER BY id LIMIT 1",
+                (name,),
+            ).fetchone()
+            if artist:
+                artist_id = int(artist["id"])
+                name = artist["name"]
+            else:
+                public_id = str(uuid.uuid4())
+                cursor = conn.execute(
+                    """INSERT INTO artists (public_id, name, artist_type, verification_status)
+                       VALUES (?, ?, 'unknown', 'needs_review')""",
+                    (public_id, name),
+                )
+                artist_id = int(cursor.lastrowid)
+                _record_edit(conn, "artist", artist_id, "name", None, name, actor_id)
+
+        if role == "primary":
+            if primary_assigned:
+                role = "featured"
+            else:
+                primary_assigned = True
+        key = (artist_id, role)
+        if key in seen:
+            continue
+        seen.add(key)
+        resolved.append({"id": artist_id, "name": name, "role": role, "position": position})
+
+    if resolved and not primary_assigned:
+        resolved[0]["role"] = "primary"
+    return resolved
+
+
 def create_catalog_admin_blueprint(
     *,
     require_telegram_user: Callable,
@@ -334,7 +406,11 @@ def create_catalog_admin_blueprint(
             status_value = _text(data.get("verification_status") or "draft")
             if status_value not in TRACK_STATUSES:
                 return _json_error("Неизвестный статус проверки")
-            artist_id = data.get("artist_id")
+            artists_update = "artists" in data
+            raw_artists = data.get("artists") if artists_update else None
+            if artists_update and not isinstance(raw_artists, list):
+                return _json_error("artists должен быть списком")
+            artist_id = data.get("artist_id") if not artists_update else None
             artist_id = int(artist_id) if artist_id not in (None, "") else None
             genre_ids = data.get("genre_ids", [])
             if not isinstance(genre_ids, list):
@@ -363,7 +439,18 @@ def create_catalog_admin_blueprint(
                     (public_id, title, version_label, version_type, duration_ms, notes, status_value),
                 )
                 track_id = int(cursor.lastrowid)
-                if artist_id is not None:
+                if artists_update:
+                    resolved_artists = _resolve_track_artists(conn, raw_artists, str(g.telegram_user_id))
+                    for artist in resolved_artists:
+                        conn.execute(
+                            "INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, ?, ?)",
+                            (track_id, artist["id"], artist["role"], artist["position"]),
+                        )
+                    if resolved_artists:
+                        _record_edit(conn, "track", track_id, "artists", None,
+                                     [(a["id"], a["role"]) for a in resolved_artists],
+                                     str(g.telegram_user_id))
+                elif artist_id is not None:
                     conn.execute("INSERT INTO track_artists (track_id, artist_id, role) VALUES (?, ?, 'primary')",
                                  (track_id, artist_id))
                     _record_edit(conn, "track", track_id, "primary_artist_id", None, artist_id, str(g.telegram_user_id))
@@ -399,7 +486,11 @@ def create_catalog_admin_blueprint(
         if not isinstance(data, dict):
             return _json_error("Ожидается JSON-объект")
         try:
-            artist_update = "artist_id" in data
+            artists_update = "artists" in data
+            raw_artists = data.get("artists") if artists_update else None
+            if artists_update and not isinstance(raw_artists, list):
+                return _json_error("artists должен быть списком")
+            artist_update = "artist_id" in data and not artists_update
             artist_id = None
             if artist_update and data.get("artist_id") not in (None, ""):
                 artist_id = int(data.get("artist_id"))
@@ -468,7 +559,26 @@ def create_catalog_admin_blueprint(
                     conn.execute(f"UPDATE tracks SET {assignments}, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?",
                                  (*updates.values(), track_id))
 
-                if artist_update:
+                if artists_update:
+                    resolved_artists = _resolve_track_artists(conn, raw_artists, str(g.telegram_user_id))
+                    old_artists = [
+                        (int(x["artist_id"]), x["role"], int(x["position"]))
+                        for x in conn.execute(
+                            "SELECT artist_id, role, position FROM track_artists WHERE track_id=? ORDER BY position, role",
+                            (track_id,),
+                        )
+                    ]
+                    new_artists = [(a["id"], a["role"], a["position"]) for a in resolved_artists]
+                    if old_artists != new_artists:
+                        _record_edit(conn, "track", track_id, "artists", old_artists, new_artists,
+                                     str(g.telegram_user_id))
+                        conn.execute("DELETE FROM track_artists WHERE track_id=?", (track_id,))
+                        for artist in resolved_artists:
+                            conn.execute(
+                                "INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, ?, ?)",
+                                (track_id, artist["id"], artist["role"], artist["position"]),
+                            )
+                elif artist_update:
                     previous = conn.execute("SELECT artist_id FROM track_artists WHERE track_id=? AND role='primary'", (track_id,)).fetchone()
                     old_artist_id = previous["artist_id"] if previous else None
                     if old_artist_id != artist_id:

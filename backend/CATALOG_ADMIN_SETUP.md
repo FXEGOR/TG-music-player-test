@@ -25,7 +25,7 @@ You can override this with `FX_CATALOG_DB_PATH` in the server environment or `pr
 
 ## Deploying the test backend
 
-Sync these repository files to the existing test project directory on PythonAnywhere:
+After merging the change, sync these repository files to the existing test project directory on PythonAnywhere:
 
 - `app.py`
 - `backend/catalog_admin.py`
@@ -40,8 +40,8 @@ The Flask CORS allow-list in `app.py` includes `PUT` for track edits. Keep the e
 ## Current panel scope
 
 - View catalogue counts and search tracks by title, credited artist or genre.
-- Create a draft track and edit its title, primary artist, version type/label, duration, genres/subgenres, status, notes and individual track artwork URL.
-- Create artist records and genre/subgenre records.
+- Create a draft track and edit its title, performers (multiple credits), version type/label, duration, genres/subgenres, status, notes and individual track artwork URL. Performer names can be entered directly in the track form: existing names are reused, and names not yet in the catalog are created as draft artist records and linked to the track in the same save.
+- Create artist records and genre/subgenre records. Artist creation is also available inline from the track editor, without switching tabs.
 - Manual metadata changes are logged in `metadata_edits`; applicable manual fields are marked in `metadata_provenance`.
 
 This first screen does not yet include release/album editing, bulk import, artist merging, public entity cards, or account-level moderation. Those are later catalogue milestones.
