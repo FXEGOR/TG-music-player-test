@@ -1818,6 +1818,10 @@ function playQueueTrack(i, options) {
     if (fullPlayerEl && fullPlayerEl.classList.contains('open')) resolveTelegramLargeCover(x);
     var mp = document.getElementById('mini-progress');
     if (mp) mp.style.width = '0%';
+    var bufferLine = document.getElementById('big-buffer-line');
+    var playedLine = document.getElementById('big-played-line');
+    if (bufferLine) bufferLine.style.width = '0%';
+    if (playedLine) playedLine.style.width = '0%';
 
     var tgVidBox = document.getElementById('tg-vid-box');
     var tgVid = document.getElementById('tg-video');
@@ -3561,9 +3565,13 @@ function openTrackActions(track, sourceList, sourceIndex, context) {
     document.getElementById('ta-artist').textContent = track.artist || 'Исполнитель';
 
     var deleteLabel = document.getElementById('ta-delete-track-label');
+    var deleteAction = deleteLabel ? deleteLabel.closest('button') : null;
     if (deleteLabel) {
         deleteLabel.textContent = currentActionPlaylistId !== null ? 'Удалить из плейлиста' : 'Удалить трек';
     }
+    // The full player already has its dedicated remove control (the X),
+    // so do not show a second destructive action in its three-dot sheet.
+    if (deleteAction) deleteAction.style.display = context.isCurrentTrack ? 'none' : '';
 
     ensureTrackQueueActionButtons();
     var addNextButton = document.getElementById('ta-add-next');
