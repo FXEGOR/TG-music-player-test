@@ -91,6 +91,10 @@ def _record_edit(conn, entity_type: str, entity_id: int, field: str,
 
 
 ARTIST_ROLES = {"primary", "featured", "remixer", "producer", "composer", "lyricist", "vocalist", "performer", "other"}
+PLACEHOLDER_ARTIST_NAMES = {
+    "telegram", "<unknown>", "unknown", "unknown artist", "неизвестен",
+    "неизвестно", "без исполнителя", "n/a", "n.a.", "none", "null", "-",
+}
 
 
 def _resolve_track_artists(conn, raw_artists, actor_id: str):
@@ -115,6 +119,8 @@ def _resolve_track_artists(conn, raw_artists, actor_id: str):
         role = _text(item.get("role") or ("primary" if position == 0 else "featured"))
         if role not in ARTIST_ROLES:
             raise ValueError("Неизвестная роль исполнителя")
+        if artist_id is None and (not name or name.casefold() in PLACEHOLDER_ARTIST_NAMES):
+            raise ValueError("Укажите настоящее имя исполнителя, а не служебное значение")
 
         if artist_id is not None:
             artist = conn.execute("SELECT id, name FROM artists WHERE id=?", (artist_id,)).fetchone()
