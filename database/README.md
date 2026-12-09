@@ -2,10 +2,9 @@
 
 ## Status
 
-This is the first version of the **catalog schema**, not a live database deployment.
-It is intentionally separate from the existing user-backup database (`backups.db`).
+This branch contains the v1 **catalog schema**, a separate initializer, the first admin-only catalogue API, the `catalog-admin.html` management screen, and a tracked source snapshot of the current test backend (`app.py`).
 
-The current PythonAnywhere backend source (`app.py`) is not part of this repository, so this pull request does not modify or deploy anything to PythonAnywhere. The schema must be integrated through a versioned backend migration before the new database is opened by the running app.
+This is still not a live database deployment: merging a GitHub pull request does not change PythonAnywhere automatically. The tracked backend files must be synced to the test PythonAnywhere project and the web app reloaded. On startup, the backend initializes `data/catalog.db` separately from the existing user-backup database (`backups.db`).
 
 ## Database boundary
 
@@ -81,9 +80,9 @@ The workbook should be treated as a **staging source**, not imported blindly as 
 Run the initializer tests from the repository root with `python -m unittest discover -s tests`. The helper records the applied schema version and checksum; do not edit the v1 SQL after it has been applied to a real database. Schema changes after deployment must use a new numbered migration.
 ## v1 does not implement yet
 
-- PythonAnywhere database initialization or migration.
-- Catalog API endpoints or admin editing UI.
 - Automatic matching/import from external catalogs.
+
+The first admin API and panel are now implemented in `backend/catalog_admin.py` and `catalog-admin.html`. The panel currently supports track search/editing, basic artist and genre creation, manual track artwork, and review status. Server setup and allow-list configuration are documented in `backend/CATALOG_ADMIN_SETUP.md`.
 - User accounts, personal library links, public playlists, comments or community features.
 
 Those belong in later migrations and backend work. This branch includes a standalone initializer in `backend/catalog_db.py`; it creates `data/catalog.db` (or uses `FX_CATALOG_DB_PATH`) and refuses to open a file named `backups.db`. It is not called by the live app yet. Before deployment, place the current backend source under version control (without `private_config.py`, bot tokens or other secrets), review its database paths, then integrate the initializer deliberately.

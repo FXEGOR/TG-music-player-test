@@ -28,6 +28,7 @@ var FX_EN_TRANSLATIONS = {
     "VK Музыка":"VK Music","Яндекс":"Yandex Music","Из поиска":"From search","Крестик закрытия мини-плеера":"Mini-player close button",
     "Показывать":"Show","Скрывать":"Hide","Облачная синхронизация":"Cloud sync","📤 Сохранить в облако":"📤 Save to cloud",
     "📥 Загрузить из облака":"📥 Restore from cloud","Обратная связь":"Feedback","Автор проекта в Telegram":"Project creator on Telegram",
+    "Администрирование":"Administration","🎚 Управление каталогом FX":"🎚 FX Catalog Admin",
     "Заметки":"Collection","Медиа":"Media","Настройки":"Settings","Выберите трек":"Choose a track","СЕЙЧАС ИГРАЕТ":"NOW PLAYING",
     "Медиатека":"Library","Название":"Title","Артист":"Artist","Сейчас играет":"Now playing","ИНФОРМАЦИЯ О РЕЛИЗЕ":"RELEASE INFO",
     "Альбом":"Album","Жанр":"Genre","ОЦЕНКА":"RATING","СТАТУС":"STATUS","В планах":"Planned","СЛУШАТЬ НА:":"LISTEN ON:",
@@ -712,6 +713,7 @@ function saveCloudTracks() {
 
 function init() {
     initializeLanguagePreference();
+    refreshCatalogAdminAccess();
     if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
     setTheme(localStorage.getItem('fx_theme') || 'default');
     var savedVol = localStorage.getItem('fx_vol');
@@ -2449,6 +2451,31 @@ function telegramAuthHeaders(extraHeaders) {
     var initData = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp.initData : '';
     if (initData) headers['X-Telegram-Init-Data'] = initData;
     return headers;
+}
+
+function refreshCatalogAdminAccess() {
+    var entry = document.getElementById('catalog-admin-entry');
+    if (!entry) return;
+    entry.style.display = 'none';
+    if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) return;
+
+    fetch(SYNC_URL + '/api/catalog/admin/status', {
+        method: 'GET',
+        headers: telegramAuthHeaders()
+    }).then(function(response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+    }).then(function(result) {
+        if (result && result.status === 'ok' && result.is_admin === true) {
+            entry.style.display = '';
+        }
+    }).catch(function() {
+        entry.style.display = 'none';
+    });
+}
+
+function openCatalogAdmin() {
+    window.location.href = new URL('catalog-admin.html', window.location.href).toString();
 }
 
 function syncToBot() {
