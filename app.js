@@ -3441,6 +3441,28 @@ function removeTrackFromLibraryLocal(track) {
         localSessionTracks = localSessionTracks.filter(function(item) { return trackIdentity(item) !== key; });
     }
 
+    // Remove this exact media source from recent history and personal playlists.
+    // Recent-history entries may not retain the DB ID, so prefer the exact
+    // stream URL (with metadata fallback for old entries that have no URL).
+    var recentBefore = recentTracks.length;
+    recentTracks = recentTracks.filter(function(item) {
+        if (track.url && item.url) return String(item.url) !== String(track.url);
+        return !(cleanName(item.title || '').toLowerCase() === cleanName(track.title || '').toLowerCase() &&
+            String(item.artist || '').toLowerCase() === String(track.artist || '').toLowerCase());
+    });
+    if (recentTracks.length !== recentBefore) {
+        try { localStorage.setItem('fx_recent', JSON.stringify(recentTracks)); } catch (e) {}
+    }
+
+    var playlistsChanged = false;
+    userPlaylists.forEach(function(playlist) {
+        if (!Array.isArray(playlist.tracks)) return;
+        var before = playlist.tracks.length;
+        playlist.tracks = playlist.tracks.filter(function(item) { return trackIdentity(item) !== key; });
+        if (playlist.tracks.length !== before) playlistsChanged = true;
+    });
+    if (playlistsChanged) persistPlaylistsLocal();
+
     queueSlots.forEach(function(q) {
         var oldCurrentKey = trackIdentity(q.tracks[q.index]);
         var oldIndex = q.index;
@@ -3493,7 +3515,7 @@ function deleteCurrentTrack() {
     if (!track) return;
     fxHaptic('strong');
 
-    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» из медиатеки?';
+    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» из медиатеки и личных плейлистов?';
     document.getElementById('confirm-modal').style.display = 'flex';
     var confirmButton = document.getElementById('confirm-ok-btn');
     confirmButton.disabled = false;
@@ -3679,7 +3701,7 @@ function taDeleteTrack() {
     // confirmation is always the topmost dialog.
     closeTrackActions();
     document.getElementById('confirm-text').textContent =
-        'Удалить «' + cleanName(trackToDelete.title) + '» из медиатеки?';
+        'Удалить «' + cleanName(trackToDelete.title) + '» из медиатеки и личных плейлистов?';
     document.getElementById('confirm-modal').style.display = 'flex';
     var confirmButton = document.getElementById('confirm-ok-btn');
     confirmButton.disabled = false;
