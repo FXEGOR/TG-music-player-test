@@ -14,7 +14,6 @@ Safety properties:
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import sqlite3
 import sys
@@ -438,7 +437,18 @@ def main() -> int:
         return 2
 
     try:
-        source_user_id = getpass.getpass("Введи личный Telegram ID (ввод скрыт; не отправляй его в чат): ").strip()
+        source_user_id = input(
+            "Введи личный Telegram ID (цифры будут видны в этой консоли): "
+        ).strip()
+        if not source_user_id:
+            raise ValueError("ID не введён.")
+        print("Выбран Telegram ID: {}".format(source_user_id))
+        confirmation_id = input(
+            "Повтори тот же Telegram ID для подтверждения: "
+        ).strip()
+        if confirmation_id != source_user_id:
+            raise ValueError("ID не совпадают. Импорт отменён; базы не изменялись.")
+
         legacy = open_readonly(legacy_path)
         try:
             rows, counts = get_source_rows(legacy, source_user_id)
