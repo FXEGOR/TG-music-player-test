@@ -377,6 +377,7 @@ def create_catalog_admin_blueprint(
                     ).lastrowid)
                     conn.execute("INSERT INTO track_artworks (track_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
                                  (track_id, artwork_id))
+                    _record_edit(conn, "track", track_id, "artwork_url", None, artwork_url, str(g.telegram_user_id))
                 _record_edit(conn, "track", track_id, "title", None, title, str(g.telegram_user_id))
                 if version_label:
                     _record_edit(conn, "track", track_id, "version_label", None, version_label, str(g.telegram_user_id))
@@ -478,24 +479,29 @@ def create_catalog_admin_blueprint(
                                          (track_id, artist_id))
 
                 if genre_update:
-                    old_genres = [x["genre_id"] for x in conn.execute("SELECT genre_id FROM track_genres WHERE track_id=? ORDER BY genre_id", (track_id,))]
-                    if old_genres != sorted(genre_ids):
-                        _record_edit(conn, "track", track_id, "genre_ids", old_genres, sorted(genre_ids), str(g.telegram_user_id))
+                    old_genres = {
+                        int(x["genre_id"]): int(x["is_primary"])
+                        for x in conn.execute("SELECT genre_id, is_primary FROM track_genres WHERE track_id=?", (track_id,))
+                    }
+                    new_genres = {genre_id: (1 if genre_id == primary_genre_id else 0) for genre_id in genre_ids}
+                    if old_genres != new_genres:
+                        _record_edit(conn, "track", track_id, "genres", old_genres, new_genres, str(g.telegram_user_id))
                         conn.execute("DELETE FROM track_genres WHERE track_id=?", (track_id,))
                         for genre_id in genre_ids:
                             conn.execute("INSERT INTO track_genres (track_id, genre_id, is_primary) VALUES (?, ?, ?)",
                                          (track_id, genre_id, 1 if genre_id == primary_genre_id else 0))
 
                 if artwork_update:
+                    existing = conn.execute(
+                        """SELECT aa.id, aa.source_url FROM track_artworks ta
+                           JOIN artwork_assets aa ON aa.id=ta.artwork_id
+                           WHERE ta.track_id=? AND ta.is_primary=1 LIMIT 1""", (track_id,)
+                    ).fetchone()
+                    old_artwork_url = existing["source_url"] if existing else None
                     if artwork_url:
-                        existing = conn.execute(
-                            """SELECT aa.id, aa.source_url FROM track_artworks ta
-                               JOIN artwork_assets aa ON aa.id=ta.artwork_id
-                               WHERE ta.track_id=? AND ta.is_primary=1 LIMIT 1""", (track_id,)
-                        ).fetchone()
+                        _record_edit(conn, "track", track_id, "artwork_url", old_artwork_url, artwork_url, str(g.telegram_user_id))
                         if existing:
                             artwork_id = int(existing["id"])
-                            _record_edit(conn, "artwork", artwork_id, "source_url", existing["source_url"], artwork_url, str(g.telegram_user_id))
                             conn.execute("UPDATE artwork_assets SET source_url=?, rights_status='user_supplied' WHERE id=?",
                                          (artwork_url, artwork_id))
                             conn.execute("UPDATE track_artworks SET manually_set=1 WHERE track_id=? AND artwork_id=?",
@@ -507,6 +513,17 @@ def create_catalog_admin_blueprint(
                             ).lastrowid)
                             conn.execute("INSERT INTO track_artworks (track_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
                                          (track_id, artwork_id))
+                    elif existing:
+                        _record_edit(conn, "track", track_id, "artwork_url", old_artwork_url, None, str(g.telegram_user_id))
+                        artwork_id = int(existing["id"])
+                        conn.execute("DELETE FROM track_artworks WHERE track_id=? AND artwork_id=?", (track_id, artwork_id))
+                        conn.execute(
+                            """DELETE FROM artwork_assets WHERE id=?
+                               AND NOT EXISTS (SELECT 1 FROM release_artworks WHERE artwork_id=?)
+                               AND NOT EXISTS (SELECT 1 FROM artist_images WHERE artwork_id=?)
+                               AND NOT EXISTS (SELECT 1 FROM track_artworks WHERE artwork_id=?)""",
+                            (artwork_id, artwork_id, artwork_id, artwork_id),
+                        )
                 return jsonify({"status": "ok", "public_id": public_id})
         except (ValueError, TypeError) as exc:
             return _json_error(str(exc))
