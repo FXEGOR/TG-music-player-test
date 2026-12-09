@@ -2915,7 +2915,16 @@ function openReleaseDetails(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
     if (!item) return;
     currentReleaseId = id;
-    
+
+    var releaseTypeLabels = {
+        artist: 'Исполнитель',
+        album: 'Альбом',
+        single: 'Сингл',
+        external_album: 'Внешний альбом'
+    };
+    var releaseTypeEl = document.getElementById('rel-type');
+    if (releaseTypeEl) releaseTypeEl.textContent = releaseTypeLabels[item.collectionType || 'album'] || 'Альбом';
+
     document.getElementById('rel-cover').src = item.cover || defaultCover;
     document.getElementById('rel-title').textContent = cleanName(item.title);
     document.getElementById('rel-artist').textContent = item.artist || 'Жанр не указан';
