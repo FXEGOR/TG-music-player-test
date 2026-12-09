@@ -108,7 +108,7 @@ var FX_EN_TRANSLATIONS = {
     "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
     "Главное":"Home","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
     "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
-    "Свернуть плеер":"Collapse player","Перемешать":"Shuffle"
+    "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links"
 };
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
