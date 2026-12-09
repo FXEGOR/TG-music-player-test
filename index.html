@@ -81,7 +81,16 @@
         .full-player.open { display: flex; }
         .big-cover { width: 100%; max-width: 290px; aspect-ratio: 1/1; border-radius: 16px; object-fit: cover; }
         .progress-row { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-sub); width: 100%; margin-bottom: 16px; }
-        .progress-row input[type=range] { flex: 1; accent-color: var(--accent); height: 4px; }
+        .seek-wrap { position:relative; flex:1; min-width:0; height:24px; display:flex; align-items:center; }
+        .seek-rail,.seek-buffer-line,.seek-played-line { position:absolute; left:0; top:50%; height:3px; border-radius:4px; transform:translateY(-50%); pointer-events:none; }
+        .seek-rail { width:100%; background:rgba(255,255,255,.13); }
+        .seek-buffer-line { width:0; background:rgba(255,255,255,.42); }
+        .seek-played-line { width:0; background:var(--accent); }
+        .seek-wrap input[type=range] { position:relative; z-index:2; flex:1; width:100%; height:24px; margin:0; padding:0; border:0; background:transparent; accent-color:var(--accent); appearance:none; -webkit-appearance:none; }
+        .seek-wrap input[type=range]::-webkit-slider-runnable-track { height:3px; background:transparent; }
+        .seek-wrap input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:11px; height:11px; margin-top:-4px; border-radius:50%; background:var(--accent); }
+        .seek-wrap input[type=range]::-moz-range-track { height:3px; background:transparent; }
+        .seek-wrap input[type=range]::-moz-range-thumb { width:11px; height:11px; border:0; border-radius:50%; background:var(--accent); }
         .fp-controls { width: 100%; display: flex; justify-content: space-between; align-items: center; }
         .play-circle { background: var(--accent); color: #000; width: 60px; height: 60px; border-radius: 50%; border: none; font-size: 24px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .yt-box { display: none; width: 100%; aspect-ratio: 16 / 9; margin-bottom: 14px; border-radius: 12px; overflow: hidden; background: #000; }
@@ -410,6 +419,15 @@
         </div>
 
         <div class="set-group">
+            <p class="set-title">Тактильная отдача</p>
+            <div class="seg-row">
+                <button class="seg-btn active" id="haptics-on" onclick="setHapticsEnabled(true)">Включена</button>
+                <button class="seg-btn" id="haptics-off" onclick="setHapticsEnabled(false)">Выключена</button>
+            </div>
+            <div style="font-size:11px;color:var(--text-sub);margin-top:8px;">Короткая вибрация только для важных действий: воспроизведение, добавление и удаление.</div>
+        </div>
+
+        <div class="set-group">
             <p class="set-title">Облачная синхронизация</p>
             <div class="seg-row">
                 <button class="seg-btn" onclick="syncToBot()" style="background:var(--bg-body); border-color:var(--accent); color:var(--accent);">📤 Сохранить в облако</button>
@@ -465,6 +483,7 @@
                     <span id="vol-val" style="font-size:12px;color:var(--text-sub);min-width:32px;text-align:right;">100%</span>
                 </div>
             </div>
+            <button class="icon-btn" id="video-pip-btn" onclick="enterVideoPictureInPicture()" aria-label="Картинка в картинке" title="Картинка в картинке" style="display:none;font-size:20px;">▣</button>
             <button class="icon-btn" onclick="openQueue()" aria-label="Открыть очередь" style="font-size:22px;">☰</button>
         </div>
     </div>
@@ -494,7 +513,12 @@
     <div style="width:100%;">
         <div class="progress-row">
             <span id="big-cur">0:00</span>
-            <input type="range" id="big-seek" value="0" min="0" max="100" oninput="seekAudio(this.value)">
+            <div class="seek-wrap">
+                <div class="seek-rail"></div>
+                <div class="seek-buffer-line" id="big-buffer-line"></div>
+                <div class="seek-played-line" id="big-played-line"></div>
+                <input type="range" id="big-seek" value="0" min="0" max="100" oninput="seekAudio(this.value)" aria-label="Позиция воспроизведения">
+            </div>
             <span id="big-dur">0:00</span>
         </div>
         <div class="fp-controls">
