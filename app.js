@@ -104,7 +104,11 @@ var FX_EN_TRANSLATIONS = {
     "Сервер не подключен в настройках (config.js)":"Server is not configured in config.js",
     "Ошибка: открой через кнопку Menu в боте":"Error: open the app using the bot Menu button",
     "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min.",
-    "Добавить следующим":"Play next"
+    "Добавить следующим":"Play next",
+    "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
+    "Главное":"Home","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
+    "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
+    "Свернуть плеер":"Collapse player","Перемешать":"Shuffle"
 };
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
