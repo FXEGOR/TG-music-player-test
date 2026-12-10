@@ -92,6 +92,7 @@
 
         /* Фулл-плеер и Карточка RYM */
         .full-player { display: none; position: fixed; inset: 0; background: linear-gradient(180deg, var(--bg-bar) 0%, var(--bg-body) 100%); z-index: 500; flex-direction: column; padding: calc(20px + var(--fx-content-safe-top, 0px)) 24px 32px; align-items: center; justify-content: space-between; }
+        @media (max-width: 600px) { .full-player { padding-top: calc(84px + var(--fx-content-safe-top, 0px)); } }
         .full-player.open { display: flex; }
         .full-player { overflow:hidden; background:#101116; }
         .full-player::before { content:""; position:absolute; inset:0; z-index:0; pointer-events:none; background:linear-gradient(180deg,rgba(8,9,14,.62),rgba(8,9,14,.94)); }
