@@ -384,7 +384,6 @@
             <button type="button" class="collection-category-card active" data-collection-type="artist" onclick="setCollectionFilter('artist', this)"><span class="category-icon">🎤</span><span class="category-title">Исполнитель</span></button>
             <button type="button" class="collection-category-card" data-collection-type="album" onclick="setCollectionFilter('album', this)"><span class="category-icon">💿</span><span class="category-title">Альбом</span></button>
             <button type="button" class="collection-category-card" data-collection-type="single" onclick="setCollectionFilter('single', this)"><span class="category-icon">♪</span><span class="category-title">Сингл</span></button>
-            <button type="button" class="collection-category-card" data-collection-type="external_album" onclick="setCollectionFilter('external_album', this)"><span class="category-icon">↗</span><span class="category-title">Внешний альбом</span></button>
             <button type="button" class="collection-category-card" data-collection-type="playlist" onclick="setCollectionFilter('playlist', this)"><span class="category-icon">📂</span><span class="category-title">Плейлист</span></button>
         </div>
         <div class="pills-bar" id="collection-note-filters">
@@ -647,7 +646,7 @@
             <h3 id="note-modal-title" style="margin-top:0;">Новая карточка</h3>
             <input type="hidden" id="note-edit-id">
             <input type="text" id="note-name" placeholder="Введи артиста или альбом для поиска..." oninput="searchCatalog(this.value)">
-            <select id="note-kind" style="margin-bottom:8px;"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option><option value="external_album">Внешний альбом</option></select>
+            <select id="note-kind" style="margin-bottom:8px;"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option><option value="playlist">Плейлист</option></select>
             <div id="api-results" style="max-height:160px; overflow-y:auto; margin-bottom:10px; display:none; border:1px solid var(--border); border-radius:10px; background:var(--bg-body);"></div>
             <input type="hidden" id="note-cover">
             <div style="display:flex; gap:8px;">
