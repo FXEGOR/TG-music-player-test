@@ -55,19 +55,28 @@ def search_incoming_audio_rows(
     except (TypeError, ValueError):
         result_limit = 60
 
-    like = "%" + normalized_query + "%"
+    # SQLite's built-in NOCASE collation is ASCII-only. Register Python's
+    # Unicode-aware casefold so Russian and other non-ASCII names search
+    # consistently regardless of their capitalization.
+    legacy_conn.create_function(
+        "fx_casefold", 1, lambda value: str(value or "").casefold()
+    )
+    catalog_conn.create_function(
+        "fx_casefold", 1, lambda value: str(value or "").casefold()
+    )
+    like = "%" + normalized_query.casefold() + "%"
     intake_where = """
         media_type='tg_audio' AND (
-            COALESCE(title,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(artist,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(user_id,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(source_username,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(source_display_name,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(source_chat_title,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(file_name,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(source_chat_id,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(source_message_id,'') LIKE ? COLLATE NOCASE
-            OR COALESCE(source_user_id,'') LIKE ? COLLATE NOCASE
+            fx_casefold(title) LIKE ?
+            OR fx_casefold(artist) LIKE ?
+            OR fx_casefold(user_id) LIKE ?
+            OR fx_casefold(source_username) LIKE ?
+            OR fx_casefold(source_display_name) LIKE ?
+            OR fx_casefold(source_chat_title) LIKE ?
+            OR fx_casefold(file_name) LIKE ?
+            OR fx_casefold(source_chat_id) LIKE ?
+            OR fx_casefold(source_message_id) LIKE ?
+            OR fx_casefold(source_user_id) LIKE ?
         )
     """
     rows = legacy_conn.execute(
@@ -112,13 +121,13 @@ def search_incoming_audio_rows(
                      AND s.external_source_id GLOB '[0-9]*')
               )
               AND (
-                    COALESCE(t.title,'') LIKE ? COLLATE NOCASE
+                    fx_casefold(t.title) LIKE ?
                     OR EXISTS (
                         SELECT 1
                           FROM track_artists ta
                           JOIN artists a ON a.id=ta.artist_id
                          WHERE ta.track_id=t.id
-                           AND COALESCE(a.name,'') LIKE ? COLLATE NOCASE
+                           AND fx_casefold(a.name) LIKE ?
                     )
               )
             ORDER BY t.updated_at DESC, t.id DESC
