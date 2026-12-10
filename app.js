@@ -704,8 +704,10 @@ function writeTelegramCloudSnapshot(dataStr, callback) {
         return;
     }
 
-    var chunks = splitCloudValue(dataStr, 3500);
-    if (chunks.length > 1000) {
+    // Keep every Telegram value well below 4096 UTF-16 code units, including emoji.
+    var chunks = splitCloudValue(dataStr, 1800);
+    // Leave room under Telegram's 1024-key per-user limit for other app settings.
+    if (chunks.length > 900) {
         if (callback) callback(new Error('Cloud snapshot exceeds the safe Telegram key count'));
         return;
     }
@@ -796,7 +798,7 @@ function readTelegramCloudSnapshot(callback) {
             if (!manifest || manifest.version !== 2 ||
                 !/^[a-z0-9_]+$/i.test(String(manifest.generation || '')) ||
                 !Number.isInteger(Number(manifest.chunks)) ||
-                Number(manifest.chunks) < 1 || Number(manifest.chunks) > 1000) {
+                Number(manifest.chunks) < 1 || Number(manifest.chunks) > 900) {
                 readLegacy();
                 return;
             }
@@ -885,6 +887,11 @@ document.addEventListener('visibilitychange', function() {
     // Do not pause audio on backgrounding. Android's system media controls
     // and the Media Session API manage explicit play/pause requests.
     if (document.hidden) persistDualQueues();
+    else loadTgMedia(true);
+});
+window.addEventListener('pageshow', function() {
+    // Returning from Catalog Admin may restore the app from the back-forward cache.
+    loadTgMedia(true);
 });
 
 // Keep mobile content below Telegram's own top controls in expanded/fullscreen mode.
@@ -3269,11 +3276,19 @@ function syncToBot(options) {
         remote.tracks.forEach(function(item) {
             if (item && item.id !== undefined && item.id !== null) remoteIds[String(item.id)] = true;
         });
-        var missing = tracksSnapshot.filter(function(item) {
+        var remotePlaylistIds = Object.create(null);
+        remote.playlists.forEach(function(item) {
+            if (item && item.id !== undefined && item.id !== null) remotePlaylistIds[String(item.id)] = true;
+        });
+        var missingTracks = tracksSnapshot.filter(function(item) {
             return item && item.id !== undefined && item.id !== null && !remoteIds[String(item.id)];
         });
-        if (missing.length) {
-            throw new Error('Server backup check failed: ' + missing.length + ' collection records missing');
+        var missingPlaylists = playlistsSnapshot.filter(function(item) {
+            return item && item.id !== undefined && item.id !== null && !remotePlaylistIds[String(item.id)];
+        });
+        if (missingTracks.length || missingPlaylists.length) {
+            throw new Error('Server backup check failed: ' + missingTracks.length +
+                ' collection records and ' + missingPlaylists.length + ' playlists missing');
         }
 
         fxServerBackupState.ready = true;
@@ -3347,6 +3362,23 @@ function syncFromBot(options) {
         var remote = parseServerBackupData(res.data);
         var localTrackCount = savedTracks.length;
         var localPlaylistCount = userPlaylists.length;
+        var remoteTrackById = Object.create(null);
+        var remotePlaylistById = Object.create(null);
+        remote.tracks.forEach(function(item) {
+            if (item && item.id !== undefined && item.id !== null) remoteTrackById[String(item.id)] = item;
+        });
+        remote.playlists.forEach(function(item) {
+            if (item && item.id !== undefined && item.id !== null) remotePlaylistById[String(item.id)] = item;
+        });
+        var localHasNewerData = savedTracks.some(function(item) {
+            var remoteItem = item && remoteTrackById[String(item.id)];
+            return item && item.id !== undefined && (!remoteItem ||
+                (Number(item.updatedAt) || 0) > (Number(remoteItem.updatedAt) || 0));
+        }) || userPlaylists.some(function(item) {
+            var remoteItem = item && remotePlaylistById[String(item.id)];
+            return item && item.id !== undefined && (!remoteItem ||
+                (Number(item.updatedAt) || 0) > (Number(remoteItem.updatedAt) || 0));
+        });
         savedTracks = mergeRecordsById(savedTracks, remote.tracks);
         userPlaylists = mergeRecordsById(userPlaylists, remote.playlists.filter(function(pl) {
             return pl && pl.name && pl.name !== 'undefined';
@@ -3372,7 +3404,8 @@ function syncFromBot(options) {
         if (!silent) {
             if (statusEl) statusEl.textContent = '✅ ' + summary;
             alert((fxLanguage === 'en' ? 'Cloud data merged. ' : 'Данные из облака объединены. ') + summary);
-        } else if (savedTracks.length > remote.tracks.length || userPlaylists.length > remote.playlists.length ||
+        } else if (localHasNewerData || savedTracks.length > remote.tracks.length ||
+                   userPlaylists.length > remote.playlists.length ||
                    localTrackCount > remote.tracks.length || localPlaylistCount > remote.playlists.length) {
             // Merge any newer records that were only present on this device back to the server.
             scheduleServerBackup();
