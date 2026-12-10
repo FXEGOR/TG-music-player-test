@@ -1485,6 +1485,7 @@ function openNoteModal() {
     document.getElementById('note-review').value = '';
     document.getElementById('note-kind').value = ['album','single','playlist'].indexOf(collectionFilter) !== -1 ? collectionFilter : 'artist';
     document.getElementById('note-link').value = '';
+    clearNoteAdditionalSources();
     updateNoteSourcePreview();
     setNoteCoverUrl('');
     document.getElementById('note-modal').style.display = 'flex';
@@ -1508,10 +1509,11 @@ function editNote(id) {
     document.getElementById('note-score').value = item.score || '';
     document.getElementById('note-tag').value = item.artist || '';
     document.getElementById('note-link').value = item.url || '';
-    updateNoteSourcePreview();
-    setNoteCoverUrl(item.cover || '');
     document.getElementById('note-review').value = item.review || '';
     document.getElementById('note-kind').value = item.collectionType === 'external_album' ? 'playlist' : (item.collectionType || 'artist');
+    setNoteAdditionalSources(item);
+    updateNoteSourcePreview();
+    setNoteCoverUrl(item.cover || '');
     document.getElementById('note-modal').style.display = 'flex';
     applyLanguage(fxLanguage);
 }
@@ -1519,12 +1521,14 @@ function editNote(id) {
 function saveNote() {
     var editId = document.getElementById('note-edit-id').value, name = document.getElementById('note-name').value.trim();
     var status = document.getElementById('note-status').value, score = document.getElementById('note-score').value;
-    var tag = document.getElementById('note-tag').value.trim(), link = document.getElementById('note-link').value.trim();
+    var tag = document.getElementById('note-tag').value.trim();
+    var sourceEntries = collectNoteSourceEntriesFromForm();
+    var link = sourceEntries.length ? sourceEntries[0].url : '';
     var coverInput = document.getElementById('note-cover-url');
     var cover = String((coverInput && coverInput.value) || document.getElementById('note-cover').value || '').trim();
     var review = document.getElementById('note-review').value.trim();
     var collectionType = document.getElementById('note-kind').value || 'artist';
-    var sourceInfo = getCollectionSourceInfo(link);
+    var sourceInfo = sourceEntries.length ? getCollectionSourceInfo(sourceEntries[0].url, sourceEntries[0].provider) : null;
 
     if (!name) { alert(fxLanguage === 'en' ? 'Enter a name or title!' : 'Введи имя артиста или название!'); return; }
     if (cover && !/^https:\/\/\S+$/i.test(cover)) {
@@ -1533,11 +1537,18 @@ function saveNote() {
             : 'Укажи прямую HTTPS-ссылку на изображение обложки.');
         return;
     }
+    if (sourceEntries.some(function(source) { return !/^https:\/\/\S+$/i.test(source.url); })) {
+        alert(fxLanguage === 'en'
+            ? 'Every playlist source must be a direct HTTPS link.'
+            : 'Каждый источник плейлиста должен быть HTTPS-ссылкой.');
+        return;
+    }
 
     if (editId) {
         savedTracks.forEach(function(t) {
             if (String(t.id) === String(editId)) {
                 t.title = name; t.status = status; t.score = score; t.artist = tag; t.url = link;
+                t.sources = sourceEntries;
                 t.cover = cover; t.review = review; t.collectionType = collectionType;
                 t.sourceProvider = sourceInfo ? sourceInfo.id : '';
                 t.visibility = t.visibility || 'private';
@@ -1547,7 +1558,8 @@ function saveNote() {
     } else {
         savedTracks.unshift({
             id: Date.now(), type: 'note', collectionType: collectionType, title: name, status: status,
-            score: score, artist: tag, pl: 'notes', url: link, cover: cover, review: review,
+            score: score, artist: tag, pl: 'notes', url: link, sources: sourceEntries,
+            cover: cover, review: review,
             sourceProvider: sourceInfo ? sourceInfo.id : '', visibility: 'private',
             createdAt: Date.now(), updatedAt: Date.now()
         });
@@ -1657,19 +1669,127 @@ function getCollectionSourceInfo(url, savedProvider) {
     }
 }
 
+function getCollectionSourceEntries(item) {
+    var entries = [];
+    var seen = Object.create(null);
+    function add(raw, fallbackProvider) {
+        var url = '';
+        var provider = fallbackProvider || '';
+        if (typeof raw === 'string') {
+            url = raw.trim();
+        } else if (raw && typeof raw === 'object') {
+            url = String(raw.url || '').trim();
+            provider = raw.provider || provider;
+        }
+        if (!url) return;
+        var key = url.toLowerCase();
+        if (seen[key]) return;
+        seen[key] = true;
+        var info = getCollectionSourceInfo(url, provider);
+        entries.push({ url: url, provider: info ? info.id : String(provider || '') });
+    }
+
+    if (item && item.url) add(item.url, item.sourceProvider);
+    if (item && Array.isArray(item.sources)) {
+        item.sources.forEach(function(source) { add(source, ''); });
+    }
+    return entries.slice(0, 4);
+}
+
+function collectNoteSourceEntriesFromForm() {
+    var entries = [];
+    var seen = Object.create(null);
+    function add(url) {
+        url = String(url || '').trim();
+        if (!url || seen[url.toLowerCase()]) return;
+        seen[url.toLowerCase()] = true;
+        var info = getCollectionSourceInfo(url);
+        entries.push({ url: url, provider: info ? info.id : '' });
+    }
+    var primary = document.getElementById('note-link');
+    add(primary ? primary.value : '');
+    var extras = document.querySelectorAll('#note-extra-sources input[data-note-source-url]');
+    Array.prototype.forEach.call(extras, function(input) { add(input.value); });
+    return entries.slice(0, 4);
+}
+
+function clearNoteAdditionalSources() {
+    var container = document.getElementById('note-extra-sources');
+    if (container) container.innerHTML = '';
+    updateNoteSourceControls();
+}
+
+function addNoteSourceField(value) {
+    var container = document.getElementById('note-extra-sources');
+    if (!container) return;
+    if (container.querySelectorAll('input[data-note-source-url]').length >= 3) return;
+
+    var row = document.createElement('div');
+    row.className = 'note-extra-source-row';
+    var input = document.createElement('input');
+    input.type = 'url';
+    input.maxLength = 2000;
+    input.placeholder = fxLanguage === 'en' ? 'Additional playlist link' : 'Дополнительная ссылка на плейлист';
+    input.value = String(value || '');
+    input.setAttribute('data-note-source-url', '1');
+    input.addEventListener('input', updateNoteSourcePreview);
+
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', fxLanguage === 'en' ? 'Remove source' : 'Убрать источник');
+    remove.onclick = function() {
+        row.remove();
+        updateNoteSourcePreview();
+        updateNoteSourceControls();
+    };
+    row.appendChild(input);
+    row.appendChild(remove);
+    container.appendChild(row);
+    updateNoteSourceControls();
+    updateNoteSourcePreview();
+}
+
+function setNoteAdditionalSources(item) {
+    var container = document.getElementById('note-extra-sources');
+    if (!container) return;
+    container.innerHTML = '';
+    var entries = getCollectionSourceEntries(item || {});
+    entries.slice(1).forEach(function(source) { addNoteSourceField(source.url); });
+    updateNoteSourceControls();
+}
+
+function updateNoteSourceControls() {
+    var kind = document.getElementById('note-kind');
+    var button = document.getElementById('note-add-source-btn');
+    var container = document.getElementById('note-extra-sources');
+    if (!kind || !button || !container) return;
+    var isPlaylist = kind.value === 'playlist' || kind.value === 'external_album';
+    button.style.display = isPlaylist && container.querySelectorAll('input[data-note-source-url]').length < 3
+        ? 'inline-flex' : 'none';
+    container.style.display = isPlaylist ? 'block' : 'none';
+}
+
 function updateNoteSourcePreview() {
-    var input = document.getElementById('note-link');
     var preview = document.getElementById('note-source-preview');
-    if (!input || !preview) return;
-    var info = getCollectionSourceInfo(input.value);
-    if (!info) {
+    if (!preview) return;
+    var entries = collectNoteSourceEntriesFromForm();
+    var names = [];
+    var firstInfo = null;
+    entries.forEach(function(entry) {
+        var info = getCollectionSourceInfo(entry.url, entry.provider);
+        if (!info) return;
+        if (!firstInfo) firstInfo = info;
+        if (names.indexOf(info.name) === -1) names.push(info.name);
+    });
+    if (!names.length) {
         preview.style.display = 'none';
         preview.textContent = '';
         return;
     }
     preview.style.display = 'flex';
-    preview.style.setProperty('--source-color', info.color);
-    preview.textContent = (fxLanguage === 'en' ? 'Source detected: ' : 'Источник: ') + info.name;
+    preview.style.setProperty('--source-color', firstInfo ? firstInfo.color : 'var(--accent)');
+    preview.textContent = (fxLanguage === 'en' ? 'Source detected: ' : 'Источник: ') + names.join(' · ');
 }
 
 function renderCollectionCategoryCards() {
