@@ -204,7 +204,16 @@
         .then(function(result){
           if(result&&result.status==='ok'&&result.cover_large){
             item.cover_small=result.cover_large;
-            image.src=result.cover_large;
+            if(image&&image.tagName==='IMG'){
+              image.src=result.cover_large;
+            }else if(image&&image.parentNode){
+              var replacement=document.createElement('img');
+              replacement.className='incoming-cover';
+              replacement.alt='';
+              replacement.loading='lazy';
+              replacement.src=result.cover_large;
+              image.parentNode.replaceChild(replacement,image);
+            }
             status('incoming-status','Обложка найдена: '+(result.source||'источник'));
           }else{
             status('incoming-status','Автоматически найти обложку не удалось. Можно добавить её позже вручную.');
