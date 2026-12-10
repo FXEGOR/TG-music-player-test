@@ -3529,24 +3529,135 @@ function telegramAuthHeaders(extraHeaders) {
     return headers;
 }
 
-function refreshCatalogAdminAccess() {
-    var entry = document.getElementById('catalog-admin-entry');
-    if (!entry) return;
-    entry.style.display = 'none';
-    if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) return;
+function resetFxCatalogMediaSearch() {
+    fxCatalogMediaSearch.requestId += 1;
+    fxCatalogMediaSearch.query = '';
+    fxCatalogMediaSearch.items = [];
+    fxCatalogMediaSearch.loading = false;
+    fxCatalogMediaSearch.loaded = false;
+    fxCatalogMediaSearch.error = '';
+}
 
-    fetch(SYNC_URL + '/api/catalog/admin/status', {
+function requestFxCatalogMediaSearch(rawQuery, forceRefresh) {
+    var query = String(rawQuery || '').trim().slice(0, 120);
+    if (query.length < 2) {
+        if (fxCatalogMediaSearch.query || fxCatalogMediaSearch.items.length ||
+            fxCatalogMediaSearch.loading || fxCatalogMediaSearch.error) {
+            resetFxCatalogMediaSearch();
+        }
+        return;
+    }
+    if (!fxIsCatalogAdmin || !SYNC_URL) {
+        if (fxCatalogMediaSearch.query || fxCatalogMediaSearch.items.length) resetFxCatalogMediaSearch();
+        return;
+    }
+    if (!forceRefresh && fxCatalogMediaSearch.query === query &&
+        (fxCatalogMediaSearch.loading || fxCatalogMediaSearch.loaded)) return;
+
+    var requestId = fxCatalogMediaSearch.requestId + 1;
+    fxCatalogMediaSearch.requestId = requestId;
+    fxCatalogMediaSearch.query = query;
+    fxCatalogMediaSearch.items = [];
+    fxCatalogMediaSearch.loading = true;
+    fxCatalogMediaSearch.loaded = false;
+    fxCatalogMediaSearch.error = '';
+
+    fetch(SYNC_URL.replace(/\/$/, '') + '/api/catalog/admin/media-search?q=' + encodeURIComponent(query), {
         method: 'GET',
-        headers: telegramAuthHeaders()
+        headers: telegramAuthHeaders(),
+        cache: 'no-store'
     }).then(function(response) {
         if (!response.ok) throw new Error('HTTP ' + response.status);
         return response.json();
     }).then(function(result) {
-        if (result && result.status === 'ok' && result.is_admin === true) {
-            entry.style.display = '';
+        if (requestId !== fxCatalogMediaSearch.requestId || query !== fxCatalogMediaSearch.query) return;
+        fxCatalogMediaSearch.items = (result && result.status === 'ok' && Array.isArray(result.items))
+            ? result.items.map(function(item) {
+                return {
+                    id: Number(item.incoming_media_id || item.id),
+                    incomingMediaId: Number(item.incoming_media_id || item.id),
+                    catalogTrackId: item.catalog_track_public_id || null,
+                    type: 'fx_incoming',
+                    title: item.title || 'Без названия',
+                    artist: item.artist || '',
+                    duration: Number(item.duration) || null,
+                    url: null,
+                    cover: item.cover_small || item.cover_large || defaultCover,
+                    cover_small: item.cover_small || item.cover_large || defaultCover,
+                    cover_large: item.cover_large || item.cover_small || null,
+                    sourceLabel: item.source_label || '',
+                    created_at: item.created_at || '',
+                    isCatalogued: item.is_catalogued === true,
+                    pl: 'incoming'
+                };
+            }).filter(function(item) { return Number.isFinite(item.id) && item.id > 0; })
+            : [];
+        fxCatalogMediaSearch.loading = false;
+        fxCatalogMediaSearch.loaded = true;
+        if (activeTab === 'media' && currentPl === 'all') renderMediaList();
+    }).catch(function(error) {
+        if (requestId !== fxCatalogMediaSearch.requestId || query !== fxCatalogMediaSearch.query) return;
+        fxCatalogMediaSearch.loading = false;
+        fxCatalogMediaSearch.loaded = true;
+        fxCatalogMediaSearch.error = String(error && error.message ? error.message : error);
+        console.warn('FX incoming media search failed:', fxCatalogMediaSearch.error);
+        if (activeTab === 'media' && currentPl === 'all') renderMediaList();
+    });
+}
+
+function requestFxIncomingMediaStreamUrl(track) {
+    var mediaId = track && (track.incomingMediaId || track.id);
+    if (!fxIsCatalogAdmin || !SYNC_URL || !mediaId ||
+        !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+        return Promise.reject(new Error('Для прослушивания поступления нужен доступ администратора FX.'));
+    }
+    return fetch(SYNC_URL.replace(/\/$/, '') + '/api/catalog/admin/incoming-media/' +
+        encodeURIComponent(mediaId) + '/stream-url', {
+            method: 'GET',
+            headers: telegramAuthHeaders(),
+            cache: 'no-store'
+        }).then(function(response) {
+            return response.json().catch(function() { return {}; }).then(function(result) {
+                if (!response.ok || !result || result.status !== 'ok' || !result.url) {
+                    throw new Error((result && result.message) || ('HTTP ' + response.status));
+                }
+                return result.url;
+            });
+        });
+}
+
+function refreshCatalogAdminAccess() {
+    var entry = document.getElementById('catalog-admin-entry');
+    if (entry) entry.style.display = 'none';
+    if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+        fxIsCatalogAdmin = false;
+        resetFxCatalogMediaSearch();
+        return;
+    }
+
+    fetch(SYNC_URL.replace(/\/$/, '') + '/api/catalog/admin/status', {
+        method: 'GET',
+        headers: telegramAuthHeaders(),
+        cache: 'no-store'
+    }).then(function(response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+    }).then(function(result) {
+        fxIsCatalogAdmin = !!(result && result.status === 'ok' && result.is_admin === true);
+        if (entry) entry.style.display = fxIsCatalogAdmin ? '' : 'none';
+        if (!fxIsCatalogAdmin) {
+            resetFxCatalogMediaSearch();
+            return;
+        }
+        var searchInput = document.getElementById('search-input');
+        var query = searchInput ? searchInput.value.trim() : '';
+        if (activeTab === 'media' && currentPl === 'all' && query.length >= 2) {
+            requestFxCatalogMediaSearch(query, true);
         }
     }).catch(function() {
-        entry.style.display = 'none';
+        fxIsCatalogAdmin = false;
+        if (entry) entry.style.display = 'none';
+        resetFxCatalogMediaSearch();
     });
 }
 
