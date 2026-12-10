@@ -27,3 +27,5 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_media_artwork.py' -v
       - name: Test Telegram media intake
         run: python -m unittest discover -s tests -p 'test_telegram_intake.py' -v
+      - name: Test catalog media search
+        run: python -m unittest discover -s tests -p 'test_catalog_media_search.py' -v
