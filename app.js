@@ -236,6 +236,7 @@ function persistPlaylistsLocal() {
     userPlaylists.forEach(function(pl) { if (pl) pl.updatedAt = stamp; });
     try { localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists)); } catch (e) {}
     saveFxDeviceCache();
+    scheduleServerBackup();
 }
 
 var FX_DEVICE_DB_NAME = 'fx_music_device_cache_v1';
@@ -4487,7 +4488,6 @@ function selectCreatePlaylistMood(value) {
 }
 function persistPlaylistChanges() {
     persistPlaylistsLocal();
-    scheduleServerBackup();
 }
 function togglePlaylistCoverEditor() {
     var input = document.getElementById('playlist-cover-inline');
