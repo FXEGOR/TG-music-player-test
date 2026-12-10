@@ -45,9 +45,21 @@ Reload the PythonAnywhere web app after installing the package and deploying the
 ## Deployment
 
 - GitHub Pages publishes the updated catalog-admin.html automatically.
-- Copy app.py, backend/catalog_intake.py, and backend/media_artwork.py to the corresponding PythonAnywhere project paths, keeping the existing private_config.py, backups.db, and data/catalog.db in place.
+- Copy app.py and the backend modules `catalog_intake.py`, `catalog_media_search.py`, `media_artwork.py`, and `telegram_intake.py` to the corresponding PythonAnywhere project paths. Keep the existing `private_config.py`, `backups.db`, and `data/catalog.db` in place.
 - Back up backups.db and the existing data/ folder before deployment. Do not upload database files or extracted cover images to GitHub.
 - Reload the PythonAnywhere web app.
+
+## Searching incoming Telegram audio from Media
+
+The Media search can include bot-received audio for Catalog Admins, including items
+that have not yet been imported into the canonical catalog. It also searches
+canonical titles and artist names for incoming items already linked to a catalog
+track. Results are admin-only and do not expose Telegram file IDs or owner IDs.
+
+Opening an incoming result mints a short-lived, admin-bound stream URL when playback
+starts. Adding it to a personal playlist stores the stable incoming media row ID,
+not a temporary stream URL and not a copy of the Telegram audio. The Telegram source
+remains personal; this action does not publish or relicense it.
 
 ## Tests
 
@@ -55,3 +67,5 @@ Run from the repository root:
 
     python -m unittest discover -s tests -p 'test_catalog_intake.py' -v
     python -m unittest discover -s tests -p 'test_media_artwork.py' -v
+    python -m unittest discover -s tests -p 'test_telegram_intake.py' -v
+    python -m unittest discover -s tests -p 'test_catalog_media_search.py' -v
