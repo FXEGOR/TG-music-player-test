@@ -668,6 +668,162 @@ function refreshViewsAfterDeviceRestore() {
     renderProfile();
 }
 
+var FX_COLLECTION_CLOUD_MANIFEST_KEY = 'fx_collection_cloud_manifest_v2';
+var FX_COLLECTION_CLOUD_CHUNK_PREFIX = 'fx_collection_v2_';
+var fxCollectionCloudWriteSequence = 0;
+
+function getTelegramCloudStorage() {
+    var webApp = window.Telegram && Telegram.WebApp;
+    if (!webApp || !webApp.CloudStorage ||
+        !webApp.isVersionAtLeast || !webApp.isVersionAtLeast('6.9')) return null;
+    return webApp.CloudStorage;
+}
+
+function splitCloudValue(value, maxLength) {
+    var points = Array.from(String(value || ''));
+    var chunks = [];
+    for (var i = 0; i < points.length; i += maxLength) {
+        chunks.push(points.slice(i, i + maxLength).join(''));
+    }
+    return chunks.length ? chunks : ['[]'];
+}
+
+function writeTelegramCloudSnapshot(dataStr, callback) {
+    var cloud = getTelegramCloudStorage();
+    if (!cloud) {
+        if (callback) callback(new Error('Telegram CloudStorage is unavailable'));
+        return;
+    }
+
+    var chunks = splitCloudValue(dataStr, 3500);
+    if (chunks.length > 1000) {
+        if (callback) callback(new Error('Cloud snapshot exceeds the safe Telegram key count'));
+        return;
+    }
+
+    fxCollectionCloudWriteSequence += 1;
+    var generation = Date.now().toString(36) + '_' + fxCollectionCloudWriteSequence.toString(36);
+    var chunkKeys = chunks.map(function(_, index) {
+        return FX_COLLECTION_CLOUD_CHUNK_PREFIX + generation + '_' + String(index).padStart(4, '0');
+    });
+    var index = 0;
+
+    function fail(error) {
+        if (callback) callback(error || new Error('Telegram CloudStorage write failed'));
+    }
+    function writeNextChunk() {
+        if (index >= chunks.length) {
+            var manifest = JSON.stringify({
+                version: 2,
+                generation: generation,
+                chunks: chunks.length,
+                updatedAt: Date.now()
+            });
+            cloud.setItem(FX_COLLECTION_CLOUD_MANIFEST_KEY, manifest, function(error, stored) {
+                if (error || stored === false) {
+                    fail(error || new Error('Cloud manifest was not stored'));
+                    return;
+                }
+                // The new manifest is committed only after every chunk has been stored.
+                // Old generations are best-effort cleanup and cannot invalidate the new snapshot.
+                if (typeof cloud.getKeys === 'function' && typeof cloud.removeItems === 'function') {
+                    cloud.getKeys(function(keysError, keys) {
+                        if (keysError || !Array.isArray(keys)) return;
+                        var stale = keys.filter(function(key) {
+                            return key.indexOf(FX_COLLECTION_CLOUD_CHUNK_PREFIX) === 0 &&
+                                key.indexOf(FX_COLLECTION_CLOUD_CHUNK_PREFIX + generation + '_') !== 0;
+                        });
+                        if (stale.length) cloud.removeItems(stale, function() {});
+                    });
+                }
+                if (callback) callback(null, true);
+                return;
+            });
+            return;
+        }
+
+        cloud.setItem(chunkKeys[index], chunks[index], function(error, stored) {
+            if (error || stored === false) {
+                fail(error || new Error('Cloud data chunk was not stored'));
+                return;
+            }
+            index += 1;
+            writeNextChunk();
+        });
+    }
+    writeNextChunk();
+}
+
+function readTelegramCloudSnapshot(callback) {
+    var cloud = getTelegramCloudStorage();
+    if (!cloud) {
+        if (callback) callback(null, []);
+        return;
+    }
+
+    function readLegacy() {
+        cloud.getItem('my_tg_tracks_test', function(error, value) {
+            if (error || !value) {
+                if (callback) callback(error || null, []);
+                return;
+            }
+            try {
+                var parsed = JSON.parse(value);
+                if (callback) callback(null, Array.isArray(parsed) ? parsed : []);
+            } catch (parseError) {
+                if (callback) callback(parseError, []);
+            }
+        });
+    }
+
+    cloud.getItem(FX_COLLECTION_CLOUD_MANIFEST_KEY, function(error, value) {
+        if (error || !value) {
+            readLegacy();
+            return;
+        }
+        var manifest;
+        try {
+            manifest = JSON.parse(value);
+            if (!manifest || manifest.version !== 2 ||
+                !/^[a-z0-9_]+$/i.test(String(manifest.generation || '')) ||
+                !Number.isInteger(Number(manifest.chunks)) ||
+                Number(manifest.chunks) < 1 || Number(manifest.chunks) > 1000) {
+                readLegacy();
+                return;
+            }
+        } catch (parseError) {
+            readLegacy();
+            return;
+        }
+
+        var chunks = [];
+        var index = 0;
+        function readNextChunk() {
+            if (index >= Number(manifest.chunks)) {
+                try {
+                    var parsed = JSON.parse(chunks.join(''));
+                    if (callback) callback(null, Array.isArray(parsed) ? parsed : []);
+                } catch (parseError) {
+                    if (callback) callback(parseError, []);
+                }
+                return;
+            }
+            var key = FX_COLLECTION_CLOUD_CHUNK_PREFIX + manifest.generation + '_' +
+                String(index).padStart(4, '0');
+            cloud.getItem(key, function(chunkError, chunkValue) {
+                if (chunkError || typeof chunkValue !== 'string') {
+                    if (callback) callback(chunkError || new Error('Cloud snapshot is incomplete'), []);
+                    return;
+                }
+                chunks.push(chunkValue);
+                index += 1;
+                readNextChunk();
+            });
+        }
+        readNextChunk();
+    });
+}
+
 function loadCloudTracks(cb) {
     var localItems = [];
     try {
@@ -677,7 +833,6 @@ function loadCloudTracks(cb) {
     savedTracks = localItems.slice();
     if (typeof cb === 'function') cb();
 
-    // IndexedDB is the stronger device cache; merge it after the immediate localStorage render.
     loadFxDeviceCache(function(deviceCache) {
         if (deviceCache && typeof deviceCache === 'object') {
             if (Array.isArray(deviceCache.tracks)) savedTracks = mergeRecordsById(savedTracks, deviceCache.tracks);
@@ -690,26 +845,20 @@ function loadCloudTracks(cb) {
             } catch (e) {}
             refreshViewsAfterDeviceRestore();
         }
-        // Seed or refresh IndexedDB with the union of pre-existing localStorage and cached records.
         saveFxDeviceCache();
 
-        // CloudStorage is a secondary copy; never replace nonempty device data with an empty result.
-        try {
-            var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
-            if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
-                cloud.getItem('my_tg_tracks_test', function(err, value) {
-                    if (err || !value) return;
-                    try {
-                        var remoteItems = JSON.parse(value);
-                        if (!Array.isArray(remoteItems) || !remoteItems.length) return;
-                        savedTracks = mergeRecordsById(savedTracks, remoteItems);
-                        localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
-                        saveFxDeviceCache();
-                        refreshViewsAfterDeviceRestore();
-                    } catch (e) { console.warn('Не удалось объединить локальный и облачный кэш карточек:', e); }
-                });
+        readTelegramCloudSnapshot(function(cloudError, remoteItems) {
+            if (cloudError) console.warn('Telegram CloudStorage read failed:', cloudError);
+            if (Array.isArray(remoteItems) && remoteItems.length) {
+                savedTracks = mergeRecordsById(savedTracks, remoteItems);
+                try { localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks)); } catch (e) {}
+                saveFxDeviceCache();
+                refreshViewsAfterDeviceRestore();
             }
-        } catch (e) {}
+            // PythonAnywhere backup is the cross-device source of truth.
+            // Merge it after local/device/Telegram caches have been hydrated.
+            syncFromBot({ silent: true, startup: true });
+        });
     });
 }
 
@@ -717,11 +866,9 @@ function saveCloudTracks() {
     var dataStr = JSON.stringify(savedTracks);
     try { localStorage.setItem('my_tg_tracks_test', dataStr); } catch (e) {}
     saveFxDeviceCache();
-    try {
-        if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage && Telegram.WebApp.isVersionAtLeast('6.9')) {
-            Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', dataStr);
-        }
-    } catch(e) {}
+    writeTelegramCloudSnapshot(dataStr, function(error) {
+        if (error) console.warn('Не удалось сохранить коллекцию в Telegram CloudStorage:', error);
+    });
 }
 
 
@@ -881,7 +1028,12 @@ function switchTab(tab) {
         if (navEl) navEl.classList.toggle('active', t === tab);
     });
 
-    if (tab === 'media') backToMainMedia();
+    if (tab === 'media') {
+        backToMainMedia();
+        // Catalog Admin may have changed canonical metadata while this app was open.
+        // Refresh the personal library whenever the user returns to Media.
+        loadTgMedia(true);
+    }
     if (tab === 'settings') renderProfile();
 
     var titles = { media: 'Медиа', notes: 'Коллекция', settings: 'Настройки' };
@@ -3355,13 +3507,17 @@ function setMiniClose(show) {
 
 var tgMediaTracks = [];
 var tgCoverCache = JSON.parse(localStorage.getItem('fx_tg_covers') || '{}');
+var tgMediaLoadInFlight = false;
+var tgMediaLastLoadedAt = 0;
 
-function loadTgMedia() {
+function loadTgMedia(forceRefresh) {
     var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
     var uid = (webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user)
         ? webApp.initDataUnsafe.user.id : null;
-    if (!uid || !webApp || !webApp.initData) return;
+    if (!uid || !webApp || !webApp.initData || tgMediaLoadInFlight) return;
+    if (!forceRefresh && Date.now() - tgMediaLastLoadedAt < 5000) return;
 
+    tgMediaLoadInFlight = true;
     fetch((SYNC_URL || 'https://cute1world.pythonanywhere.com') + '/api/tg_media/' + encodeURIComponent(uid), {
         headers: telegramAuthHeaders()
     })
@@ -3387,15 +3543,18 @@ function loadTgMedia() {
                         catalogTrackId: it.catalog_track_public_id || null
                     };
                 });
-                                refreshQueuedTelegramLinks();
+                tgMediaLastLoadedAt = Date.now();
+                refreshQueuedTelegramLinks();
                 restoreLocalQueuePlayerUI();
                 tracks = tgMediaTracks.concat(myMusic, savedTracks);
                 if (typeof refreshCurrentMediaView === 'function') {
                     refreshCurrentMediaView(true);
                 }
-            }    
-}).catch(function() { restoreLocalQueuePlayerUI(); });
-     }
+            }
+        })
+        .catch(function() { restoreLocalQueuePlayerUI(); })
+        .then(function() { tgMediaLoadInFlight = false; });
+}
 var tgVidEl = document.getElementById('tg-video');
 if (tgVidEl) {
     tgVidEl.addEventListener('ended', function() {
