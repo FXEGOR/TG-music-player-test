@@ -1841,7 +1841,16 @@ function renderNotesList() {
     });
     notes.forEach(function(x) {
         var stKey = x.status || (x.done ? 'done' : 'plan'), stObj = statusMap[stKey] || statusMap.plan;
-        var sourceInfo = getCollectionSourceInfo(x.url, x.sourceProvider);
+        var isPlaylistCard = x.collectionType === 'playlist' || x.collectionType === 'external_album';
+        var sourceEntries = getCollectionSourceEntries(x);
+        var sourceInfos = sourceEntries.map(function(entry) {
+            return getCollectionSourceInfo(entry.url, entry.provider);
+        }).filter(Boolean);
+        var sourceNames = [];
+        sourceInfos.forEach(function(info) {
+            if (sourceNames.indexOf(info.name) === -1) sourceNames.push(info.name);
+        });
+
         var d = document.createElement('div');
         d.className = 'track-item';
         d.style.borderLeft = '4px solid ' + stObj.color;
@@ -1861,26 +1870,30 @@ function renderNotesList() {
         var sub = document.createElement('div');
         sub.style.cssText = 'font-size:12px; color:var(--text-sub);';
         sub.textContent = stObj.label + (x.artist ? ' • ' + x.artist : '') +
-            (sourceInfo && (x.collectionType === 'playlist' || x.collectionType === 'external_album') ? ' • ' + sourceInfo.name : '');
+            (isPlaylistCard && sourceNames.length ? ' • ' + sourceNames.join(' + ') : '');
         info.appendChild(top);
         info.appendChild(sub);
 
-        if (x.url) {
-            var sourceLink = document.createElement('a');
-            sourceLink.className = 'note-source-strip';
-            sourceLink.href = x.url;
-            sourceLink.target = '_blank';
-            sourceLink.rel = 'noopener noreferrer';
-            sourceLink.style.setProperty('--source-color', sourceInfo ? sourceInfo.color : 'var(--accent)');
-            sourceLink.textContent = (fxLanguage === 'en' ? 'Open ' : 'Открыть ') +
-                (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'source' : 'источник'));
-            var arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            arrow.setAttribute('viewBox', '0 0 24 24');
-            arrow.setAttribute('aria-hidden', 'true');
-            arrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
-            sourceLink.appendChild(arrow);
-            sourceLink.onclick = function(e) { e.stopPropagation(); };
-            info.appendChild(sourceLink);
+        var linksToRender = isPlaylistCard ? sourceEntries : sourceEntries.slice(0, 1);
+        if (linksToRender.length) {
+            linksToRender.forEach(function(entry) {
+                var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
+                var sourceLink = document.createElement('a');
+                sourceLink.className = 'note-source-strip';
+                sourceLink.href = entry.url;
+                sourceLink.target = '_blank';
+                sourceLink.rel = 'noopener noreferrer';
+                sourceLink.style.setProperty('--source-color', sourceInfo ? sourceInfo.color : 'var(--accent)');
+                sourceLink.textContent = (fxLanguage === 'en' ? 'Open ' : 'Открыть ') +
+                    (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'source' : 'источник'));
+                var arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                arrow.setAttribute('viewBox', '0 0 24 24');
+                arrow.setAttribute('aria-hidden', 'true');
+                arrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
+                sourceLink.appendChild(arrow);
+                sourceLink.onclick = function(e) { e.stopPropagation(); };
+                info.appendChild(sourceLink);
+            });
         }
         d.appendChild(info);
         d.onclick = function() { openReleaseDetails(x.id); };
