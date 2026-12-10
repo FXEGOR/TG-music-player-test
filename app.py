@@ -482,6 +482,7 @@ def create_catalog_track_preview_url(public_id: str):
                    FROM audio_sources
                    WHERE track_id=? AND availability_status IN ('available','unknown')
                    ORDER BY CASE availability_status WHEN 'available' THEN 0 ELSE 1 END,
+                            CASE WHEN provider='FX Personal Media' THEN 0 ELSE 1 END,
                             CASE source_type WHEN 'telegram' THEN 0 ELSE 1 END,
                             id
                    LIMIT 1""",
@@ -594,6 +595,243 @@ def stream_catalog_preview(source_id: int):
         return jsonify({"status": "error", "message": "Не удалось воспроизвести трек из каталога"}), 500
 
 
+
+
+
+
+def _catalog_personal_media_reference(media_id: int) -> str:
+    return "fx-tg-media:{}".format(int(media_id))
+
+
+@app.get("/api/catalog/admin/personal-media")
+@require_telegram_user
+def list_catalog_personal_media():
+    """Search the current admin's own Telegram audio library for an exact link."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к управлению каталогом"}), 403
+
+    query = (request.args.get("q") or "").strip()[:120]
+    track_public_id = (request.args.get("track_public_id") or "").strip()[:80]
+    keys = sorted(expected_legacy_user_ids(g.telegram_user_id))
+    placeholders = ",".join("?" for _ in keys)
+    like = "%{}%".format(query)
+
+    try:
+        with db_session() as legacy_conn:
+            rows = legacy_conn.execute(
+                """SELECT id, media_type, title, artist, cover_url
+                   FROM tg_media
+                   WHERE user_id IN ({})
+                     AND media_type='tg_audio'
+                     AND (?='' OR title LIKE ? COLLATE NOCASE
+                          OR COALESCE(artist,'') LIKE ? COLLATE NOCASE)
+                   ORDER BY id DESC
+                   LIMIT 30""".format(placeholders),
+                (*keys, query, like, like),
+            ).fetchall()
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            links = catalog_conn.execute(
+                """SELECT s.external_source_id, t.public_id, t.title
+                   FROM audio_sources s
+                   JOIN tracks t ON t.id=s.track_id
+                   WHERE s.provider='FX Personal Media'
+                     AND s.external_source_id LIKE ?""",
+                ("fx-tg-media:%",),
+            ).fetchall()
+
+        links_by_media_id = {}
+        current_link = None
+        for link in links:
+            reference = str(link["external_source_id"] or "")
+            prefix = "fx-tg-media:"
+            if not reference.startswith(prefix):
+                continue
+            try:
+                linked_media_id = int(reference[len(prefix):])
+            except (TypeError, ValueError):
+                continue
+            link_data = {
+                "public_id": link["public_id"],
+                "title": link["title"],
+            }
+            links_by_media_id[linked_media_id] = link_data
+            if track_public_id and str(link["public_id"]) == track_public_id:
+                current_link = {"media_id": linked_media_id, **link_data}
+
+        # Include the current link even when it does not match the typed search.
+        current_media_row = None
+        if current_link:
+            with db_session() as legacy_conn:
+                current_media_row = legacy_conn.execute(
+                    """SELECT id, media_type, title, artist, cover_url
+                       FROM tg_media
+                       WHERE id=? AND user_id IN ({}) AND media_type='tg_audio'
+                       LIMIT 1""".format(placeholders),
+                    (current_link["media_id"], *keys),
+                ).fetchone()
+
+        def serialize_media(row):
+            media_id = int(row["id"])
+            linked_to = links_by_media_id.get(media_id)
+            return {
+                "id": media_id,
+                "title": row["title"] or "Без названия",
+                "artist": row["artist"] or "",
+                "cover": _valid_external_cover(row["cover_url"]),
+                "linked_track_public_id": linked_to["public_id"] if linked_to else None,
+                "linked_track_title": linked_to["title"] if linked_to else None,
+            }
+
+        return jsonify({
+            "status": "ok",
+            "current_link": (
+                {
+                    "media_id": int(current_media_row["id"]),
+                    "title": current_media_row["title"] or "Без названия",
+                    "artist": current_media_row["artist"] or "",
+                }
+                if current_media_row else None
+            ),
+            "items": [serialize_media(row) for row in rows],
+        })
+    except sqlite3.Error:
+        logger.exception("Catalog personal media search failed for admin %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось прочитать личную медиатеку"}), 500
+    except Exception:
+        logger.exception("Catalog personal media lookup failed")
+        return jsonify({"status": "error", "message": "Не удалось подготовить список медиатеки"}), 500
+
+
+@app.post("/api/catalog/admin/tracks/<public_id>/personal-media-link")
+@require_telegram_user
+def link_catalog_track_to_personal_media(public_id: str):
+    """Attach one personal Telegram audio row to a canonical catalog track."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к управлению каталогом"}), 403
+
+    data = request.get_json(silent=True) or {}
+    try:
+        media_id = int(data.get("media_id"))
+        if media_id <= 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Некорректный ID трека медиатеки"}), 400
+
+    keys = sorted(expected_legacy_user_ids(g.telegram_user_id))
+    placeholders = ",".join("?" for _ in keys)
+    try:
+        with db_session() as legacy_conn:
+            media = legacy_conn.execute(
+                """SELECT id, media_type, title, artist, file_id
+                   FROM tg_media
+                   WHERE id=? AND user_id IN ({})
+                   LIMIT 1""".format(placeholders),
+                (media_id, *keys),
+            ).fetchone()
+        if not media:
+            return jsonify({"status": "error", "message": "Трек не найден в вашей медиатеке"}), 404
+        if str(media["media_type"] or "") != "tg_audio":
+            return jsonify({"status": "error", "message": "Можно привязать только аудиотрек, не видео"}), 400
+        file_id = str(media["file_id"] or "").strip()
+        if not file_id:
+            return jsonify({"status": "error", "message": "У записи медиатеки нет Telegram file ID"}), 409
+
+        reference = _catalog_personal_media_reference(media_id)
+        mime_type = "audio/mpeg"
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            track = catalog_conn.execute(
+                "SELECT id, public_id FROM tracks WHERE public_id=?", (public_id,)
+            ).fetchone()
+            if not track:
+                return jsonify({"status": "error", "message": "Трек каталога не найден"}), 404
+
+            existing_link = catalog_conn.execute(
+                """SELECT t.public_id, t.title
+                   FROM audio_sources s JOIN tracks t ON t.id=s.track_id
+                   WHERE s.provider='FX Personal Media' AND s.external_source_id=?""",
+                (reference,),
+            ).fetchone()
+            if existing_link and str(existing_link["public_id"]) != str(public_id):
+                return jsonify({
+                    "status": "error",
+                    "message": "Эта запись медиатеки уже привязана к каталогу: {}".format(existing_link["title"]),
+                }), 409
+
+            existing_source = catalog_conn.execute(
+                """SELECT id FROM audio_sources
+                   WHERE track_id=? AND provider='FX Personal Media'
+                     AND source_type='telegram'
+                   ORDER BY id LIMIT 1""",
+                (int(track["id"]),),
+            ).fetchone()
+            if existing_source:
+                catalog_conn.execute(
+                    """UPDATE audio_sources
+                       SET external_source_id=?, telegram_file_id=?, mime_type=?,
+                           availability_status='unknown', rights_status='personal',
+                           rights_note='Linked to this administrator personal media item',
+                           updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                       WHERE id=?""",
+                    (reference, file_id, mime_type, int(existing_source["id"])),
+                )
+                source_id = int(existing_source["id"])
+            else:
+                cursor = catalog_conn.execute(
+                    """INSERT INTO audio_sources
+                       (public_id, track_id, source_type, provider, external_source_id,
+                        telegram_file_id, mime_type, availability_status, rights_status,
+                        rights_note)
+                       VALUES (?, ?, 'telegram', 'FX Personal Media', ?, ?, ?,
+                               'unknown', 'personal',
+                               'Linked to this administrator personal media item')""",
+                    (str(uuid.uuid4()), int(track["id"]), reference, file_id, mime_type),
+                )
+                source_id = int(cursor.lastrowid)
+
+        return jsonify({
+            "status": "ok",
+            "linked": True,
+            "track_public_id": public_id,
+            "media_id": media_id,
+            "audio_source_id": source_id,
+            "message": "Трек каталога связан с записью личной медиатеки",
+        })
+    except sqlite3.Error:
+        logger.exception("Catalog personal media link failed for track %s", public_id)
+        return jsonify({"status": "error", "message": "Не удалось сохранить связь с медиатекой"}), 500
+    except Exception:
+        logger.exception("Catalog personal media link failed for track %s", public_id)
+        return jsonify({"status": "error", "message": "Не удалось привязать трек к медиатеке"}), 500
+
+
+@app.delete("/api/catalog/admin/tracks/<public_id>/personal-media-link")
+@require_telegram_user
+def unlink_catalog_track_from_personal_media(public_id: str):
+    """Remove only the catalog link; never delete the user's actual media item."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к управлению каталогом"}), 403
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            track = catalog_conn.execute(
+                "SELECT id FROM tracks WHERE public_id=?", (public_id,)
+            ).fetchone()
+            if not track:
+                return jsonify({"status": "error", "message": "Трек каталога не найден"}), 404
+            deleted = catalog_conn.execute(
+                """DELETE FROM audio_sources
+                   WHERE track_id=? AND provider='FX Personal Media'
+                     AND external_source_id LIKE 'fx-tg-media:%'""",
+                (int(track["id"]),),
+            )
+            if deleted.rowcount < 1:
+                return jsonify({"status": "error", "message": "Для этого трека нет привязки к медиатеке"}), 404
+
+        return jsonify({"status": "ok", "unlinked": True})
+    except sqlite3.Error:
+        logger.exception("Catalog personal media unlink failed for track %s", public_id)
+        return jsonify({"status": "error", "message": "Не удалось убрать привязку"}), 500
 
 
 def expected_legacy_user_ids(telegram_id: str) -> set:
@@ -1252,6 +1490,48 @@ def get_tg_media(user_id: str):
         logger.exception("Telegram media list failed for user %s", g.telegram_user_id)
         return jsonify({"status": "error", "message": "Не удалось получить медиатеку"}), 500
 
+    # Overlay canonical catalog metadata only for personal media rows
+    # explicitly linked by the admin. Audio files remain in tg_media.
+    catalog_metadata_by_media = {}
+    personal_media_prefix = "fx-tg-media:"
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            linked_rows = catalog_conn.execute(
+                """SELECT s.external_source_id, t.public_id, t.title, t.duration_ms,
+                          (SELECT group_concat(artist_name, ', ')
+                             FROM (
+                                 SELECT a.name AS artist_name
+                                   FROM track_artists ta
+                                   JOIN artists a ON a.id=ta.artist_id
+                                  WHERE ta.track_id=t.id
+                                  ORDER BY CASE WHEN ta.role='primary' THEN 0 ELSE 1 END,
+                                           ta.position, a.name COLLATE NOCASE
+                             )) AS artist_names,
+                          (SELECT aa.source_url
+                             FROM track_artworks ta
+                             JOIN artwork_assets aa ON aa.id=ta.artwork_id
+                            WHERE ta.track_id=t.id
+                            ORDER BY ta.is_primary DESC, ta.id DESC
+                            LIMIT 1) AS artwork_url
+                   FROM audio_sources s
+                   JOIN tracks t ON t.id=s.track_id
+                   WHERE s.provider='FX Personal Media'
+                     AND s.external_source_id LIKE ?""",
+                (personal_media_prefix + "%",),
+            ).fetchall()
+
+        for linked in linked_rows:
+            reference = str(linked["external_source_id"] or "")
+            if not reference.startswith(personal_media_prefix):
+                continue
+            try:
+                linked_media_id = int(reference[len(personal_media_prefix):])
+            except (TypeError, ValueError):
+                continue
+            catalog_metadata_by_media[linked_media_id] = dict(linked)
+    except Exception:
+        logger.exception("Could not load catalog metadata overlays for personal media")
+
     base_url = request.url_root.rstrip("/")
     items = []
     for row in rows:
@@ -1277,16 +1557,36 @@ def get_tg_media(user_id: str):
             cover_small = _valid_external_cover(row["cover_url"])
         cover_large = _valid_external_cover(row["cover_url"])
 
+        catalog_metadata = catalog_metadata_by_media.get(media_id)
+        display_title = row["title"]
+        display_artist = row["artist"]
+        display_duration = None
+        catalog_track_public_id = None
+        if catalog_metadata:
+            if catalog_metadata.get("title"):
+                display_title = catalog_metadata["title"]
+            if catalog_metadata.get("artist_names"):
+                display_artist = catalog_metadata["artist_names"]
+            if catalog_metadata.get("duration_ms") is not None:
+                display_duration = max(0, int(catalog_metadata["duration_ms"])) / 1000
+            catalog_artwork = _valid_external_cover(catalog_metadata.get("artwork_url"))
+            if catalog_artwork:
+                cover_small = catalog_artwork
+                cover_large = catalog_artwork
+            catalog_track_public_id = catalog_metadata.get("public_id")
+
         items.append({
             "id": media_id,
             "type": row["media_type"],
-            "title": row["title"],
-            "artist": row["artist"],
+            "title": display_title,
+            "artist": display_artist,
+            "duration": display_duration,
+            "catalog_track_public_id": catalog_track_public_id,
             "file_id": row["file_id"],  # Legacy field; not used in stream URLs.
             "cover": cover_small,  # Backward-compatible small-cover field.
             "cover_small": cover_small,
             "cover_large": cover_large,
-            "cover_source": row["cover_source"],
+            "cover_source": "catalog" if catalog_track_public_id and cover_large == _valid_external_cover(catalog_metadata.get("artwork_url")) and catalog_metadata.get("artwork_url") else row["cover_source"],
             "stream_url": stream_url,
         })
 
