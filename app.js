@@ -5533,13 +5533,29 @@ var trackToAddToPlaylist = null;
 function isSamePlaylistTrack(a, b) {
     if (!a || !b) return false;
 
-    if (a.incomingMediaId != null && b.incomingMediaId != null &&
-        String(a.incomingMediaId) === String(b.incomingMediaId)) return true;
-    if (a.catalogTrackId && b.catalogTrackId && String(a.catalogTrackId) === String(b.catalogTrackId)) return true;
+    var aIncoming = a.incomingMediaId != null ? String(a.incomingMediaId)
+        : (a.type === 'fx_incoming' && a.id != null ? String(a.id) : '');
+    var bIncoming = b.incomingMediaId != null ? String(b.incomingMediaId)
+        : (b.type === 'fx_incoming' && b.id != null ? String(b.id) : '');
+    if (aIncoming || bIncoming) {
+        if (aIncoming && bIncoming) return aIncoming === bIncoming;
+        var incomingId = aIncoming || bIncoming;
+        var other = aIncoming ? b : a;
+        return (other.type === 'tg_audio' || other.type === 'fx_incoming') &&
+            other.id != null && String(other.id) === incomingId;
+    }
+
     if (a.id != null && b.id != null && String(a.id) === String(b.id) &&
         String(a.type || '') === String(b.type || '')) return true;
     if (a.file_id && b.file_id && String(a.file_id) === String(b.file_id)) return true;
     if (a.url && b.url && String(a.url) === String(b.url)) return true;
+
+    // Different persisted source IDs may represent different versions/files,
+    // even when the displayed title and artist are identical.
+    if (a.id != null || b.id != null) return false;
+    if (a.catalogTrackId && b.catalogTrackId) {
+        return String(a.catalogTrackId) === String(b.catalogTrackId);
+    }
 
     var aTitle = cleanName(a.title || '').trim().toLowerCase();
     var bTitle = cleanName(b.title || '').trim().toLowerCase();
