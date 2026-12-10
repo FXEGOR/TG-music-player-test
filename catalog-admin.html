@@ -16,7 +16,22 @@
     .tabs{display:flex;gap:7px;overflow:auto;padding-bottom:8px}.tabs button.active{border-color:var(--accent);color:var(--accent)}.panel{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:13px;margin-top:8px}.toolbar{display:flex;gap:8px;align-items:center}.toolbar input{flex:1;min-width:0}.toolbar button{white-space:nowrap}.layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:12px;margin-top:12px}.list{display:flex;flex-direction:column;gap:6px;max-height:62vh;overflow:auto}.item{width:100%;text-align:left;background:var(--card2);padding:10px 11px}.item.active{outline:1px solid var(--accent)}.item strong{display:block;font-size:14px}.item small{display:block;color:var(--muted);margin-top:3px}.editor h2{margin:2px 0 8px;font-size:16px}.editor-actions{display:flex;gap:8px;margin-top:14px}.editor-actions button{flex:1}.notice{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--muted);margin:12px 0}.notice.error{border-color:#7f1d1d;color:#fecaca}.notice.ok{border-color:#166534;color:#bbf7d0}.hidden{display:none!important}.status{font-size:12px;color:var(--muted);min-height:18px;margin-top:8px}.section-title{font-weight:700;margin:0 0 10px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips span{background:var(--card2);border:1px solid var(--line);padding:4px 8px;border-radius:20px;font-size:11px}.genre-row{display:flex;align-items:center;gap:8px;margin-top:8px}.genre-row select{flex:1}.artist-entry{display:flex;gap:7px;align-items:center}.artist-entry input{min-width:0;flex:1}.artist-entry button{white-space:nowrap}.artist-chip{display:inline-flex;align-items:center;gap:6px;background:var(--card2);border:1px solid var(--line);padding:4px 7px 4px 9px;border-radius:20px;font-size:12px}.artist-chip button{padding:1px 6px;border:0;background:transparent;color:var(--muted);font-size:16px;line-height:1}.artist-chip>span{background:transparent;border:0;padding:0;border-radius:0;font-size:inherit}
     .media-link-box{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--card2)}.media-link-box h3{margin:0 0 5px;font-size:14px}.media-link-toolbar{margin-top:9px}.media-link-toolbar input{min-width:0}.media-link-results{display:flex;flex-direction:column;gap:6px;max-height:230px;overflow:auto;margin-top:8px}.media-link-option{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:9px;align-items:center;padding:8px;text-align:left}.media-link-option img{width:42px;height:42px;border-radius:8px;object-fit:cover;background:var(--bg)}.media-link-option strong,.media-link-option small{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.media-link-option small{color:var(--muted);font-size:11px;margin-top:2px}.media-link-option .link-action{font-size:11px;color:var(--accent);white-space:nowrap}.media-link-option:disabled{opacity:.7}.media-link-current{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:rgba(74,222,128,.07);border:1px solid rgba(74,222,128,.2);border-radius:10px;color:var(--ok);font-size:12px;margin-top:6px}.media-link-current button{padding:5px 8px;font-size:11px}
     .layout>*{min-width:0;max-width:100%}.editor{min-width:0;width:100%;max-width:100%}.editor-actions{flex-wrap:wrap}.editor-actions button{min-width:0}.danger{background:#3a1c22;border-color:#78333e;color:#fecaca}.genre-entry{display:flex;gap:7px;align-items:center}.genre-entry input{min-width:0;flex:1}.genre-entry button{white-space:nowrap}.catalog-player{position:fixed;z-index:1000;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(952px,calc(100vw - 20px));display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,1.2fr) auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:15px;background:rgba(26,28,34,.97);box-shadow:0 12px 34px rgba(0,0,0,.4);backdrop-filter:blur(16px)}.catalog-player strong,.catalog-player small{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.catalog-player small{font-size:11px;color:var(--muted);margin-top:2px}.catalog-player audio{display:block;width:100%;min-width:0;height:38px}.catalog-player button{padding:7px 10px}.telegram-mobile .layout{grid-template-columns:minmax(0,1fr)}.telegram-mobile .layout>*{width:100%;min-width:0}.telegram-mobile .toolbar{flex-wrap:wrap}.telegram-mobile .toolbar input{flex:1 1 100%;width:100%}.telegram-mobile .toolbar button{flex:1}.telegram-mobile .panel{padding:11px}.telegram-mobile .editor{width:100%;max-width:100%;min-width:0}.telegram-mobile .catalog-player{grid-template-columns:minmax(0,1fr) auto;gap:6px}.telegram-mobile .catalog-player audio{grid-column:1/-1;grid-row:2}.telegram-mobile .editor-actions button{flex:1 1 calc(50% - 8px)}.telegram-mobile .editor-actions #delete-track{flex-basis:100%}
-    @media(max-width:680px){.stats{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:minmax(0,1fr)}.list{max-height:34vh}.editor{min-height:340px}.top h1{font-size:18px}.catalog-player{grid-template-columns:minmax(0,1fr) auto;gap:6px}.catalog-player audio{grid-column:1/-1;grid-row:2}}
+    .tabs .tab-count { display:inline-flex; min-width:18px; height:18px; align-items:center; justify-content:center; margin-left:5px; padding:0 5px; border-radius:999px; background:var(--panel); color:var(--muted); font-size:10px; font-weight:700; }
+    .incoming-list { display:grid; gap:10px; }
+    .incoming-card { display:grid; grid-template-columns:68px minmax(0,1fr); gap:12px; align-items:start; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--panel); }
+    .incoming-cover { width:68px; height:68px; border-radius:9px; object-fit:cover; background:var(--bg); }
+    .incoming-main { min-width:0; }
+    .incoming-title { font-weight:700; overflow-wrap:anywhere; }
+    .incoming-meta { color:var(--muted); font-size:12px; margin-top:3px; }
+    .incoming-source { color:var(--muted); font-size:11px; margin-top:3px; }
+    .incoming-matches { display:grid; gap:6px; margin-top:10px; }
+    .incoming-match { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:8px; border-radius:8px; background:var(--bg); border:1px solid var(--border); font-size:12px; }
+    .incoming-match small { display:block; color:var(--muted); margin-top:2px; }
+    .incoming-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
+    .incoming-actions button { min-height:34px; padding:7px 10px; font-size:12px; }
+    .incoming-actions .secondary { background:var(--bg); border:1px solid var(--border); color:var(--text); }
+    .incoming-cover-missing { display:grid; place-items:center; width:68px; height:68px; border-radius:9px; background:var(--bg); color:var(--muted); font-size:22px; }
+    @media(max-width:680px){.stats{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:minmax(0,1fr)}.list{max-height:34vh}.editor{min-height:340px}.top h1{font-size:18px}.catalog-player{grid-template-columns:minmax(0,1fr) auto;gap:6px}.catalog-player audio{grid-column:1/-1;grid-row:2}.incoming-card{grid-template-columns:54px minmax(0,1fr);gap:9px;padding:9px}.incoming-cover,.incoming-cover-missing{width:54px;height:54px}.incoming-match{align-items:flex-start}}
   </style>
 </head>
 <body>
@@ -36,9 +51,20 @@
     </section>
     <nav class="tabs">
       <button class="active" data-tab="tracks">Треки</button>
+      <button data-tab="incoming">Новые поступления <span id="incoming-count" class="tab-count">—</span></button>
       <button data-tab="artists">Исполнители</button>
       <button data-tab="genres">Жанры</button>
     </nav>
+
+    <section id="incoming-panel" class="panel hidden">
+      <div class="toolbar">
+        <input id="incoming-search" type="search" placeholder="Поиск по названию или исполнителю">
+        <button type="button" id="incoming-refresh">Обновить список</button>
+      </div>
+      <div class="sub" id="incoming-summary" style="margin:10px 0 8px">Аудиозаписи из личной медиатеки, которые ещё не добавлены в каталог.</div>
+      <div id="incoming-list" class="incoming-list"></div>
+      <div id="incoming-status" class="status" aria-live="polite"></div>
+    </section>
 
     <section id="tracks-panel" class="panel">
       <div class="toolbar"><input id="track-search" type="search" placeholder="Поиск по названию, исполнителю или жанру"><button id="new-track" class="primary">＋ Трек</button></div>
@@ -126,8 +152,187 @@
     function escText(node,value){node.textContent=value==null?'':String(value);}
     function request(path,options){options=options||{};options.headers=Object.assign(headers(!!options.body),options.headers||{});return fetch(API+path,options).then(function(r){return r.json().catch(function(){return {};}).then(function(data){if(!r.ok)throw new Error(data.message||('HTTP '+r.status));return data;});});}
     function option(select,value,label){var o=document.createElement('option');o.value=value;o.textContent=label;select.appendChild(o);}
-    function switchTab(name){document.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('active',b.dataset.tab===name);});['tracks','artists','genres'].forEach(function(key){$(key+'-panel').classList.toggle('hidden',key!==name);});}
+    function switchTab(name){document.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('active',b.dataset.tab===name);});['tracks','incoming','artists','genres'].forEach(function(key){$(key+'-panel').classList.toggle('hidden',key!==name);});if(name==='incoming')loadIncomingMedia(true);}
     document.querySelectorAll('.tabs button').forEach(function(b){b.addEventListener('click',function(){switchTab(b.dataset.tab);});});
+
+    var incomingItemsById = Object.create(null);
+    var incomingLoading = false;
+
+    function incomingButton(label, className, handler) {
+      var button=document.createElement('button');
+      button.type='button';
+      button.textContent=label;
+      if(className)button.className=className;
+      button.addEventListener('click',handler);
+      return button;
+    }
+
+    function importIncomingMedia(mediaId, targetPublicId, forceNew, titleForConfirm) {
+      var message = targetPublicId
+        ? 'Привязать «'+titleForConfirm+'» к выбранной карточке каталога?'
+        : 'Создать отдельный черновик для «'+titleForConfirm+'»?';
+      if(!window.confirm(message))return Promise.resolve(false);
+
+      return request('/api/catalog/admin/incoming-media/'+encodeURIComponent(mediaId)+'/import',{
+        method:'POST',
+        body:JSON.stringify({
+          target_track_public_id:targetPublicId||null,
+          force_new:!!forceNew
+        })
+      }).then(function(result){
+        status('incoming-status',result.created_track
+          ? 'Черновик создан. Проверь исполнителя, версию и обложку.'
+          : 'Аудиоисточник добавлен к существующей карточке.');
+        return Promise.all([loadStats(),loadTracks(true),loadIncomingMedia(true)]).then(function(){
+          if(result.track_public_id){
+            switchTab('tracks');
+            return selectTrack(result.track_public_id);
+          }
+          return result;
+        });
+      }).catch(function(err){
+        status('incoming-status',err.message||'Не удалось добавить аудиозапись',true);
+        return false;
+      });
+    }
+
+    function resolveIncomingCover(item, image, button) {
+      if(!item||!item.id)return;
+      button.disabled=true;
+      button.textContent='Ищем…';
+      request('/api/media-cover-large/'+encodeURIComponent(item.id))
+        .then(function(result){
+          if(result&&result.status==='ok'&&result.cover_large){
+            item.cover_small=result.cover_large;
+            image.src=result.cover_large;
+            status('incoming-status','Обложка найдена: '+(result.source||'источник'));
+          }else{
+            status('incoming-status','Автоматически найти обложку не удалось. Можно добавить её позже вручную.');
+          }
+        })
+        .catch(function(err){status('incoming-status',err.message||'Не удалось проверить обложку',true);})
+        .finally(function(){button.disabled=false;button.textContent='Найти обложку';});
+    }
+
+    function renderIncomingMedia(data) {
+      var list=$('incoming-list');
+      list.replaceChildren();
+      incomingItemsById=Object.create(null);
+      var items=data.items||[];
+      $('incoming-count').textContent=String(data.total||0);
+      $('incoming-summary').textContent='Найдено новых аудиозаписей: '+(data.total||0)+'. Уже импортированные и привязанные записи скрыты.';
+      items.forEach(function(item){
+        incomingItemsById[String(item.id)]=item;
+        var card=document.createElement('article');
+        card.className='incoming-card';
+
+        var mediaImage;
+        if(item.cover_small){
+          mediaImage=document.createElement('img');
+          mediaImage.className='incoming-cover';
+          mediaImage.alt='';
+          mediaImage.src=item.cover_small;
+          mediaImage.loading='lazy';
+          mediaImage.onerror=function(){
+            var placeholder=document.createElement('div');
+            placeholder.className='incoming-cover-missing';
+            placeholder.textContent='♪';
+            if(this.parentNode)this.parentNode.replaceChild(placeholder,this);
+            mediaImage=placeholder;
+          };
+        }else{
+          mediaImage=document.createElement('div');
+          mediaImage.className='incoming-cover-missing';
+          mediaImage.textContent='♪';
+        }
+        card.appendChild(mediaImage);
+
+        var main=document.createElement('div');
+        main.className='incoming-main';
+        var title=document.createElement('div');
+        title.className='incoming-title';
+        title.textContent=item.title||'Без названия';
+        var meta=document.createElement('div');
+        meta.className='incoming-meta';
+        meta.textContent=(item.artist||'Исполнитель не указан')+(item.created_at?' · '+item.created_at:'');
+        var source=document.createElement('div');
+        source.className='incoming-source';
+        source.textContent='Личная медиатека · ID '+item.id+(item.has_embedded_cover?' · встроенная обложка найдена':'');
+        main.append(title,meta,source);
+
+        if(!item.cover_small){
+          var coverAction=incomingButton('Найти обложку','secondary',function(){
+            resolveIncomingCover(item,mediaImage,coverAction);
+          });
+          var coverActions=document.createElement('div');
+          coverActions.className='incoming-actions';
+          coverActions.appendChild(coverAction);
+          main.appendChild(coverActions);
+        }
+
+        if(item.matches&&item.matches.length){
+          var matchTitle=document.createElement('div');
+          matchTitle.className='incoming-meta';
+          matchTitle.style.marginTop='10px';
+          matchTitle.textContent='Похожие карточки каталога — проверь, не является ли это уже существующим треком:';
+          main.appendChild(matchTitle);
+          var matches=document.createElement('div');
+          matches.className='incoming-matches';
+          item.matches.forEach(function(match){
+            var row=document.createElement('div');
+            row.className='incoming-match';
+            var text=document.createElement('div');
+            text.style.flex='1';
+            text.style.minWidth='150px';
+            var strong=document.createElement('strong');
+            strong.textContent=match.title||'Без названия';
+            var small=document.createElement('small');
+            small.textContent=(match.artist_names||'Исполнитель не указан')+' · '+(match.match_type==='exact'?'точное совпадение':'похожая запись');
+            text.append(strong,small);
+            var attach=incomingButton('Привязать', 'secondary',function(){
+              importIncomingMedia(item.id,match.public_id,false,item.title||'эту запись');
+            });
+            row.append(text,attach);
+            matches.appendChild(row);
+          });
+          main.appendChild(matches);
+        }
+
+        var actions=document.createElement('div');
+        actions.className='incoming-actions';
+        var createLabel=item.matches&&item.matches.length?'Создать отдельный черновик':'Добавить как черновик';
+        var create=incomingButton(createLabel,'primary',function(){
+          importIncomingMedia(item.id,null,true,item.title||'эту запись');
+        });
+        actions.appendChild(create);
+        main.appendChild(actions);
+        card.appendChild(main);
+        list.appendChild(card);
+      });
+      if(!items.length){
+        var empty=document.createElement('div');
+        empty.className='empty';
+        empty.textContent='Новых аудиозаписей нет. Отправленные боту треки появятся здесь автоматически.';
+        list.appendChild(empty);
+      }
+    }
+
+    function loadIncomingMedia(reset) {
+      if(incomingLoading)return Promise.resolve();
+      incomingLoading=true;
+      status('incoming-status','Загружаем новые поступления…');
+      var query=encodeURIComponent($('incoming-search').value||'');
+      return request('/api/catalog/admin/incoming-media?q='+query+'&limit=100&offset=0')
+        .then(function(data){
+          renderIncomingMedia(data);
+          status('incoming-status',itemsLabel(data.total||0));
+        })
+        .catch(function(err){status('incoming-status',err.message||'Не удалось загрузить новые поступления',true);})
+        .finally(function(){incomingLoading=false;});
+    }
+    function itemsLabel(count) {
+      return count===0?'Очередь новых поступлений пуста.':'В очереди: '+count+'.';
+    }
 
     function loadStats(){return request('/api/catalog/admin/stats').then(function(r){$('count-tracks').textContent=r.counts.tracks;$('count-artists').textContent=r.counts.artists;$('count-releases').textContent=r.counts.releases;$('count-genres').textContent=r.counts.genres;});}
     function loadArtists(){var q=encodeURIComponent($('artist-search').value||'');return request('/api/catalog/admin/artists?q='+q).then(function(r){artists=r.items||[];var list=$('artist-list');list.replaceChildren();artists.forEach(function(a){var b=document.createElement('button');b.className='item';var strong=document.createElement('strong');escText(strong,a.name);var small=document.createElement('small');escText(small,a.artist_type+' · '+a.verification_status);b.append(strong,small);list.appendChild(b);});renderArtistSuggestions();});}
@@ -145,6 +350,8 @@
     function selectTrack(publicId){return request('/api/catalog/admin/tracks/'+encodeURIComponent(publicId)).then(function(r){var t=r.item;selectedTrack=publicId;$('track-editor').classList.remove('hidden');$('delete-track').classList.remove('hidden');$('personal-media-link-panel').classList.remove('hidden');$('track-editor-title').textContent='Редактирование трека';$('track-public-id').value=t.public_id;$('track-title').value=t.title||'';$('track-version').value=t.version_type||'original';$('track-version-label').value=t.version_label||'';$('track-status-select').value=t.verification_status||'needs_review';$('track-notes').value=t.notes||'';$('track-artwork').value=t.artwork_url||'';setTrackArtists(t.artists||[]);var selectedGenreIds=(t.genres||[]).map(function(g){return String(g.id);});Array.from($('track-genre-list').options).forEach(function(o){o.selected=selectedGenreIds.indexOf(o.value)>=0;});updatePrimaryGenreChoices(((t.genres||[]).find(function(g){return g.is_primary;})||{}).id||'');renderTrackGenres();loadTracks(true);loadTrackPreview(publicId,t.title||'');loadPersonalMediaOptions(publicId,$('personal-media-search').value||'');});}
     function clearEditor(){selectedTrack=null;setTrackArtists([]);$('track-artist-input').value='';$('track-editor').classList.add('hidden');$('track-editor').reset();$('delete-track').classList.add('hidden');$('personal-media-link-panel').classList.add('hidden');$('personal-media-results').replaceChildren();$('personal-media-link-status').textContent='';renderTrackGenres();}
     $('track-search').addEventListener('input',debounce(function(){loadTracks(true);},250));
+    $('incoming-search').addEventListener('input',debounce(function(){loadIncomingMedia(true);},250));
+    $('incoming-refresh').addEventListener('click',function(){loadIncomingMedia(true);});
     $('new-track').addEventListener('click',function(){clearEditor();$('track-editor').classList.remove('hidden');$('track-editor-title').textContent='Новый трек';$('delete-track').classList.add('hidden');setTrackArtists([]);$('track-artist-input').value='';$('track-genre-input').value='';$('track-status-select').value='draft';Array.from($('track-genre-list').options).forEach(function(o){o.selected=false;});updatePrimaryGenreChoices('');renderTrackGenres();$('track-title').focus();});
     $('cancel-track').addEventListener('click',clearEditor);
     $('track-genre-list').addEventListener('change',function(){renderTrackGenres();});
