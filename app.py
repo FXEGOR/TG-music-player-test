@@ -2020,7 +2020,7 @@ def get_tg_media(user_id: str):
         catalog_metadata = catalog_metadata_by_media.get(media_id)
         catalog_cover_used = False
         display_title = row["title"]
-        display_artist = row["artist"]
+        display_artist = row["artist"] if _meaningful_cover_artist(row["artist"]) else ""
         display_duration = None
         catalog_track_public_id = None
         if catalog_metadata:
