@@ -849,7 +849,8 @@ def search_catalog_admin_media():
                 "id": int(row["id"]),
                 "incoming_media_id": int(row["id"]),
                 "type": "fx_incoming",
-                "title": catalog_title or str(row.get("title") or "Без названия"),
+                "title": catalog_title or str(row.get("title") or row.get("file_name") or "Без названия"),
+                "file_name": str(row.get("file_name") or ""),
                 "artist": catalog_artist or (
                     str(row.get("artist") or "")
                     if _meaningful_cover_artist(row.get("artist")) else ""
