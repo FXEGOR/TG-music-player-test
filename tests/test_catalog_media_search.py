@@ -74,9 +74,9 @@ class CatalogMediaSearchTests(unittest.TestCase):
         )
         self.legacy.execute(
             """INSERT INTO tg_media
-               (id,user_id,media_type,title,artist,created_at,file_name,source_chat_title)
+               (id,user_id,media_type,title,artist,created_at,file_name,source_chat_title,source_user_id)
                VALUES (1,'111','tg_audio','Raw telegram filename','Unknown','2026-12-10',
-                       'demo_upload.mp3','My Channel')"""
+                       'demo_upload.mp3','My Channel','777')"""
         )
         self.legacy.execute(
             """INSERT INTO tg_media
@@ -131,6 +131,8 @@ class CatalogMediaSearchTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in by_title], [1])
         by_chat = self.search("my channel")
         self.assertEqual([item["id"] for item in by_chat], [1])
+        by_sender = self.search("777")
+        self.assertEqual([item["id"] for item in by_sender], [1])
 
     def test_searches_canonical_title_and_attaches_metadata_to_original_media_row(self):
         results = self.search("canonical album")
