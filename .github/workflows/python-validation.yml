@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'feature/**', 'fix/**']
+    branches: [main, 'feature/**', 'feat/**', 'fix/**']
 
 permissions:
   contents: read
@@ -21,9 +21,13 @@ jobs:
           python-version: '3.11'
       - name: Compile backend modules
         run: python -m compileall -q app.py backend
+      - name: Check frontend JavaScript syntax
+        run: node --check app.js
       - name: Test catalog duplicate suggestions
         run: python -m unittest discover -s tests -p 'test_catalog_intake.py' -v
       - name: Test embedded artwork extraction
         run: python -m unittest discover -s tests -p 'test_media_artwork.py' -v
       - name: Test Telegram media intake
         run: python -m unittest discover -s tests -p 'test_telegram_intake.py' -v
+      - name: Test catalog media search
+        run: python -m unittest discover -s tests -p 'test_catalog_media_search.py' -v
