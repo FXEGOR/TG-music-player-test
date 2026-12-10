@@ -738,7 +738,7 @@ function writeTelegramCloudSnapshot(dataStr, callback) {
     // Keep every Telegram value well below 4096 UTF-16 code units, including emoji.
     var chunks = splitCloudValue(dataStr, 1800);
     // Leave room under Telegram's 1024-key per-user limit for other app settings.
-    if (chunks.length > 900) {
+    if (chunks.length > 350) {
         if (callback) callback(new Error('Cloud snapshot exceeds the safe Telegram key count'));
         return;
     }
@@ -829,7 +829,7 @@ function readTelegramCloudSnapshot(callback) {
             if (!manifest || manifest.version !== 2 ||
                 !/^[a-z0-9_]+$/i.test(String(manifest.generation || '')) ||
                 !Number.isInteger(Number(manifest.chunks)) ||
-                Number(manifest.chunks) < 1 || Number(manifest.chunks) > 900) {
+                Number(manifest.chunks) < 1 || Number(manifest.chunks) > 350) {
                 readLegacy();
                 return;
             }
