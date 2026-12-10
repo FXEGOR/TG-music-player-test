@@ -35,6 +35,7 @@ from backend.catalog_db import connect_catalog_db
 from backend.user_media import delete_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_intake import find_catalog_matches
+from backend.catalog_media_search import search_incoming_audio_rows
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -803,6 +804,104 @@ def list_catalog_incoming_media():
     except Exception:
         logger.exception("Catalog global incoming media preparation failed")
         return jsonify({"status": "error", "message": "Не удалось подготовить новые поступления"}), 500
+
+
+@app.get("/api/catalog/admin/media-search")
+@require_telegram_user
+def search_catalog_admin_media():
+    """Search bot-received Telegram audio for the catalog admin's own workflow.
+
+    This endpoint is intentionally admin-only: it does not publish other users'
+    personal Telegram uploads into the general search experience.
+    """
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к поиску поступлений"}), 403
+
+    query = (request.args.get("q") or "").strip()[:120]
+    if len(query) < 2:
+        return jsonify({"status": "ok", "total": 0, "items": []})
+
+    try:
+        with db_session() as legacy_conn:
+            with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                rows = search_incoming_audio_rows(
+                    legacy_conn, catalog_conn, query, limit=60
+                )
+
+        items = []
+        for row in rows:
+            catalog = row.get("catalog") or {}
+            catalog_title = str(catalog.get("title") or "").strip()
+            catalog_artist = str(catalog.get("artist_names") or "").strip()
+            catalog_artwork = _valid_external_cover(catalog.get("artwork_url"))
+            fallback_cover = _valid_external_cover(row.get("cover_url"))
+            cover_small = catalog_artwork or _personal_media_cover_url(row, g.telegram_user_id)
+            if not cover_small:
+                cover_small = fallback_cover
+
+            duration_seconds = None
+            if catalog.get("duration_ms") is not None:
+                duration_seconds = max(0, int(catalog["duration_ms"])) / 1000
+            elif row.get("duration_seconds") is not None:
+                duration_seconds = max(0, int(row["duration_seconds"]))
+
+            items.append({
+                "id": int(row["id"]),
+                "incoming_media_id": int(row["id"]),
+                "type": "fx_incoming",
+                "title": catalog_title or str(row.get("title") or "Без названия"),
+                "artist": catalog_artist or (
+                    str(row.get("artist") or "")
+                    if _meaningful_cover_artist(row.get("artist")) else ""
+                ),
+                "duration": duration_seconds,
+                "cover_small": cover_small,
+                "cover_large": catalog_artwork or fallback_cover or cover_small,
+                "source_label": _incoming_media_source_label(row),
+                "created_at": row.get("created_at"),
+                "is_catalogued": bool(catalog.get("public_id")),
+                "catalog_track_public_id": catalog.get("public_id"),
+            })
+
+        return jsonify({"status": "ok", "total": len(items), "items": items})
+    except Exception:
+        logger.exception("Catalog admin media search failed for admin %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось выполнить поиск поступлений"}), 500
+
+
+@app.get("/api/catalog/admin/incoming-media/<int:media_id>/stream-url")
+@require_telegram_user
+def create_incoming_media_stream_url(media_id: int):
+    """Mint a short-lived stream URL for an admin-reviewed Telegram intake item."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к прослушиванию поступлений"}), 403
+    if media_id <= 0:
+        return jsonify({"status": "error", "message": "Некорректный ID поступления"}), 400
+
+    try:
+        with db_session() as conn:
+            row = conn.execute(
+                """SELECT id, media_type, file_id
+                   FROM tg_media WHERE id=? LIMIT 1""",
+                (media_id,),
+            ).fetchone()
+        if not row:
+            return jsonify({"status": "error", "message": "Поступление не найдено"}), 404
+        if str(row["media_type"] or "") != "tg_audio" or not str(row["file_id"] or "").strip():
+            return jsonify({"status": "error", "message": "У поступления нет доступного аудиоисточника"}), 409
+
+        token = _stream_token("stream", media_id, g.telegram_user_id)
+        stream_url = (
+            request.url_root.rstrip("/")
+            + "/api/stream/"
+            + str(media_id)
+            + "?token="
+            + token
+        )
+        return jsonify({"status": "ok", "url": stream_url})
+    except Exception:
+        logger.exception("Catalog incoming media stream URL creation failed for media %s", media_id)
+        return jsonify({"status": "error", "message": "Не удалось подготовить прослушивание"}), 500
 
 
 @app.post("/api/catalog/admin/incoming-media/<int:media_id>/import")
@@ -2206,9 +2305,17 @@ def _get_or_refresh_file_path(media_id: int, telegram_id: str, *, allow_catalog_
     return file_id, file_path
 
 
-def _proxy_telegram_file(media_id: int, telegram_id: str, *, is_head: bool = False):
+def _proxy_telegram_file(
+    media_id: int,
+    telegram_id: str,
+    *,
+    is_head: bool = False,
+    allow_catalog_admin: bool = False,
+):
     stream_started_at = time.monotonic()
-    file_id, file_path = _get_or_refresh_file_path(media_id, telegram_id)
+    file_id, file_path = _get_or_refresh_file_path(
+        media_id, telegram_id, allow_catalog_admin=allow_catalog_admin
+    )
     if not file_id:
         return None, ("File not found", 404)
     if not file_path:
@@ -2331,7 +2438,12 @@ def stream_tg_media(media_id: int):
             return "File not found", 404
         media_type = row["media_type"]
 
-    upstream, error = _proxy_telegram_file(media_id, telegram_id, is_head=(request.method == "HEAD"))
+    upstream, error = _proxy_telegram_file(
+        media_id,
+        telegram_id,
+        is_head=(request.method == "HEAD"),
+        allow_catalog_admin=_catalog_admin_is_allowed(telegram_id),
+    )
     if error:
         return error
     return _forward_file_response(upstream, media_type, is_head=(request.method == "HEAD"), media_id=media_id)
