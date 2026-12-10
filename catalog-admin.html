@@ -164,7 +164,7 @@
           if(!window.confirm('Убрать связь с личной медиатекой? Сам аудиофайл и запись в медиатеке останутся.'))return;
           unlink.disabled=true;
           request('/api/catalog/admin/tracks/'+encodeURIComponent(publicId)+'/personal-media-link',{method:'DELETE'})
-            .then(function(){statusEl.textContent='Связь убрана. Аудиофайл не удалён.';return loadPersonalMediaOptions(publicId,$('personal-media-search').value||'');})
+            .then(function(){statusEl.textContent='Связь убрана. Аудиофайл не удалён.';return Promise.all([loadPersonalMediaOptions(publicId,$('personal-media-search').value||''),loadTrackPreview(publicId,$('track-title').value||'')]);})
             .catch(function(err){statusEl.textContent=err.message;unlink.disabled=false;});
         });
         currentBox.append(currentText,unlink);results.appendChild(currentBox);
