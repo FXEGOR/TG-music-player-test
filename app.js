@@ -3251,7 +3251,8 @@ function loadTgMedia() {
                         cover: it.cover_small || it.cover || defaultCover,
                         cover_small: it.cover_small || it.cover || defaultCover,
                         cover_large: it.cover_large || null,
-                        cover_source: it.cover_source || ''
+                        cover_source: it.cover_source || '',
+                        catalogTrackId: it.catalog_track_public_id || null
                     };
                 });
                                 refreshQueuedTelegramLinks();
