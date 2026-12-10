@@ -129,6 +129,8 @@ var fxLastNavPress = '';
 var fxLastNavPressAt = 0;
 var playlistEditModeId = null;
 var playlistSelectedTrackIndexes = {};
+var fxIsCatalogAdmin = false;
+var fxCatalogMediaSearch = { query: '', items: [], loading: false, loaded: false, error: '', requestId: 0 };
 
 function applyLanguage(lang) {
     lang = lang === 'ru' ? 'ru' : 'en';
@@ -429,8 +431,8 @@ function persistDualQueues() {
         var safeQueues = queueSlots.map(function(q) {
             var savedTracks = q.tracks.map(function(track) {
                 var copy = Object.assign({}, track);
-                // Telegram stream URLs are time-limited. They are refreshed from /api/tg_media after app startup.
-                if ((copy.type === 'tg_audio' || copy.type === 'tg_video') && copy.id) delete copy.url;
+                // Telegram stream URLs are time-limited and are refreshed when a track starts.
+                if (((copy.type === 'tg_audio' || copy.type === 'tg_video') && copy.id) || copy.type === 'fx_incoming') delete copy.url;
                 return copy;
             });
             return {
@@ -472,6 +474,16 @@ function isTrackPlaying(track) {
     return !!(current && trackIdentity(current) === trackIdentity(track));
 }
 
+function updateFullPlayerPrimaryAction(track) {
+    var button = document.getElementById('fp-track-primary-action');
+    if (!button) return;
+    var isIncoming = !!(track && track.type === 'fx_incoming');
+    button.textContent = isIncoming ? '✓' : '✕';
+    button.setAttribute('aria-label', isIncoming ? 'Добавить в плейлист' : 'Удалить текущий трек');
+    button.setAttribute('title', isIncoming ? 'Добавить в плейлист' : 'Удалить из медиатеки');
+    button.style.color = isIncoming ? 'var(--accent)' : 'var(--text-sub)';
+}
+
 function restoreLocalQueuePlayerUI() {
     syncActiveQueueAliases();
     updateFullPlayerSourceLabel();
@@ -487,6 +499,7 @@ function restoreLocalQueuePlayerUI() {
     var mini = document.getElementById('mini-player');
     if (mini) mini.classList.add('visible');
     applyTrackCovers(track);
+    updateFullPlayerPrimaryAction(track);
     var title = cleanName(track.title);
     var miniTitle = document.getElementById('mini-title');
     var miniArtist = document.getElementById('mini-artist');
@@ -576,6 +589,7 @@ function confirmQueueReplace(message, callback) {
 
 function refreshQueueTrackFromLibrary(track) {
     var copy = Object.assign({}, track || {});
+    if (copy.type === 'fx_incoming') return copy;
     if (copy.type !== 'tg_audio' && copy.type !== 'tg_video') return copy;
     var fresh = null;
     if (copy.id !== undefined && copy.id !== null) {
@@ -2439,7 +2453,38 @@ function playQueueTrack(i, options) {
     }
     var x = currentList[idx];
     if (!x || x.type === 'note') return;
-    window._fxPlaybackKind = x.type || 'audio';
+    updateFullPlayerPrimaryAction(x);
+
+    if (x.type === 'fx_incoming' && !options.incomingUrlReady) {
+        var pendingSlot = activeQueueSlot;
+        var pendingIndex = idx;
+        var pendingKey = trackIdentity(x);
+        q.isPlaying = false;
+        q.playbackState = 'loading';
+        syncBtns('⏳');
+        requestFxIncomingMediaStreamUrl(x).then(function(url) {
+            var targetQueue = queueSlots[pendingSlot];
+            var targetTrack = targetQueue && targetQueue.tracks[pendingIndex];
+            if (activeQueueSlot !== pendingSlot || !targetTrack ||
+                targetQueue.index !== pendingIndex || trackIdentity(targetTrack) !== pendingKey) return;
+            targetTrack.url = url;
+            playQueueTrack(pendingIndex, { resume: !!options.resume, incomingUrlReady: true });
+        }).catch(function(error) {
+            var targetQueue = queueSlots[pendingSlot];
+            var targetTrack = targetQueue && targetQueue.tracks[pendingIndex];
+            if (activeQueueSlot !== pendingSlot || !targetTrack ||
+                targetQueue.index !== pendingIndex || trackIdentity(targetTrack) !== pendingKey) return;
+            targetQueue.isPlaying = false;
+            targetQueue.playbackState = 'error';
+            persistDualQueues();
+            syncBtns('!');
+            alert((fxLanguage === 'en' ? 'Could not open this incoming track: ' : 'Не удалось открыть поступление: ') +
+                String(error && error.message ? error.message : error));
+        });
+        return;
+    }
+
+    window._fxPlaybackKind = x.type === 'fx_incoming' ? 'audio' : (x.type || 'audio');
     var playbackSession = beginPlaybackSession(x);
     q.isPlaying = false;
     q.playbackState = 'loading';
@@ -4436,6 +4481,10 @@ function deleteTrackFromLibrary(track) {
 function deleteCurrentTrack() {
     var track = currentList[idx];
     if (!track) return;
+    if (track.type === 'fx_incoming') {
+        openSelectPlaylistModal(track);
+        return;
+    }
     fxHaptic('strong');
 
     document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» из медиатеки и личных плейлистов?';
@@ -5219,7 +5268,11 @@ var trackToAddToPlaylist = null;
 function isSamePlaylistTrack(a, b) {
     if (!a || !b) return false;
 
-    if (a.id != null && b.id != null && String(a.id) === String(b.id)) return true;
+    if (a.incomingMediaId != null && b.incomingMediaId != null &&
+        String(a.incomingMediaId) === String(b.incomingMediaId)) return true;
+    if (a.catalogTrackId && b.catalogTrackId && String(a.catalogTrackId) === String(b.catalogTrackId)) return true;
+    if (a.id != null && b.id != null && String(a.id) === String(b.id) &&
+        String(a.type || '') === String(b.type || '')) return true;
     if (a.file_id && b.file_id && String(a.file_id) === String(b.file_id)) return true;
     if (a.url && b.url && String(a.url) === String(b.url)) return true;
 
@@ -5331,21 +5384,25 @@ function addTrackToPlaylist(track, plId) {
     } else {
         pl.tracks.push({
             id: track.id,
+            incomingMediaId: track.incomingMediaId || (track.type === 'fx_incoming' ? track.id : null),
+            catalogTrackId: track.catalogTrackId || null,
+            sourceLabel: track.sourceLabel || '',
             title: track.title,
             artist: track.artist,
-            url: track.url,
+            url: track.type === 'fx_incoming' ? null : track.url,
             cover: track.cover,
             cover_small: track.cover_small || track.cover,
             cover_large: track.cover_large || null,
             cover_source: track.cover_source || '',
             type: track.type,
-            file_id: track.file_id,
+            file_id: track.type === 'fx_incoming' ? null : track.file_id,
             duration: getTrackDuration(track) || null
         });
     }
 
     persistPlaylistsLocal();
     renderPlaylistChoices();
+    if (activeTab === 'media' && currentPl === 'all') renderMediaList();
     if (wasAdded) fxHaptic('success');
 }
 
@@ -5358,11 +5415,15 @@ function addToRecent(track) {
 
     // Добавляем в начало
     recentTracks.unshift({
+        id: track.id,
+        incomingMediaId: track.incomingMediaId || (track.type === 'fx_incoming' ? track.id : null),
+        catalogTrackId: track.catalogTrackId || null,
         title: track.title,
         artist: track.artist,
-        url: track.url,
+        url: track.type === 'fx_incoming' ? null : track.url,
         cover: track.cover,
         type: track.type,
+        sourceLabel: track.sourceLabel || '',
         ytId: track.ytId // На случай, если это видео из ВК
     });
 
