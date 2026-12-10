@@ -356,6 +356,7 @@ var tgMediaLastLoadedAt = 0;
 var FX_COLLECTION_CLOUD_MANIFEST_KEY = 'fx_collection_cloud_manifest_v2';
 var FX_COLLECTION_CLOUD_CHUNK_PREFIX = 'fx_collection_v2_';
 var fxCollectionCloudWriteSequence = 0;
+var fxCollectionCloudWriteTail = Promise.resolve();
 
 var activeTab = 'media', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = localStorage.getItem('fx_collection_grid') !== '0', idx = 0, repeatMode = 0;
 var DUAL_QUEUE_STORAGE_KEY = 'fx_dual_queues_v1';
@@ -728,7 +729,7 @@ function splitCloudValue(value, maxLength) {
     return chunks.length ? chunks : ['[]'];
 }
 
-function writeTelegramCloudSnapshot(dataStr, callback) {
+function writeTelegramCloudSnapshotNow(dataStr, callback) {
     var cloud = getTelegramCloudStorage();
     if (!cloud) {
         if (callback) callback(new Error('Telegram CloudStorage is unavailable'));
@@ -794,6 +795,32 @@ function writeTelegramCloudSnapshot(dataStr, callback) {
         });
     }
     writeNextChunk();
+}
+
+function writeTelegramCloudSnapshot(dataStr, callback) {
+    // Serialize writes so a slow older generation cannot replace the manifest
+    // after a newer snapshot has already been committed.
+    fxCollectionCloudWriteTail = fxCollectionCloudWriteTail.then(function() {
+        return new Promise(function(resolve) {
+            var completed = false;
+            function finish(error, stored) {
+                if (completed) return;
+                completed = true;
+                try {
+                    if (callback) callback(error || null, stored);
+                } catch (callbackError) {
+                    console.warn('Telegram CloudStorage callback failed:', callbackError);
+                }
+                resolve();
+            }
+            try {
+                writeTelegramCloudSnapshotNow(dataStr, finish);
+            } catch (error) {
+                finish(error);
+            }
+        });
+    });
+    return fxCollectionCloudWriteTail;
 }
 
 function readTelegramCloudSnapshot(callback) {
