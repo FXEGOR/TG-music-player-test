@@ -1744,6 +1744,116 @@ def _find_large_cover(title: str, artist: str):
     return None, None, any_provider_responded
 
 
+def _embedded_media_cover_path(media_id: int) -> Optional[Path]:
+    """Resolve a cached local artwork file using a numeric media ID only."""
+    try:
+        safe_id = int(media_id)
+        if safe_id <= 0:
+            return None
+    except (TypeError, ValueError):
+        return None
+
+    folder = BASE_DIR / "data" / "media_covers"
+    for extension in ("jpg", "png", "webp", "gif", "bmp"):
+        candidate = folder / "{}.{}".format(safe_id, extension)
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _personal_media_cover_url(media_row, telegram_id: str):
+    media_id = int(media_row["id"])
+    embedded_path = _embedded_media_cover_path(media_id)
+    if embedded_path or media_row["thumb_file_id"] or media_row["thumb_file_path"]:
+        token = _stream_token("cover", media_id, telegram_id)
+        return request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
+    return _valid_external_cover(media_row["cover_url"])
+
+
+def _save_embedded_media_cover(media_id: int, artwork: Dict[str, Any]) -> Optional[Path]:
+    data = artwork.get("data") if isinstance(artwork, dict) else None
+    extension = str(artwork.get("extension") or "") if isinstance(artwork, dict) else ""
+    if not isinstance(data, bytes) or not data or extension not in {"jpg", "png", "webp", "gif", "bmp"}:
+        return None
+
+    folder = BASE_DIR / "data" / "media_covers"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "{}.{}".format(int(media_id), extension)
+    temporary = folder / ".{}.{}.tmp".format(int(media_id), uuid.uuid4().hex)
+    try:
+        temporary.write_bytes(data)
+        os.replace(str(temporary), str(target))
+        for other_extension in {"jpg", "png", "webp", "gif", "bmp"} - {extension}:
+            old_file = folder / "{}.{}".format(int(media_id), other_extension)
+            try:
+                old_file.unlink()
+            except FileNotFoundError:
+                pass
+        return target
+    except OSError:
+        logger.exception("Could not cache embedded artwork for media %s", media_id)
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        return None
+
+
+def _download_personal_audio_for_artwork(media_id: int, telegram_id: str) -> Optional[bytes]:
+    """Download only the already-accepted Telegram audio size, without logging its tokenized URL."""
+    file_id, file_path = _get_or_refresh_file_path(media_id, telegram_id)
+    if not file_id:
+        return None
+
+    for attempt in range(2):
+        if not file_path:
+            file_path = fetch_tg_file_path(file_id)
+        if not file_path:
+            return None
+        url = "https://api.telegram.org/file/bot{}/{}".format(BOT_TOKEN, file_path)
+        upstream = None
+        try:
+            upstream = telegram_file_request(
+                url,
+                timeout=(8, 45),
+                stream=True,
+                max_attempts=1,
+            )
+            if upstream.status_code in (400, 401, 403, 404) and attempt == 0:
+                upstream.close()
+                file_path = fetch_tg_file_path(file_id)
+                if file_path:
+                    with db_session() as conn:
+                        conn.execute("UPDATE tg_media SET file_path=? WHERE id=?", (file_path, media_id))
+                continue
+            if upstream.status_code != 200:
+                return None
+
+            content_length = upstream.headers.get("Content-Length")
+            if content_length:
+                try:
+                    if int(content_length) > 20 * 1024 * 1024:
+                        return None
+                except ValueError:
+                    pass
+
+            chunks = bytearray()
+            for chunk in upstream.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                chunks.extend(chunk)
+                if len(chunks) > 20 * 1024 * 1024:
+                    return None
+            return bytes(chunks)
+        except requests.RequestException as exc:
+            logger.warning("Telegram audio download for embedded artwork failed (%s)", type(exc).__name__)
+            return None
+        finally:
+            if upstream is not None:
+                upstream.close()
+    return None
+
+
 def _cover_lookup_recent(checked_at: Optional[str], status: Optional[str]) -> bool:
     if not checked_at:
         return False
@@ -1765,8 +1875,9 @@ def resolve_large_media_cover(media_id: int):
     try:
         with db_session() as conn:
             row = conn.execute(
-                """SELECT user_id, media_type, title, artist, cover_url,
-                          cover_source, cover_checked_at, cover_lookup_status
+                """SELECT user_id, media_type, title, artist, file_id, file_path,
+                          cover_url, cover_source, cover_checked_at, cover_lookup_status,
+                          cover_embedded_checked_at
                    FROM tg_media WHERE id=?""",
                 (media_id,),
             ).fetchone()
@@ -1782,6 +1893,45 @@ def resolve_large_media_cover(media_id: int):
 
         if row["media_type"] != "tg_audio":
             return jsonify({"status": "ok", "cover_large": None, "cached": True})
+
+        embedded_path = _embedded_media_cover_path(media_id)
+        if embedded_path:
+            token = _stream_token("cover", media_id, g.telegram_user_id)
+            embedded_url = request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
+            return jsonify({
+                "status": "ok", "cover_large": embedded_url,
+                "source": "embedded", "cached": True,
+            })
+
+        # Read embedded artwork once per media row. If Mutagen is not installed,
+        # skip this step without recording a failed attempt so it can work after installation.
+        embedded_checked = bool(row["cover_embedded_checked_at"])
+        if MutagenFile is not None and not embedded_checked:
+            audio_bytes = _download_personal_audio_for_artwork(media_id, g.telegram_user_id)
+            if audio_bytes:
+                artwork = extract_embedded_cover(audio_bytes)
+                if artwork:
+                    saved_path = _save_embedded_media_cover(media_id, artwork)
+                    if saved_path:
+                        with db_session() as conn:
+                            conn.execute(
+                                """UPDATE tg_media
+                                   SET cover_embedded_checked_at=?, cover_source='embedded'
+                                   WHERE id=?""",
+                                (utc_now(), media_id),
+                            )
+                        token = _stream_token("cover", media_id, g.telegram_user_id)
+                        embedded_url = request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
+                        return jsonify({
+                            "status": "ok", "cover_large": embedded_url,
+                            "source": "embedded", "cached": False,
+                        })
+
+                with db_session() as conn:
+                    conn.execute(
+                        "UPDATE tg_media SET cover_embedded_checked_at=? WHERE id=?",
+                        (utc_now(), media_id),
+                    )
 
         if _cover_lookup_recent(row["cover_checked_at"], row["cover_lookup_status"]):
             return jsonify({
@@ -1926,13 +2076,20 @@ def get_tg_media(user_id: str):
         else:
             stream_token = _stream_token("stream", media_id, g.telegram_user_id)
             stream_url = f"{base_url}/api/stream/{media_id}?token={stream_token}"
+        embedded_path = _embedded_media_cover_path(media_id)
+        embedded_cover_url = (
+            f"{base_url}/api/media-cover/{media_id}?token={cover_token}"
+            if embedded_path else None
+        )
         cover_small = None
-        if row["thumb_file_id"] or row["thumb_file_path"]:
+        if embedded_cover_url:
+            cover_small = embedded_cover_url
+        elif row["thumb_file_id"] or row["thumb_file_path"]:
             cover_small = f"{base_url}/api/media-cover/{media_id}?token={cover_token}"
         else:
             # Older records without a Telegram thumbnail keep their saved external cover.
             cover_small = _valid_external_cover(row["cover_url"])
-        cover_large = _valid_external_cover(row["cover_url"])
+        cover_large = _valid_external_cover(row["cover_url"]) or embedded_cover_url
 
         catalog_metadata = catalog_metadata_by_media.get(media_id)
         catalog_cover_used = False
@@ -1965,7 +2122,7 @@ def get_tg_media(user_id: str):
             "cover": cover_small,  # Backward-compatible small-cover field.
             "cover_small": cover_small,
             "cover_large": cover_large,
-            "cover_source": "catalog" if catalog_cover_used else row["cover_source"],
+            "cover_source": "catalog" if catalog_cover_used else ("embedded" if embedded_path else row["cover_source"]),
             "stream_url": stream_url,
         })
 
@@ -2155,6 +2312,26 @@ def stream_tg_cover(media_id: int):
         ).fetchone()
     if not row or not _media_owner_matches(row, telegram_id):
         return "Not found", 404
+
+    embedded_path = _embedded_media_cover_path(media_id)
+    if embedded_path:
+        mime_by_extension = {
+            ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+            ".gif": "image/gif", ".bmp": "image/bmp",
+        }
+        try:
+            response = send_file(
+                str(embedded_path),
+                mimetype=mime_by_extension.get(embedded_path.suffix.lower(), "application/octet-stream"),
+                conditional=True,
+                max_age=3600,
+            )
+            response.headers["Cache-Control"] = "private, max-age=3600"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            return response
+        except OSError:
+            logger.exception("Could not stream cached embedded artwork for media %s", media_id)
+            return "Cover unavailable", 500
 
     thumb_file_id = row["thumb_file_id"]
     thumb_path = row["thumb_file_path"]
