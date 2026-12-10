@@ -1832,8 +1832,10 @@ def _save_embedded_media_cover(media_id: int, artwork: Dict[str, Any]) -> Option
 
 
 def _download_personal_audio_for_artwork(media_id: int, telegram_id: str) -> Optional[bytes]:
-    """Download only the already-accepted Telegram audio size, without logging its tokenized URL."""
-    file_id, file_path = _get_or_refresh_file_path(media_id, telegram_id)
+    """Download audio for an owner or catalog admin, without logging its tokenized URL."""
+    file_id, file_path = _get_or_refresh_file_path(
+        media_id, telegram_id, allow_catalog_admin=True
+    )
     if not file_id:
         return None
 
@@ -1906,7 +1908,10 @@ def resolve_large_media_cover(media_id: int):
                    FROM tg_media WHERE id=?""",
                 (media_id,),
             ).fetchone()
-        if not row or not _media_owner_matches(row, g.telegram_user_id):
+        if not row or not (
+            _media_owner_matches(row, g.telegram_user_id)
+            or _catalog_admin_is_allowed(g.telegram_user_id)
+        ):
             return jsonify({"status": "error", "message": "Запись не найдена"}), 404
 
         existing_cover = _valid_external_cover(row["cover_url"])
@@ -2162,10 +2167,13 @@ def delete_tg_media(user_id: str, media_id: int):
     return jsonify({"status": "ok", "deleted_id": media_id})
 
 
-def _get_or_refresh_file_path(media_id: int, telegram_id: str):
+def _get_or_refresh_file_path(media_id: int, telegram_id: str, *, allow_catalog_admin: bool = False):
     with db_session() as conn:
         row = conn.execute("SELECT * FROM tg_media WHERE id=?", (media_id,)).fetchone()
-        if not row or not _media_owner_matches(row, telegram_id):
+        allowed = bool(row and _media_owner_matches(row, telegram_id))
+        if row and allow_catalog_admin and _catalog_admin_is_allowed(telegram_id):
+            allowed = True
+        if not row or not allowed:
             return None, None
         file_id = row["file_id"]
         file_path = row["file_path"]
@@ -2319,7 +2327,10 @@ def stream_tg_cover(media_id: int):
         row = conn.execute(
             "SELECT user_id, thumb_file_id, thumb_file_path FROM tg_media WHERE id=?", (media_id,)
         ).fetchone()
-    if not row or not _media_owner_matches(row, telegram_id):
+    if not row or not (
+        _media_owner_matches(row, telegram_id)
+        or _catalog_admin_is_allowed(telegram_id)
+    ):
         return "Not found", 404
 
     embedded_path = _embedded_media_cover_path(media_id)
