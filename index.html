@@ -58,6 +58,9 @@
         .items-list.grid-view { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         .track-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; background: var(--bg-card); border: 1px solid transparent; cursor: pointer; }
         .track-item.active { border-color: var(--accent); }
+        .media-search-add { width:27px; height:27px; flex:0 0 27px; border:1.5px solid var(--text-sub); border-radius:50%; padding:0; display:inline-flex; align-items:center; justify-content:center; background:transparent; color:var(--text-sub); font-size:17px; line-height:1; font-weight:700; cursor:pointer; }
+        .media-search-add.selected { background:var(--accent); border-color:var(--accent); color:#000; }
+        .media-search-origin { color:var(--text-sub); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .items-list.grid-view .track-item { flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 110px; }
         .items-list.grid-view .note-cover-img { width: 100%; height: auto; aspect-ratio: 1 / 1; border-radius: 8px; margin-bottom: 8px; object-fit: cover; }
         .items-list.grid-view .track-item { padding: 10px; box-sizing: border-box; }
@@ -542,7 +545,7 @@
 
     <!-- Название трека: крестик слева, меню действий справа -->
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:0 10px;margin-bottom:16px;">
-        <button class="icon-btn" onclick="deleteCurrentTrack()" aria-label="Удалить текущий трек" style="flex:0 0 34px;width:34px;padding:0;color:var(--text-sub);font-size:20px;">✕</button>
+        <button class="icon-btn" id="fp-track-primary-action" onclick="deleteCurrentTrack()" aria-label="Удалить текущий трек" style="flex:0 0 34px;width:34px;padding:0;color:var(--text-sub);font-size:20px;">✕</button>
 
         <div style="text-align:center;flex:1;min-width:0;">
             <h2 id="big-title" style="margin:0 0 4px;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Название</h2>
