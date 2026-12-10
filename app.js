@@ -3148,97 +3148,245 @@ function openCatalogAdmin() {
     window.location.href = new URL('catalog-admin.html', window.location.href).toString();
 }
 
-function syncToBot() {
-    if (!SYNC_URL) { alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)'); return; }
-    var statusEl = document.getElementById('sync-status');
-    if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user || !Telegram.WebApp.initData) {
-        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Error: open the app using the bot Menu button' : 'Ошибка: открой через кнопку Menu в боте';
-        return;
-    }
-    var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
-    // Мы отправляем объект, где и треки, и плейлисты
-var payload = {
-    tracks: savedTracks,
-    playlists: userPlaylists,
-    language: fxLanguage
+var fxServerBackupState = {
+    ready: false,
+    loading: false,
+    saving: false,
+    pending: false,
+    timer: null
 };
-var dataStr = JSON.stringify(payload);
-    if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Saving to test cloud…' : 'Сохранение в тестовое облако...';
 
-    fetch(SYNC_URL + '/api/save', {
+function getServerBackupUserId() {
+    var webApp = window.Telegram && Telegram.WebApp;
+    var user = webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user;
+    return user && user.id ? 'test_' + String(user.id) : '';
+}
+
+function parseServerBackupData(data) {
+    var parsed = typeof data === 'string' ? JSON.parse(data) : data;
+    if (Array.isArray(parsed)) {
+        return { tracks: parsed, playlists: [], language: null };
+    }
+    if (!parsed || typeof parsed !== 'object') {
+        throw new Error('Unsupported cloud backup format');
+    }
+    return {
+        tracks: Array.isArray(parsed.tracks) ? parsed.tracks : [],
+        playlists: Array.isArray(parsed.playlists) ? parsed.playlists : [],
+        language: parsed.language === 'en' || parsed.language === 'ru' ? parsed.language : null
+    };
+}
+
+function backupStatusText(trackCount, playlistCount, prefix) {
+    var total = Number(trackCount || 0) + Number(playlistCount || 0);
+    if (fxLanguage === 'en') {
+        return (prefix || 'Cloud sync complete: ') + total + ' cards/playlists (' +
+            Number(trackCount || 0) + ' collection cards, ' + Number(playlistCount || 0) + ' personal playlists).';
+    }
+    return (prefix || 'Облако синхронизировано: ') + total + ' записей (' +
+        Number(trackCount || 0) + ' карточек коллекции, ' + Number(playlistCount || 0) + ' личных плейлистов).';
+}
+
+function flushScheduledServerBackup() {
+    if (!fxServerBackupState.ready || !fxServerBackupState.pending || fxServerBackupState.saving) return;
+    if (fxServerBackupState.timer) window.clearTimeout(fxServerBackupState.timer);
+    fxServerBackupState.timer = window.setTimeout(function() {
+        fxServerBackupState.timer = null;
+        if (!fxServerBackupState.ready || !fxServerBackupState.pending || fxServerBackupState.saving) return;
+        fxServerBackupState.pending = false;
+        syncToBot({ silent: true, automatic: true });
+    }, 350);
+}
+
+function scheduleServerBackup() {
+    if (!SYNC_URL || !getServerBackupUserId()) return;
+    fxServerBackupState.pending = true;
+    if (fxServerBackupState.timer) window.clearTimeout(fxServerBackupState.timer);
+    fxServerBackupState.timer = window.setTimeout(function() {
+        fxServerBackupState.timer = null;
+        flushScheduledServerBackup();
+    }, 1200);
+}
+
+function syncToBot(options) {
+    var opts = options || {};
+    var silent = opts.silent === true;
+    if (!SYNC_URL) {
+        if (!silent) alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)');
+        return Promise.resolve(false);
+    }
+    var statusEl = document.getElementById('sync-status');
+    var userId = getServerBackupUserId();
+    if (!userId || !window.Telegram || !Telegram.WebApp.initData) {
+        if (!silent && statusEl) statusEl.textContent = fxLanguage === 'en'
+            ? 'Error: open the app using the bot Menu button'
+            : 'Ошибка: открой через кнопку Menu в боте';
+        return Promise.resolve(false);
+    }
+    if (fxServerBackupState.saving) {
+        fxServerBackupState.pending = true;
+        if (!silent && statusEl) statusEl.textContent = fxLanguage === 'en'
+            ? 'A cloud save is already running.'
+            : 'Сохранение в облако уже выполняется.';
+        return Promise.resolve(false);
+    }
+
+    var tracksSnapshot = Array.isArray(savedTracks) ? savedTracks.slice() : [];
+    var playlistsSnapshot = Array.isArray(userPlaylists) ? userPlaylists.slice() : [];
+    var payload = {
+        tracks: tracksSnapshot,
+        playlists: playlistsSnapshot,
+        language: fxLanguage
+    };
+    var dataStr = JSON.stringify(payload);
+    fxServerBackupState.saving = true;
+    if (statusEl) statusEl.textContent = fxLanguage === 'en'
+        ? 'Saving and verifying cloud backup…'
+        : 'Сохраняю и проверяю резервную копию…';
+
+    return fetch(SYNC_URL + '/api/save', {
         method: 'POST',
         headers: telegramAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ user_id: userId, data: dataStr })
     })
-    .then(function(res) { return res.json(); })
     .then(function(res) {
-        if (res.status === 'ok') {
-            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '✅ Test backup saved!' : '✅ Тестовая база сохранена!';
-            alert(fxLanguage === 'en' ? 'Success! Test backup saved to the server.' : 'Успех! Тестовая база сохранена на сервере.');
-        } else {
-            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Save failed' : '❌ Ошибка сохранения';
-        }
+        if (!res.ok) throw new Error('Save HTTP ' + res.status);
+        return res.json();
     })
-    .catch(function(e) { 
-        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Network error' : '❌ Ошибка сети';
-        console.error(e);
+    .then(function(res) {
+        if (!res || res.status !== 'ok') throw new Error((res && res.message) || 'Server save failed');
+        return fetch(SYNC_URL + '/api/get/' + userId, { headers: telegramAuthHeaders() });
+    })
+    .then(function(res) {
+        if (!res.ok) throw new Error('Backup verification HTTP ' + res.status);
+        return res.json();
+    })
+    .then(function(res) {
+        if (!res || res.status !== 'ok' || !res.data) throw new Error('Server backup verification returned no data');
+        var remote = parseServerBackupData(res.data);
+        var remoteIds = Object.create(null);
+        remote.tracks.forEach(function(item) {
+            if (item && item.id !== undefined && item.id !== null) remoteIds[String(item.id)] = true;
+        });
+        var missing = tracksSnapshot.filter(function(item) {
+            return item && item.id !== undefined && item.id !== null && !remoteIds[String(item.id)];
+        });
+        if (missing.length) {
+            throw new Error('Server backup check failed: ' + missing.length + ' collection records missing');
+        }
+
+        fxServerBackupState.ready = true;
+        fxServerBackupState.saving = false;
+        var summary = backupStatusText(remote.tracks.length, remote.playlists.length,
+            fxLanguage === 'en' ? 'Verified on server: ' : 'Подтверждено сервером: ');
+        if (statusEl) statusEl.textContent = '✅ ' + summary;
+        if (!silent) alert((fxLanguage === 'en' ? 'Success! ' : 'Успешно! ') + summary);
+        flushScheduledServerBackup();
+        return true;
+    })
+    .catch(function(error) {
+        fxServerBackupState.saving = false;
+        if (opts.automatic) fxServerBackupState.pending = true;
+        if (statusEl) statusEl.textContent = (fxLanguage === 'en' ? '❌ Cloud sync failed: ' : '❌ Ошибка синхронизации: ') +
+            String(error && error.message ? error.message : error);
+        console.warn('Server backup save/verify failed:', error);
+        return false;
     });
 }
 
-function syncFromBot() {
-    if (!SYNC_URL) { alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)'); return; }
-    var statusEl = document.getElementById('sync-status');
-    if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user || !Telegram.WebApp.initData) {
-        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Error: open the app using the bot Menu button' : 'Ошибка: открой через кнопку Menu в боте';
-        return;
+function syncFromBot(options) {
+    var opts = options || {};
+    var silent = opts.silent === true;
+    if (!SYNC_URL) {
+        if (!silent) alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)');
+        return Promise.resolve(false);
     }
-    var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
-    if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Loading from test cloud…' : 'Загрузка из тестового облака...';
+    var statusEl = document.getElementById('sync-status');
+    var userId = getServerBackupUserId();
+    if (!userId || !window.Telegram || !Telegram.WebApp.initData) {
+        if (!silent && statusEl) statusEl.textContent = fxLanguage === 'en'
+            ? 'Error: open the app using the bot Menu button'
+            : 'Ошибка: открой через кнопку Menu в боте';
+        return Promise.resolve(false);
+    }
+    if (fxServerBackupState.loading) return Promise.resolve(false);
+    fxServerBackupState.loading = true;
+    if (!silent && statusEl) statusEl.textContent = fxLanguage === 'en'
+        ? 'Loading and merging server backup…'
+        : 'Загружаю и объединяю резервную копию сервера…';
 
-    fetch(SYNC_URL + '/api/get/' + userId, { headers: telegramAuthHeaders() })
+    return fetch(SYNC_URL + '/api/get/' + userId, { headers: telegramAuthHeaders() })
     .then(function(res) {
         if (res.status === 404) return { status: 'empty' };
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
     })
     .then(function(res) {
-        if (res.status === 'ok' && res.data) {
-            var parsed = (typeof res.data === 'string') ? JSON.parse(res.data) : res.data;
-            // Old backups were a plain array of notes. New backups contain
-            // both tracks and playlists. Support both formats during migration.
-            if (Array.isArray(parsed)) {
-                savedTracks = mergeRecordsById(savedTracks, parsed);
-            } else if (parsed && typeof parsed === 'object') {
-                savedTracks = mergeRecordsById(savedTracks, Array.isArray(parsed.tracks) ? parsed.tracks : []);
-                if (Array.isArray(parsed.playlists)) {
-                    userPlaylists = mergeRecordsById(userPlaylists, parsed.playlists.filter(function(pl) {
-                        return pl && pl.name && pl.name !== 'undefined';
-                    }));
-                    persistPlaylistsLocal();
-                }
-                if (parsed.language === 'en' || parsed.language === 'ru') setLanguage(parsed.language, true);
-            } else {
-                throw new Error('Неподдерживаемый формат резервной копии');
+        fxServerBackupState.loading = false;
+        if (!res || res.status === 'empty') {
+            fxServerBackupState.ready = true;
+            if (!silent) {
+                if (statusEl) statusEl.textContent = fxLanguage === 'en'
+                    ? 'The server backup is empty.'
+                    : 'На сервере пока нет резервной копии.';
+                alert(fxLanguage === 'en'
+                    ? 'There is no server backup yet. Local cards have not been deleted.'
+                    : 'На сервере пока нет резервной копии. Локальные карточки не удалены.');
+            } else if (opts.startup && (savedTracks.length || userPlaylists.length)) {
+                // First launch on the server: preserve the already-existing device collection.
+                scheduleServerBackup();
             }
-
-            localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
-            saveFxDeviceCache();
-            if (window.Telegram && Telegram.WebApp.CloudStorage) {
-                Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
-            }
-            tracks = tgMediaTracks.concat(myMusic, savedTracks);
-            renderCurrentTab();
-            renderProfile();
-            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '✅ Test backup restored!' : '✅ Тестовая база загружена!';
-            alert(fxLanguage === 'en' ? 'Success! Tracks and playlists restored from cloud.' : 'Успех! Треки и плейлисты загружены из облака.');
-        } else {
-            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ The test cloud is empty' : '❌ В тестовом облаке пока пусто';
-            alert(fxLanguage === 'en' ? 'There are no backups in the test cloud yet.' : 'В тестовом облаке пока нет сохранений.');
+            flushScheduledServerBackup();
+            return false;
         }
+        if (res.status !== 'ok' || res.data === undefined || res.data === null) {
+            throw new Error((res && res.message) || 'Unsupported server backup response');
+        }
+
+        var remote = parseServerBackupData(res.data);
+        var localTrackCount = savedTracks.length;
+        var localPlaylistCount = userPlaylists.length;
+        savedTracks = mergeRecordsById(savedTracks, remote.tracks);
+        userPlaylists = mergeRecordsById(userPlaylists, remote.playlists.filter(function(pl) {
+            return pl && pl.name && pl.name !== 'undefined';
+        }));
+        if (remote.language) setLanguage(remote.language, true);
+
+        try {
+            localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+            localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+        } catch (e) {}
+        saveFxDeviceCache();
+        writeTelegramCloudSnapshot(JSON.stringify(savedTracks), function(error) {
+            if (error) console.warn('Telegram CloudStorage backup update failed:', error);
+        });
+
+        tracks = tgMediaTracks.concat(myMusic, savedTracks);
+        if (typeof renderCurrentTab === 'function') renderCurrentTab();
+        if (typeof renderProfile === 'function') renderProfile();
+
+        fxServerBackupState.ready = true;
+        var summary = backupStatusText(remote.tracks.length, remote.playlists.length,
+            fxLanguage === 'en' ? 'Server backup contains ' : 'В резервной копии сервера: ');
+        if (!silent) {
+            if (statusEl) statusEl.textContent = '✅ ' + summary;
+            alert((fxLanguage === 'en' ? 'Cloud data merged. ' : 'Данные из облака объединены. ') + summary);
+        } else if (savedTracks.length > remote.tracks.length || userPlaylists.length > remote.playlists.length ||
+                   localTrackCount > remote.tracks.length || localPlaylistCount > remote.playlists.length) {
+            // Merge any newer records that were only present on this device back to the server.
+            scheduleServerBackup();
+        }
+        flushScheduledServerBackup();
+        return true;
     })
-    .catch(function(e) { 
-        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Network error' : '❌ Ошибка сети';
-        console.error(e);
+    .catch(function(error) {
+        fxServerBackupState.loading = false;
+        if (!silent && statusEl) statusEl.textContent = (fxLanguage === 'en' ? '❌ Cloud restore failed: ' : '❌ Ошибка загрузки облака: ') +
+            String(error && error.message ? error.message : error);
+        if (silent) console.warn('Automatic server backup restore failed:', error);
+        else alert((fxLanguage === 'en' ? 'Could not load cloud backup: ' : 'Не удалось загрузить резервную копию: ') +
+            String(error && error.message ? error.message : error));
+        return false;
     });
 }
 
