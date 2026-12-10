@@ -108,7 +108,8 @@ var FX_EN_TRANSLATIONS = {
     "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
     "Главное":"Home","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
     "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
-    "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links"
+    "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links",
+    "Результаты поиска":"Search results","Ищем новые поступления…":"Searching incoming tracks…","Поиск поступлений временно недоступен.":"Incoming search is temporarily unavailable.","В плейлисте:":"In playlists:","Поступление":"Incoming","В каталоге FX":"In FX Catalog"
 };
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
@@ -479,8 +480,12 @@ function updateFullPlayerPrimaryAction(track) {
     if (!button) return;
     var isIncoming = !!(track && track.type === 'fx_incoming');
     button.textContent = isIncoming ? '✓' : '✕';
-    button.setAttribute('aria-label', isIncoming ? 'Добавить в плейлист' : 'Удалить текущий трек');
-    button.setAttribute('title', isIncoming ? 'Добавить в плейлист' : 'Удалить из медиатеки');
+    button.setAttribute('aria-label', isIncoming
+        ? (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист')
+        : (fxLanguage === 'en' ? 'Remove current track' : 'Удалить текущий трек'));
+    button.setAttribute('title', isIncoming
+        ? (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист')
+        : (fxLanguage === 'en' ? 'Remove from library' : 'Удалить из медиатеки'));
     button.style.color = isIncoming ? 'var(--accent)' : 'var(--text-sub)';
 }
 
