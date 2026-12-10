@@ -683,6 +683,25 @@ def _incoming_media_source_label(row) -> str:
         return "{} · Telegram ID {}".format(chat_type, owner_id)
     return "Источник не записан · Telegram ID {}".format(owner_id or "неизвестен")
 
+def _catalog_search_source_label(row) -> str:
+    """Describe the Telegram source without returning numeric owner identifiers."""
+    chat_type = str(row["source_chat_type"] or "").casefold()
+    chat_title = str(row["source_chat_title"] or "").strip()
+    username = str(row["source_username"] or "").strip()
+    display_name = str(row["source_display_name"] or "").strip()
+    sender = ("@" + username) if username else display_name
+
+    if chat_type == "private":
+        return "Личное сообщение" + (" · " + sender if sender else "")
+    if chat_type in {"group", "supergroup"}:
+        group = "Группа «{}»".format(chat_title) if chat_title else "Группа"
+        return group + (" · отправитель " + sender if sender else "")
+    if chat_type == "channel":
+        return "Канал «{}»".format(chat_title) if chat_title else "Telegram канал"
+    if chat_type:
+        return "Telegram · " + chat_type
+    return "Источник Telegram не указан"
+
 
 @app.get("/api/catalog/admin/incoming-media")
 @require_telegram_user
@@ -781,7 +800,7 @@ def list_catalog_incoming_media():
                     "source_user_id": str(row["source_user_id"] or ""),
                     "source_username": str(row["source_username"] or ""),
                     "source_display_name": str(row["source_display_name"] or ""),
-                    "source_label": _incoming_media_source_label(row),
+                    "source_label": _catalog_search_source_label(row),
                     "file_name": str(row["file_name"] or ""),
                     "mime_type": str(row["mime_type"] or ""),
                     "duration_seconds": int(row["duration_seconds"]) if row["duration_seconds"] else None,
