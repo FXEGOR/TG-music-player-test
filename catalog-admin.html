@@ -225,7 +225,7 @@
     function loadTrackPreview(publicId,title){
       var player=$('catalog-player'),audio=$('catalog-preview-audio'),label=$('catalog-player-title'),hint=$('catalog-player-status');
       audio.pause();audio.removeAttribute('src');audio.load();label.textContent=title||'Выбранный трек';hint.textContent='Проверяем аудиоисточник…';player.classList.remove('hidden');
-      request('/api/catalog/admin/tracks/'+encodeURIComponent(publicId)+'/preview-url').then(function(r){
+      return request('/api/catalog/admin/tracks/'+encodeURIComponent(publicId)+'/preview-url').then(function(r){
         audio.src=r.url;audio.load();hint.textContent=r.direct?'Внешний источник · '+(r.provider||'аудио'):'FX Catalog · '+(r.provider||'Telegram');
       }).catch(function(err){hint.textContent=err.message||'Для трека пока не привязан аудиоисточник';});
     }
