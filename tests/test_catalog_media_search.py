@@ -89,6 +89,11 @@ class CatalogMediaSearchTests(unittest.TestCase):
                (id,user_id,media_type,title,artist,created_at)
                VALUES (3,'111','tg_video','Video result','Guest Artist','2026-12-10')"""
         )
+        self.legacy.execute(
+            """INSERT INTO tg_media
+               (id,user_id,media_type,title,artist,created_at)
+               VALUES (4,'111','tg_audio','Тестовая мелодия','Исполнитель','2026-12-10')"""
+        )
         self._create_catalog_track(
             track_id=10, public_id="public-a", title="Canonical album track",
             media_ref="fx-tg-media:1", provider="FX Personal Media",
@@ -148,6 +153,10 @@ class CatalogMediaSearchTests(unittest.TestCase):
 
     def test_short_queries_return_no_results(self):
         self.assertEqual(self.search("x"), [])
+
+    def test_russian_search_is_case_insensitive(self):
+        self.assertEqual([item["id"] for item in self.search("ТЕСТОВАЯ")], [4])
+        self.assertEqual([item["id"] for item in self.search("тестовая")], [4])
 
 
 if __name__ == "__main__":
