@@ -768,11 +768,46 @@ function initializeTelegramContentSafeArea() {
     window.addEventListener('resize', updateContentSafeArea, { passive: true });
 }
 
+// Let Telegram choose the native window frame per client platform:
+// mobile clients stay fullscreen; desktop clients return to the regular Mini App window.
+function initializeTelegramLaunchMode() {
+    var webApp = window.Telegram && window.Telegram.WebApp;
+    if (!webApp) return;
+
+    var platform = String(webApp.platform || '').toLowerCase();
+    var isMobileTelegram = platform === 'android' || platform === 'ios';
+    var supportsFullscreen = typeof webApp.isVersionAtLeast === 'function' &&
+        webApp.isVersionAtLeast('8.0');
+
+    try {
+        if (isMobileTelegram) {
+            // On mobile, keep the Mini App expanded and request immersive fullscreen
+            // only when the launch configuration did not already enable it.
+            if (typeof webApp.expand === 'function') webApp.expand();
+            if (supportsFullscreen && !webApp.isFullscreen &&
+                typeof webApp.requestFullscreen === 'function') {
+                webApp.requestFullscreen();
+            }
+            return;
+        }
+
+        // BotFather's Fullscreen launch mode can also reach Telegram Desktop.
+        // Leave that mode immediately on non-mobile clients so Telegram restores
+        // its normal centered Mini App window with the native title/close controls.
+        if (supportsFullscreen && webApp.isFullscreen &&
+            typeof webApp.exitFullscreen === 'function') {
+            webApp.exitFullscreen();
+        }
+    } catch (error) {
+        console.warn('Не удалось настроить режим окна Telegram Mini App:', error);
+    }
+}
+
 function init() {
     initializeLanguagePreference();
     refreshCatalogAdminAccess();
     initializeMediaSessionControls();
-    if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); initializeTelegramContentSafeArea(); }
+    if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); initializeTelegramContentSafeArea(); initializeTelegramLaunchMode(); }
     setTheme(localStorage.getItem('fx_theme') || 'default');
     var savedVol = localStorage.getItem('fx_vol');
 if (savedVol !== null) {
