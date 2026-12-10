@@ -157,7 +157,7 @@
     document.querySelectorAll('.tabs button').forEach(function(b){b.addEventListener('click',function(){switchTab(b.dataset.tab);});});
 
     var incomingItemsById = Object.create(null);
-    var incomingLoading = false;
+    var incomingLoadSequence = 0;
 
     function incomingButton(label, className, handler) {
       var button=document.createElement('button');
@@ -326,17 +326,18 @@
     }
 
     function loadIncomingMedia(reset) {
-      if(incomingLoading)return Promise.resolve();
-      incomingLoading=true;
+      var sequence=++incomingLoadSequence;
       status('incoming-status','Загружаем новые поступления…');
       var query=encodeURIComponent($('incoming-search').value||'');
       return request('/api/catalog/admin/incoming-media?q='+query+'&limit=100&offset=0')
         .then(function(data){
+          if(sequence!==incomingLoadSequence)return;
           renderIncomingMedia(data);
           status('incoming-status',itemsLabel(data.total||0));
         })
-        .catch(function(err){status('incoming-status',err.message||'Не удалось загрузить новые поступления',true);})
-        .finally(function(){incomingLoading=false;});
+        .catch(function(err){
+          if(sequence===incomingLoadSequence)status('incoming-status',err.message||'Не удалось загрузить новые поступления',true);
+        });
     }
     function itemsLabel(count) {
       return count===0?'Очередь новых поступлений пуста.':'В очереди: '+count+'.';
