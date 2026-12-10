@@ -67,12 +67,13 @@ def search_incoming_audio_rows(
             OR COALESCE(file_name,'') LIKE ? COLLATE NOCASE
             OR COALESCE(source_chat_id,'') LIKE ? COLLATE NOCASE
             OR COALESCE(source_message_id,'') LIKE ? COLLATE NOCASE
+            OR COALESCE(source_user_id,'') LIKE ? COLLATE NOCASE
         )
     """
     rows = legacy_conn.execute(
         "SELECT " + ", ".join(MEDIA_COLUMNS) +
         " FROM tg_media WHERE " + intake_where + " ORDER BY id DESC LIMIT ?",
-        (like, like, like, like, like, like, like, like, like, result_limit),
+        (like, like, like, like, like, like, like, like, like, like, result_limit),
     ).fetchall()
 
     by_id: Dict[int, Dict[str, Any]] = {
