@@ -1512,7 +1512,7 @@ def get_tg_media(user_id: str):
                              FROM track_artworks ta
                              JOIN artwork_assets aa ON aa.id=ta.artwork_id
                             WHERE ta.track_id=t.id
-                            ORDER BY ta.is_primary DESC, ta.id DESC
+                            ORDER BY ta.is_primary DESC, ta.position, ta.artwork_id DESC
                             LIMIT 1) AS artwork_url
                    FROM audio_sources s
                    JOIN tracks t ON t.id=s.track_id
