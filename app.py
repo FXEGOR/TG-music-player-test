@@ -770,7 +770,7 @@ def link_catalog_track_to_personal_media(public_id: str):
                 catalog_conn.execute(
                     """UPDATE audio_sources
                        SET external_source_id=?, telegram_file_id=?, mime_type=?,
-                           availability_status='unknown', rights_status='personal',
+                           availability_status='available', rights_status='personal',
                            rights_note='Linked to this administrator personal media item',
                            updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
                        WHERE id=?""",
@@ -784,7 +784,7 @@ def link_catalog_track_to_personal_media(public_id: str):
                         telegram_file_id, mime_type, availability_status, rights_status,
                         rights_note)
                        VALUES (?, ?, 'telegram', 'FX Personal Media', ?, ?, ?,
-                               'unknown', 'personal',
+                               'available', 'personal',
                                'Linked to this administrator personal media item')""",
                     (str(uuid.uuid4()), int(track["id"]), reference, file_id, mime_type),
                 )
