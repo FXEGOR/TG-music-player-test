@@ -3263,7 +3263,10 @@ function syncToBot(options) {
     })
     .then(function(res) {
         if (!res || res.status !== 'ok') throw new Error((res && res.message) || 'Server save failed');
-        return fetch(SYNC_URL + '/api/get/' + userId, { headers: telegramAuthHeaders() });
+        return fetch(SYNC_URL + '/api/get/' + userId, {
+            headers: telegramAuthHeaders(),
+            cache: 'no-store'
+        });
     })
     .then(function(res) {
         if (!res.ok) throw new Error('Backup verification HTTP ' + res.status);
@@ -3331,7 +3334,10 @@ function syncFromBot(options) {
         ? 'Loading and merging server backup…'
         : 'Загружаю и объединяю резервную копию сервера…';
 
-    return fetch(SYNC_URL + '/api/get/' + userId, { headers: telegramAuthHeaders() })
+    return fetch(SYNC_URL + '/api/get/' + userId, {
+        headers: telegramAuthHeaders(),
+        cache: 'no-store'
+    })
     .then(function(res) {
         if (res.status === 404) return { status: 'empty' };
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -3698,7 +3704,8 @@ function loadTgMedia(forceRefresh) {
 
     tgMediaLoadInFlight = true;
     fetch((SYNC_URL || 'https://cute1world.pythonanywhere.com') + '/api/tg_media/' + encodeURIComponent(uid), {
-        headers: telegramAuthHeaders()
+        headers: telegramAuthHeaders(),
+        cache: 'no-store'
     })
         .then(function(r) {
             if (!r.ok) throw new Error('HTTP ' + r.status);
