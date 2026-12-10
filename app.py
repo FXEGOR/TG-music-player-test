@@ -1479,6 +1479,7 @@ def _deliver_outbox_item(outbox_id: int, *, force=False) -> str:
             (attempts, now, lease_until, outbox_id),
         )
         chat_id = row["chat_id"]
+        fallback_chat_id = row["fallback_chat_id"] if "fallback_chat_id" in row.keys() else None
         message_text = row["text"]
 
     if not BOT_TOKEN:
@@ -1510,6 +1511,19 @@ def _deliver_outbox_item(outbox_id: int, *, force=False) -> str:
 
         status_code = response.status_code
         description = payload.get("description") or f"HTTP_{status_code}"
+        if status_code in (400, 403, 404) and fallback_chat_id and str(fallback_chat_id) != str(chat_id):
+            # Telegram cannot start a private chat with someone who never opened the bot.
+            with db_session() as conn:
+                conn.execute(
+                    """UPDATE telegram_outbox
+                       SET chat_id=?, fallback_chat_id=NULL, status='pending',
+                           next_attempt_at=?, last_error=?, lease_until=NULL
+                       WHERE id=?""",
+                    (str(fallback_chat_id), utc_now(), "PRIVATE_DELIVERY_UNAVAILABLE: " + str(description)[:180], outbox_id),
+                )
+            logger.info("Telegram outbox item %s falling back to originating group", outbox_id)
+            return _deliver_outbox_item(outbox_id, force=True)
+
         if status_code in (400, 401, 403, 404):
             with db_session() as conn:
                 conn.execute(
@@ -1567,16 +1581,22 @@ def process_pending_telegram_outbox(*, limit: int = 20, force: bool = False, onl
             counts[result] += 1
     return counts
 
-def enqueue_tg_msg(chat_id: Any, text: str) -> Optional[int]:
+def enqueue_tg_msg(chat_id: Any, text: str, *, fallback_chat_id: Any = None) -> Optional[int]:
     if not BOT_TOKEN:
         logger.error("BOT_TOKEN is not configured; Telegram reply was not queued")
         return None
     with db_session() as conn:
         cursor = conn.execute(
             """INSERT INTO telegram_outbox
-               (chat_id, text, status, attempts, created_at, next_attempt_at)
-               VALUES (?, ?, 'pending', 0, ?, ?)""",
-            (str(chat_id), str(text), utc_now(), utc_now()),
+               (chat_id, fallback_chat_id, text, status, attempts, created_at, next_attempt_at)
+               VALUES (?, ?, ?, 'pending', 0, ?, ?)""",
+            (
+                str(chat_id),
+                str(fallback_chat_id) if fallback_chat_id is not None else None,
+                str(text),
+                utc_now(),
+                utc_now(),
+            ),
         )
         outbox_id = int(cursor.lastrowid)
     logger.info("Telegram reply queued as outbox item %s", outbox_id)
@@ -2527,10 +2547,10 @@ def tg_webhook():
     return jsonify({"ok": True})
 
 
-def send_tg_msg(chat_id: Any, text: str) -> None:
-    """Persist every reply before attempting delivery, so proxy outages do not lose it."""
+def send_tg_msg(chat_id: Any, text: str, *, fallback_chat_id: Any = None) -> None:
+    """Persist each reply before delivery, with an optional originating-group fallback."""
     try:
-        outbox_id = enqueue_tg_msg(chat_id, text)
+        outbox_id = enqueue_tg_msg(chat_id, text, fallback_chat_id=fallback_chat_id)
         if outbox_id is not None:
             process_pending_telegram_outbox(limit=1, force=True, only_id=outbox_id)
     except sqlite3.Error:
