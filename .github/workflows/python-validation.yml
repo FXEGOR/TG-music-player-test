@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'feature/**']
+    branches: [main, 'feature/**', 'fix/**']
 
 permissions:
   contents: read
@@ -25,3 +25,5 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_intake.py' -v
       - name: Test embedded artwork extraction
         run: python -m unittest discover -s tests -p 'test_media_artwork.py' -v
+      - name: Test Telegram media intake
+        run: python -m unittest discover -s tests -p 'test_telegram_intake.py' -v

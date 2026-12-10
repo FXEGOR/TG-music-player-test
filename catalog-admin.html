@@ -59,10 +59,10 @@
 
     <section id="incoming-panel" class="panel hidden">
       <div class="toolbar">
-        <input id="incoming-search" type="search" placeholder="Поиск по названию или исполнителю">
+        <input id="incoming-search" type="search" placeholder="Поиск по названию, исполнителю, отправителю или чату">
         <button type="button" id="incoming-refresh">Обновить список</button>
       </div>
-      <div class="sub" id="incoming-summary" style="margin:10px 0 8px">Аудиозаписи из личной медиатеки, которые ещё не добавлены в каталог.</div>
+      <div class="sub" id="incoming-summary" style="margin:10px 0 8px">Непривязанные аудиозаписи, которые бот получил от пользователей, групп и каналов. Файлы остаются у исходных владельцев.</div>
       <div id="incoming-list" class="incoming-list"></div>
       <div id="incoming-status" class="status" aria-live="polite"></div>
     </section>
@@ -264,10 +264,20 @@
         title.textContent=item.title||'Без названия';
         var meta=document.createElement('div');
         meta.className='incoming-meta';
-        meta.textContent=(item.artist||'Исполнитель не указан')+(item.created_at?' · '+item.created_at:'');
+        var details=[item.artist||'Исполнитель не указан'];
+        if(item.duration_seconds){var minutes=Math.floor(item.duration_seconds/60),seconds=item.duration_seconds%60;details.push(minutes+':'+String(seconds).padStart(2,'0'));}
+        if(item.file_size_bytes){details.push((item.file_size_bytes/1048576).toFixed(1)+' МБ');}
+        if(item.created_at)details.push(item.created_at);
+        meta.textContent=details.join(' · ');
         var source=document.createElement('div');
         source.className='incoming-source';
-        source.textContent='Личная медиатека · ID '+item.id+(item.has_embedded_cover?' · встроенная обложка найдена':'');
+        var sourceDetails=[item.source_label||'Источник не записан','ID записи '+item.id];
+        if(item.owner_telegram_id)sourceDetails.push('владелец Telegram ID '+item.owner_telegram_id);
+        if(item.source_chat_id)sourceDetails.push('чат '+item.source_chat_id);
+        if(item.source_message_id)sourceDetails.push('сообщение '+item.source_message_id);
+        if(item.file_name&&item.file_name!==item.title)sourceDetails.push('файл '+item.file_name);
+        if(item.has_embedded_cover)sourceDetails.push('встроенная обложка найдена');
+        source.textContent=sourceDetails.join(' · ');
         main.append(title,meta,source);
 
         var coverAction=incomingButton(item.cover_small?'Проверить обложку':'Найти обложку','secondary',function(){
@@ -320,7 +330,7 @@
       if(!items.length){
         var empty=document.createElement('div');
         empty.className='incoming-empty';
-        empty.textContent='Новых аудиозаписей нет. Отправленные боту треки появятся здесь автоматически.';
+        empty.textContent='Новых аудиозаписей нет. Здесь появятся аудиофайлы, которые бот получит в личных чатах, группах и каналах.';
         list.appendChild(empty);
       }
     }
@@ -340,7 +350,7 @@
         });
     }
     function itemsLabel(count) {
-      return count===0?'Очередь новых поступлений пуста.':'В очереди: '+count+'.';
+      return count===0?'Очередь новых поступлений пуста.':'В очереди: '+count+' непривязанных аудиозаписей от всех источников.';
     }
 
     function loadStats(){return request('/api/catalog/admin/stats').then(function(r){$('count-tracks').textContent=r.counts.tracks;$('count-artists').textContent=r.counts.artists;$('count-releases').textContent=r.counts.releases;$('count-genres').textContent=r.counts.genres;});}
