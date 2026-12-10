@@ -320,6 +320,19 @@ def init_db() -> None:
         add_column_if_missing(conn, "tg_media", "cover_checked_at", "cover_checked_at TEXT")
         add_column_if_missing(conn, "tg_media", "cover_lookup_status", "cover_lookup_status TEXT")
         add_column_if_missing(conn, "tg_media", "cover_embedded_checked_at", "cover_embedded_checked_at TEXT")
+        add_column_if_missing(conn, "tg_media", "file_unique_id", "file_unique_id TEXT")
+        add_column_if_missing(conn, "tg_media", "file_name", "file_name TEXT")
+        add_column_if_missing(conn, "tg_media", "mime_type", "mime_type TEXT")
+        add_column_if_missing(conn, "tg_media", "duration_seconds", "duration_seconds INTEGER")
+        add_column_if_missing(conn, "tg_media", "file_size_bytes", "file_size_bytes INTEGER")
+        add_column_if_missing(conn, "tg_media", "source_chat_id", "source_chat_id TEXT")
+        add_column_if_missing(conn, "tg_media", "source_chat_type", "source_chat_type TEXT")
+        add_column_if_missing(conn, "tg_media", "source_chat_title", "source_chat_title TEXT")
+        add_column_if_missing(conn, "tg_media", "source_message_id", "source_message_id TEXT")
+        add_column_if_missing(conn, "tg_media", "source_user_id", "source_user_id TEXT")
+        add_column_if_missing(conn, "tg_media", "source_username", "source_username TEXT")
+        add_column_if_missing(conn, "tg_media", "source_display_name", "source_display_name TEXT")
+        add_column_if_missing(conn, "tg_media", "telegram_update_id", "telegram_update_id TEXT")
         add_column_if_missing(conn, "tg_media", "created_at", "created_at TEXT")
         add_column_if_missing(conn, "backups", "updated_at", "updated_at TEXT")
         add_column_if_missing(conn, "vk_tokens", "updated_at", "updated_at TEXT")
@@ -340,6 +353,7 @@ def init_db() -> None:
                 last_error TEXT
             )"""
         )
+        add_column_if_missing(conn, "telegram_outbox", "fallback_chat_id", "fallback_chat_id TEXT")
 
         conn.execute(
             """CREATE TABLE IF NOT EXISTS users (
@@ -362,6 +376,17 @@ def init_db() -> None:
 
         conn.execute("CREATE INDEX IF NOT EXISTS idx_tg_media_user_id ON tg_media(user_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_tg_media_file_id ON tg_media(file_id)")
+        conn.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS idx_tg_media_owner_unique_file
+               ON tg_media(user_id, media_type, file_unique_id)
+               WHERE file_unique_id IS NOT NULL AND file_unique_id != ''"""
+        )
+        conn.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS idx_tg_media_source_message
+               ON tg_media(source_chat_id, source_message_id)
+               WHERE source_chat_id IS NOT NULL AND source_chat_id != ''
+                 AND source_message_id IS NOT NULL AND source_message_id != ''"""
+        )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_backups_updated_at ON backups(updated_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_vk_tokens_tg_id ON vk_tokens(tg_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_telegram_outbox_due ON telegram_outbox(status, next_attempt_at)")
