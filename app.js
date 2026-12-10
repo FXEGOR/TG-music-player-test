@@ -313,6 +313,16 @@ function loadFxDeviceCache(callback) {
 }
 
 
+var fxServerBackupState = {
+    ready: false,
+    loading: false,
+    saving: false,
+    pending: false,
+    timer: null
+};
+var tgMediaLoadInFlight = false;
+var tgMediaLastLoadedAt = 0;
+
 var activeTab = 'media', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = localStorage.getItem('fx_collection_grid') !== '0', idx = 0, repeatMode = 0;
 var DUAL_QUEUE_STORAGE_KEY = 'fx_dual_queues_v1';
 var activeQueueSlot = 0;
@@ -3148,14 +3158,6 @@ function openCatalogAdmin() {
     window.location.href = new URL('catalog-admin.html', window.location.href).toString();
 }
 
-var fxServerBackupState = {
-    ready: false,
-    loading: false,
-    saving: false,
-    pending: false,
-    timer: null
-};
-
 function getServerBackupUserId() {
     var webApp = window.Telegram && Telegram.WebApp;
     var user = webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user;
@@ -3655,9 +3657,6 @@ function setMiniClose(show) {
 
 var tgMediaTracks = [];
 var tgCoverCache = JSON.parse(localStorage.getItem('fx_tg_covers') || '{}');
-var tgMediaLoadInFlight = false;
-var tgMediaLastLoadedAt = 0;
-
 function loadTgMedia(forceRefresh) {
     var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
     var uid = (webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user)
