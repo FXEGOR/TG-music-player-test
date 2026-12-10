@@ -296,6 +296,15 @@ def create_catalog_admin_blueprint(
                        FROM release_tracks rt JOIN releases r ON r.id=rt.release_id
                        WHERE rt.track_id=? ORDER BY r.title""", (row["id"],)
                 ).fetchall()]
+                track["audio_sources"] = [dict(x) for x in conn.execute(
+                    """SELECT id, source_type, provider, mime_type, availability_status, rights_status
+                       FROM audio_sources
+                       WHERE track_id=?
+                       ORDER BY CASE availability_status
+                                  WHEN 'available' THEN 0 WHEN 'unknown' THEN 1 ELSE 2 END,
+                                id""",
+                    (row["id"],)
+                ).fetchall()]
             return jsonify({"status": "ok", "item": track})
         except Exception:
             current_app.logger.exception("Catalog track detail failed")
@@ -640,5 +649,54 @@ def create_catalog_admin_blueprint(
         except Exception:
             current_app.logger.exception("Catalog track update failed")
             return _json_error("Не удалось сохранить изменения трека", 500)
+
+    @bp.delete("/api/catalog/admin/tracks/<public_id>")
+    @admin_required
+    def delete_track(public_id: str):
+        """Delete a duplicate catalog track without leaving dangling catalog links."""
+        try:
+            with connect() as conn:
+                row = conn.execute(
+                    "SELECT id, title FROM tracks WHERE public_id=?", (public_id,)
+                ).fetchone()
+                if not row:
+                    return _json_error("Трек не найден", 404)
+
+                track_id = int(row["id"])
+                release_count = int(conn.execute(
+                    "SELECT COUNT(*) FROM release_tracks WHERE track_id=?", (track_id,)
+                ).fetchone()[0])
+                if release_count:
+                    return _json_error(
+                        "Нельзя удалить трек: он уже входит в релиз. "
+                        "Сначала отвяжите его от состава релиза.",
+                        409,
+                    )
+
+                actor_id = str(g.telegram_user_id)
+                _record_edit(
+                    conn, "track", track_id, "deleted",
+                    {"public_id": public_id, "title": row["title"]}, None, actor_id
+                )
+                conn.execute(
+                    "DELETE FROM catalog_notes WHERE entity_type='track' AND entity_id=?",
+                    (track_id,),
+                )
+                conn.execute(
+                    "DELETE FROM entity_slugs WHERE entity_type='track' AND entity_id=?",
+                    (track_id,),
+                )
+                conn.execute(
+                    "DELETE FROM metadata_provenance WHERE entity_type='track' AND entity_id=?",
+                    (track_id,),
+                )
+                deleted = conn.execute("DELETE FROM tracks WHERE id=?", (track_id,))
+                if deleted.rowcount != 1:
+                    return _json_error("Не удалось удалить трек", 500)
+
+            return jsonify({"status": "ok", "public_id": public_id, "deleted": True})
+        except Exception:
+            current_app.logger.exception("Catalog track deletion failed")
+            return _json_error("Не удалось удалить трек из каталога", 500)
 
     return bp
