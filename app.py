@@ -608,8 +608,23 @@ def _catalog_personal_media_reference(media_id: int) -> str:
     return "fx-tg-media:{}".format(int(media_id))
 
 
-def _catalog_admin_media_matches(title: str, artist: str, catalog_rows):
+def _catalog_admin_media_matches(title: str, artist: str, catalog_rows=None, catalog_conn=None):
     """Build conservative suggestions without mutating or auto-merging catalog rows."""
+    if catalog_rows is None:
+        if catalog_conn is None:
+            return []
+        rows = catalog_conn.execute(
+            """SELECT t.public_id, t.title,
+                      (SELECT a.name FROM track_artists ta
+                         JOIN artists a ON a.id=ta.artist_id
+                        WHERE ta.track_id=t.id AND ta.role='primary'
+                        ORDER BY ta.position, a.name COLLATE NOCASE LIMIT 1) AS primary_artist,
+                      (SELECT group_concat(a.name, ', ')
+                         FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
+                        WHERE ta.track_id=t.id) AS artist_names
+               FROM tracks t"""
+        ).fetchall()
+        catalog_rows = [dict(row) for row in rows]
     return find_catalog_matches(title, artist, catalog_rows)
 
 
@@ -787,7 +802,7 @@ def import_catalog_incoming_media(media_id: int):
                     "track_public_id": existing_file["public_id"],
                 }), 409
 
-            matches = _catalog_admin_media_matches(catalog_conn, title, artist)
+            matches = _catalog_admin_media_matches(title, artist, catalog_conn=catalog_conn)
             if not target_public_id and matches and not force_new:
                 return jsonify({
                     "status": "error",
@@ -856,7 +871,7 @@ def import_catalog_incoming_media(media_id: int):
                 """INSERT INTO audio_sources
                    (public_id, track_id, source_type, provider, external_source_id,
                     telegram_file_id, mime_type, availability_status, rights_status, rights_note)
-                   VALUES (?, ?, 'telegram', 'FX Personal Media', ?, ?, 'audio/mpeg',
+                   VALUES (?, ?, 'telegram', 'FX Personal Media', ?, ?, NULL,
                            'available', 'personal', ?)""",
                 (
                     str(uuid.uuid4()), track_id, reference, file_id,
