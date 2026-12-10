@@ -450,7 +450,8 @@ def require_telegram_user(func):
     return wrapper
 
 
-# The catalogue uses a separate SQLite file; backups.db and its API remain unchanged.
+# Catalog metadata stays in its own SQLite file. Linked personal audio rows receive
+# a narrowly scoped metadata sync; their Telegram file references remain in backups.db.
 CATALOG_DB_PATH = Path(str(_setting("FX_CATALOG_DB_PATH") or (BASE_DIR / "data" / "catalog.db")))
 app.register_blueprint(create_catalog_admin_blueprint(
     require_telegram_user=require_telegram_user,
