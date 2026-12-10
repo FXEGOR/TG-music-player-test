@@ -297,7 +297,8 @@ def create_catalog_admin_blueprint(
                        WHERE rt.track_id=? ORDER BY r.title""", (row["id"],)
                 ).fetchall()]
                 track["audio_sources"] = [dict(x) for x in conn.execute(
-                    """SELECT id, source_type, provider, mime_type, availability_status, rights_status
+                    """SELECT id, source_type, provider, mime_type, duration_ms,
+                              availability_status, rights_status
                        FROM audio_sources
                        WHERE track_id=?
                        ORDER BY CASE availability_status
@@ -305,6 +306,15 @@ def create_catalog_admin_blueprint(
                                 id""",
                     (row["id"],)
                 ).fetchall()]
+                # Prefer the track's canonical duration, but fall back to the
+                # duration measured from its linked audio source when metadata
+                # has not yet been copied onto the track record.
+                if track.get("duration_ms") is None:
+                    track["duration_ms"] = next(
+                        (int(source["duration_ms"]) for source in track["audio_sources"]
+                         if source.get("duration_ms") is not None),
+                        None,
+                    )
             return jsonify({"status": "ok", "item": track})
         except Exception:
             current_app.logger.exception("Catalog track detail failed")
