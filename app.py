@@ -35,6 +35,7 @@ from backend.catalog_db import connect_catalog_db
 from backend.user_media import delete_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_intake import find_catalog_matches
+from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -108,7 +109,7 @@ VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v")
 AUDIO_EXTS = (".mp3", ".m4a", ".ogg", ".oga", ".wav", ".flac", ".aac")
 INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
 STREAM_TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
-DB_SCHEMA_VERSION = 5
+DB_SCHEMA_VERSION = 6
 TELEGRAM_GET_MAX_ATTEMPTS = 3
 TELEGRAM_FILE_MAX_ATTEMPTS = 3
 OUTBOX_MAX_ATTEMPTS = 12
