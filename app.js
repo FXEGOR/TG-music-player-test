@@ -2108,6 +2108,92 @@ function updateMediaSortMenuSelection() {
     });
 }
 
+function fxSearchContainsTrack(track, query) {
+    if (!track || track.type === 'note') return false;
+    var haystack = [
+        cleanName(track.title || ''),
+        String(track.artist || ''),
+        String(track.sourceLabel || track.source_label || '')
+    ].join(' ').toLowerCase();
+    return haystack.indexOf(String(query || '').toLowerCase()) !== -1;
+}
+
+function fxSearchSameSource(a, b) {
+    if (!a || !b) return false;
+    var aIncoming = a.incomingMediaId != null ? String(a.incomingMediaId)
+        : (a.type === 'fx_incoming' && a.id != null ? String(a.id) : '');
+    var bIncoming = b.incomingMediaId != null ? String(b.incomingMediaId)
+        : (b.type === 'fx_incoming' && b.id != null ? String(b.id) : '');
+    if (aIncoming || bIncoming) {
+        if (aIncoming && bIncoming) return aIncoming === bIncoming;
+        var incomingId = aIncoming || bIncoming;
+        var other = aIncoming ? b : a;
+        return (other.type === 'tg_audio' || other.type === 'fx_incoming') &&
+            other.id != null && String(other.id) === incomingId;
+    }
+    if (a.id != null && b.id != null && String(a.id) === String(b.id) &&
+        String(a.type || '') === String(b.type || '')) return true;
+    if (a.url && b.url && String(a.url) === String(b.url)) return true;
+
+    // Avoid collapsing distinct stored audio files merely because they share
+    // one canonical catalog track. Metadata fallback is used only without IDs.
+    var aHasSourceId = a.id != null || a.incomingMediaId != null;
+    var bHasSourceId = b.id != null || b.incomingMediaId != null;
+    if (aHasSourceId || bHasSourceId) return false;
+    if (a.catalogTrackId && b.catalogTrackId &&
+        String(a.catalogTrackId) === String(b.catalogTrackId)) return true;
+
+    var aTitle = cleanName(a.title || '').trim().toLowerCase();
+    var bTitle = cleanName(b.title || '').trim().toLowerCase();
+    var aArtist = String(a.artist || '').trim().toLowerCase();
+    var bArtist = String(b.artist || '').trim().toLowerCase();
+    return !!aTitle && aTitle === bTitle && aArtist === bArtist;
+}
+
+function fxBuildGlobalSearchResults(query) {
+    var results = [];
+    function add(track, playlistName) {
+        if (!track || track.type === 'note' || !fxSearchContainsTrack(track, query)) return;
+        var existing = null;
+        for (var i = 0; i < results.length; i++) {
+            if (fxSearchSameSource(results[i], track)) {
+                existing = results[i];
+                break;
+            }
+        }
+        if (!existing) {
+            existing = Object.assign({}, track);
+            existing.playlistNames = [];
+            results.push(existing);
+        }
+        if (playlistName && existing.playlistNames.indexOf(playlistName) === -1) {
+            existing.playlistNames.push(playlistName);
+        }
+        if (track.type === 'fx_incoming') {
+            existing.incomingMediaId = track.incomingMediaId || track.id;
+            existing.sourceLabel = existing.sourceLabel || track.sourceLabel || '';
+            existing.catalogTrackId = existing.catalogTrackId || track.catalogTrackId || null;
+            existing.isCatalogued = !!(existing.isCatalogued || track.isCatalogued);
+        }
+        if (!existing.cover && track.cover) existing.cover = track.cover;
+        if (!existing.cover_small && track.cover_small) existing.cover_small = track.cover_small;
+        if (!existing.cover_large && track.cover_large) existing.cover_large = track.cover_large;
+    }
+
+    (Array.isArray(browseList) ? browseList : []).forEach(function(track) {
+        add(track, null);
+    });
+    (Array.isArray(userPlaylists) ? userPlaylists : []).forEach(function(playlist) {
+        (Array.isArray(playlist.tracks) ? playlist.tracks : []).forEach(function(track) {
+            add(track, String(playlist.name || 'Плейлист'));
+        });
+    });
+    var remote = fxCatalogMediaSearch && fxCatalogMediaSearch.query === query
+        ? fxCatalogMediaSearch.items : [];
+    remote.forEach(function(track) { add(track, null); });
+    return results;
+}
+
 function renderMediaList() {
     var box = document.getElementById('media-list');
     if (!box) return;
@@ -2115,20 +2201,31 @@ function renderMediaList() {
     box.innerHTML = '';
 
     var heading = document.getElementById('media-sub-title');
+    var searchInput = document.getElementById('search-input');
+    var q = searchInput ? searchInput.value.toLowerCase().trim() : '';
+    var globalSearch = !!q && currentPl === 'all';
+    if (currentPl === 'all' && q.length >= 2) requestFxCatalogMediaSearch(q, false);
+
     if (heading && currentPl === 'all') {
-        heading.textContent = (fxLanguage === 'en' ? 'All tracks: ' : 'Все треки: ') + formatTrackCount(browseList.length);
+        heading.textContent = globalSearch
+            ? (fxLanguage === 'en' ? 'Search results' : 'Результаты поиска')
+            : (fxLanguage === 'en' ? 'All tracks: ' : 'Все треки: ') + formatTrackCount(browseList.length);
     }
 
     var mediaShuffleButton = document.getElementById('media-shuffle-btn');
     if (mediaShuffleButton) mediaShuffleButton.classList.toggle('active', !!getActiveQueue().shuffleOn);
 
-    var searchInput = document.getElementById('search-input');
-    var q = searchInput ? searchInput.value.toLowerCase().trim() : '';
-    var list = !q ? browseList.slice() : browseList.filter(function(x) {
-        return cleanName(x.title).toLowerCase().indexOf(q) !== -1 ||
-            String(x.artist || '').toLowerCase().indexOf(q) !== -1;
-    });
-    if (fxMediaSortMode === 'video') {
+    var list;
+    if (globalSearch) {
+        list = fxBuildGlobalSearchResults(q);
+    } else {
+        list = !q ? browseList.slice() : browseList.filter(function(x) {
+            return cleanName(x.title).toLowerCase().indexOf(q) !== -1 ||
+                String(x.artist || '').toLowerCase().indexOf(q) !== -1;
+        });
+    }
+
+    if (fxMediaSortMode === 'video' && !globalSearch) {
         list = list.filter(function(x) { return x && (x.type === 'tg_video' || x.type === 'yt' || x.type === 'video'); });
     } else if (fxMediaSortMode === 'date') {
         list.sort(function(a,b) { return getMediaAddedValue(b) - getMediaAddedValue(a); });
@@ -2142,8 +2239,16 @@ function renderMediaList() {
     updateMediaSortMenuSelection();
 
     if (!list || list.length === 0) {
-        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;">' +
-            (fxLanguage === 'en' ? 'No tracks found.' : 'Треков не найдено.') + '</div>';
+        var emptyMessage = fxLanguage === 'en' ? 'No tracks found.' : 'Треков не найдено.';
+        if (globalSearch && fxCatalogMediaSearch.loading) {
+            emptyMessage = fxLanguage === 'en' ? 'Searching incoming tracks…' : 'Ищем новые поступления…';
+        } else if (globalSearch && fxCatalogMediaSearch.error) {
+            emptyMessage = fxLanguage === 'en'
+                ? 'Incoming search is temporarily unavailable.'
+                : 'Поиск поступлений временно недоступен.';
+        }
+        box.innerHTML = '<div style="text-align:center; color:var(--text-sub); padding:20px;"></div>';
+        box.firstChild.textContent = emptyMessage;
         applyLanguage(fxLanguage);
         return;
     }
@@ -2152,6 +2257,14 @@ function renderMediaList() {
     list.forEach(function(x, visibleIndex) {
         var rIdx = browseList.indexOf(x), d = document.createElement('div');
         var isCur = isTrackPlaying(x);
+        var playlistNames = Array.isArray(x.playlistNames) ? x.playlistNames.slice() : [];
+        if (!playlistNames.length) {
+            (Array.isArray(userPlaylists) ? userPlaylists : []).forEach(function(playlist) {
+                if (isTrackInPlaylist(x, playlist) && playlistNames.indexOf(playlist.name) === -1) {
+                    playlistNames.push(playlist.name || 'Плейлист');
+                }
+            });
+        }
 
         d.className = 'track-item' + (isCur ? ' active' : '');
         d.style.position = 'relative';
@@ -2159,7 +2272,8 @@ function renderMediaList() {
         var img = document.createElement('img');
         img.className = 't-img';
         img.loading = 'lazy';
-        img.src = x.cover ? x.cover : defaultCover;
+        img.src = x.cover_small || x.cover || defaultCover;
+        img.onerror = function() { this.src = defaultCover; };
         d.appendChild(img);
 
         var textWrap = document.createElement('div');
@@ -2174,6 +2288,21 @@ function renderMediaList() {
         meta.textContent = trackMetaText(x);
         meta.style.cssText = 'font-size:11px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
         textWrap.appendChild(meta);
+
+        var originText = '';
+        if (x.type === 'fx_incoming') {
+            originText = (fxLanguage === 'en' ? 'Incoming' : 'Поступление') +
+                (x.sourceLabel ? ' · ' + x.sourceLabel : '') +
+                (x.isCatalogued ? (fxLanguage === 'en' ? ' · Catalogued' : ' · В каталоге FX') : '');
+        } else if (playlistNames.length) {
+            originText = (fxLanguage === 'en' ? 'In playlists: ' : 'В плейлисте: ') + playlistNames.join(', ');
+        }
+        if (originText) {
+            var origin = document.createElement('span');
+            origin.className = 'media-search-origin';
+            origin.textContent = originText;
+            textWrap.appendChild(origin);
+        }
         d.appendChild(textWrap);
 
         d._fxTrackKey = trackIdentity(x);
@@ -2185,17 +2314,42 @@ function renderMediaList() {
             else if (visibleIndex < 12) queueTrackDurationProbe(x, meta);
         }
 
-        // Кнопка "Три точки" для шторки действий
+        if (q) {
+            var inPlaylist = playlistNames.length > 0;
+            var selectButton = document.createElement('button');
+            selectButton.type = 'button';
+            selectButton.className = 'media-search-add' + (inPlaylist ? ' selected' : '');
+            selectButton.textContent = inPlaylist ? '✓' : '+';
+            selectButton.setAttribute('aria-label', inPlaylist
+                ? (fxLanguage === 'en' ? 'Manage playlists' : 'Плейлисты')
+                : (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист'));
+            selectButton.title = selectButton.getAttribute('aria-label');
+            selectButton.onclick = function(event) {
+                event.stopPropagation();
+                openSelectPlaylistModal(x);
+            };
+            d.appendChild(selectButton);
+        }
+
         var dots = document.createElement('button');
         dots.innerHTML = '⋮';
-        dots.style.cssText = 'background:none;border:none;color:var(--text-sub);font-size:20px;padding:0 8px;cursor:pointer;font-weight:bold;';
-        dots.onclick = function(e) {
-            e.stopPropagation();
-            openTrackActions(x, browseList, rIdx);
+        dots.style.cssText = 'background:none;border:none;color:var(--text-sub);font-size:20px;padding:0 6px;cursor:pointer;font-weight:bold;flex:0 0 auto;';
+        dots.onclick = function(event) {
+            event.stopPropagation();
+            openTrackActions(x, globalSearch ? list : browseList,
+                globalSearch ? visibleIndex : rIdx,
+                globalSearch ? { sourceName: fxLanguage === 'en' ? 'Search' : 'Поиск' } : {});
         };
         d.appendChild(dots);
 
-        d.onclick = function() { play(rIdx); };
+        d.onclick = function() {
+            if (globalSearch) {
+                startQueueFromList(list, visibleIndex, activeQueueSlot,
+                    fxLanguage === 'en' ? 'Search' : 'Поиск');
+            } else {
+                play(rIdx);
+            }
+        };
         box.appendChild(d);
     });
 
