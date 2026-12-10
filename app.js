@@ -3678,28 +3678,31 @@ function openReleaseDetails(id) {
 
     var u = item.url || '';
     var isPlaylistCard = item.collectionType === 'playlist' || item.collectionType === 'external_album';
-    var sourceInfo = getCollectionSourceInfo(u, item.sourceProvider);
+    var sourceEntries = getCollectionSourceEntries(item);
     var linksTitle = document.getElementById('rel-links-title');
-    if (linksTitle) linksTitle.textContent = isPlaylistCard && u
-        ? (fxLanguage === 'en' ? 'SOURCE:' : 'ИСТОЧНИК:')
+    if (linksTitle) linksTitle.textContent = isPlaylistCard && sourceEntries.length
+        ? (fxLanguage === 'en' ? 'SOURCES:' : 'ИСТОЧНИКИ:')
         : (fxLanguage === 'en' ? 'LISTEN ON:' : 'СЛУШАТЬ НА:');
 
-    if (isPlaylistCard && u) {
-        var sourceLink = document.createElement('a');
-        sourceLink.href = u;
-        sourceLink.target = '_blank';
-        sourceLink.rel = 'noopener noreferrer';
-        sourceLink.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; box-sizing:border-box; padding:11px 13px; border-radius:10px; text-decoration:none; color:var(--text-main); font-size:13px; font-weight:700; background:var(--bg-card); border:1px solid ' + (sourceInfo ? sourceInfo.color : 'var(--border)') + '; border-left:4px solid ' + (sourceInfo ? sourceInfo.color : 'var(--accent)') + ';';
-        sourceLink.textContent = (fxLanguage === 'en' ? 'Open on ' : 'Открыть на ') +
-            (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'external service' : 'внешнем сервисе'));
-        var sourceArrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        sourceArrow.setAttribute('viewBox', '0 0 24 24');
-        sourceArrow.setAttribute('width', '17');
-        sourceArrow.setAttribute('height', '17');
-        sourceArrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
-        sourceLink.appendChild(sourceArrow);
-        sourceLink.onclick = function(e) { e.stopPropagation(); };
-        linksContainer.appendChild(sourceLink);
+    if (isPlaylistCard && sourceEntries.length) {
+        sourceEntries.forEach(function(entry) {
+            var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
+            var sourceLink = document.createElement('a');
+            sourceLink.href = entry.url;
+            sourceLink.target = '_blank';
+            sourceLink.rel = 'noopener noreferrer';
+            sourceLink.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; box-sizing:border-box; padding:11px 13px; margin-bottom:7px; border-radius:10px; text-decoration:none; color:var(--text-main); font-size:13px; font-weight:700; background:var(--bg-card); border:1px solid ' + (sourceInfo ? sourceInfo.color : 'var(--border)') + '; border-left:4px solid ' + (sourceInfo ? sourceInfo.color : 'var(--accent)') + ';';
+            sourceLink.textContent = (fxLanguage === 'en' ? 'Open on ' : 'Открыть на ') +
+                (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'external service' : 'внешнем сервисе'));
+            var sourceArrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            sourceArrow.setAttribute('viewBox', '0 0 24 24');
+            sourceArrow.setAttribute('width', '17');
+            sourceArrow.setAttribute('height', '17');
+            sourceArrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
+            sourceLink.appendChild(sourceArrow);
+            sourceLink.onclick = function(e) { e.stopPropagation(); };
+            linksContainer.appendChild(sourceLink);
+        });
     } else {
         var query = encodeURIComponent((item.artist ? item.artist + ' ' : '') + qTitle);
         var isAppleUrl = u.indexOf('://apple.com') !== -1;
