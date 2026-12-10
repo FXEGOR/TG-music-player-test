@@ -271,7 +271,13 @@
         meta.textContent=details.join(' · ');
         var source=document.createElement('div');
         source.className='incoming-source';
-        source.textContent=(item.source_label||'Источник не записан')+' · ID записи '+item.id+(item.owner_telegram_id?' · владелец '+item.owner_telegram_id:'')+(item.has_embedded_cover?' · встроенная обложка найдена':'');
+        var sourceDetails=[item.source_label||'Источник не записан','ID записи '+item.id];
+        if(item.owner_telegram_id)sourceDetails.push('владелец Telegram ID '+item.owner_telegram_id);
+        if(item.source_chat_id)sourceDetails.push('чат '+item.source_chat_id);
+        if(item.source_message_id)sourceDetails.push('сообщение '+item.source_message_id);
+        if(item.file_name&&item.file_name!==item.title)sourceDetails.push('файл '+item.file_name);
+        if(item.has_embedded_cover)sourceDetails.push('встроенная обложка найдена');
+        source.textContent=sourceDetails.join(' · ');
         main.append(title,meta,source);
 
         var coverAction=incomingButton(item.cover_small?'Проверить обложку':'Найти обложку','secondary',function(){
