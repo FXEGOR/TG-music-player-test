@@ -322,6 +322,9 @@ var fxServerBackupState = {
 };
 var tgMediaLoadInFlight = false;
 var tgMediaLastLoadedAt = 0;
+var FX_COLLECTION_CLOUD_MANIFEST_KEY = 'fx_collection_cloud_manifest_v2';
+var FX_COLLECTION_CLOUD_CHUNK_PREFIX = 'fx_collection_v2_';
+var fxCollectionCloudWriteSequence = 0;
 
 var activeTab = 'media', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = localStorage.getItem('fx_collection_grid') !== '0', idx = 0, repeatMode = 0;
 var DUAL_QUEUE_STORAGE_KEY = 'fx_dual_queues_v1';
@@ -677,10 +680,6 @@ function refreshViewsAfterDeviceRestore() {
     }
     renderProfile();
 }
-
-var FX_COLLECTION_CLOUD_MANIFEST_KEY = 'fx_collection_cloud_manifest_v2';
-var FX_COLLECTION_CLOUD_CHUNK_PREFIX = 'fx_collection_v2_';
-var fxCollectionCloudWriteSequence = 0;
 
 function getTelegramCloudStorage() {
     var webApp = window.Telegram && Telegram.WebApp;
