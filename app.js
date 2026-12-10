@@ -2125,6 +2125,7 @@ function fxSearchContainsTrack(track, query) {
     var haystack = [
         cleanName(track.title || ''),
         String(track.artist || ''),
+        String(track.fileName || track.file_name || ''),
         String(track.sourceLabel || track.source_label || '')
     ].join(' ').toLowerCase();
     return haystack.indexOf(String(query || '').toLowerCase()) !== -1;
@@ -2164,8 +2165,8 @@ function fxSearchSameSource(a, b) {
 
 function fxBuildGlobalSearchResults(query) {
     var results = [];
-    function add(track, playlistName) {
-        if (!track || track.type === 'note' || !fxSearchContainsTrack(track, query)) return;
+    function add(track, playlistName, serverMatched) {
+        if (!track || track.type === 'note' || (!serverMatched && !fxSearchContainsTrack(track, query))) return;
         var existing = null;
         for (var i = 0; i < results.length; i++) {
             if (fxSearchSameSource(results[i], track)) {
@@ -2202,7 +2203,7 @@ function fxBuildGlobalSearchResults(query) {
     });
     var remote = fxCatalogMediaSearch && fxCatalogMediaSearch.query === query
         ? fxCatalogMediaSearch.items : [];
-    remote.forEach(function(track) { add(track, null); });
+    remote.forEach(function(track) { add(track, null, true); });
     return results;
 }
 
@@ -2303,8 +2304,10 @@ function renderMediaList() {
 
         var originText = '';
         if (x.type === 'fx_incoming') {
+            var fileLabel = x.fileName && cleanName(x.fileName).toLowerCase() !== cleanName(x.title).toLowerCase()
+                ? ' · ' + x.fileName : '';
             originText = (fxLanguage === 'en' ? 'Incoming' : 'Поступление') +
-                (x.sourceLabel ? ' · ' + x.sourceLabel : '') +
+                (x.sourceLabel ? ' · ' + x.sourceLabel : '') + fileLabel +
                 (x.isCatalogued ? (fxLanguage === 'en' ? ' · Catalogued' : ' · В каталоге FX') : '');
         } else if (playlistNames.length) {
             originText = (fxLanguage === 'en' ? 'In playlists: ' : 'В плейлисте: ') + playlistNames.join(', ');
@@ -3590,7 +3593,8 @@ function requestFxCatalogMediaSearch(rawQuery, forceRefresh) {
                     incomingMediaId: Number(item.incoming_media_id || item.id),
                     catalogTrackId: item.catalog_track_public_id || null,
                     type: 'fx_incoming',
-                    title: item.title || 'Без названия',
+                    title: item.title || item.file_name || 'Без названия',
+                    fileName: item.file_name || '',
                     artist: item.artist || '',
                     duration: Number(item.duration) || null,
                     url: null,
