@@ -903,13 +903,9 @@ function toggleSearch() {
 
 function onAddClick() {
     if (activeTab === 'notes') {
-        if (collectionFilter === 'playlist') {
-            switchTab('media');
-            selectMediaSection('playlists', 'Плейлисты');
-            openPlaylistModal();
-        } else {
-            openNoteModal();
-        }
+        // The Collection tab creates a collection card for the selected category.
+        // Personal playlists are created only from the Media tab.
+        openNoteModal();
     } else if (currentPl === 'playlists') {
         openPlaylistModal();
     } else {
@@ -1232,6 +1228,28 @@ function openVideoModal() { document.getElementById('video-modal').style.display
 }
 function closeVideoModal() { document.getElementById('video-modal').style.display = 'none'; }
 
+function setNoteCoverUrl(value) {
+    var url = String(value || '').trim();
+    var hidden = document.getElementById('note-cover');
+    var input = document.getElementById('note-cover-url');
+    var wrap = document.getElementById('note-cover-preview-wrap');
+    var image = document.getElementById('note-cover-preview');
+
+    if (hidden) hidden.value = url;
+    if (input && input.value !== url) input.value = url;
+    if (!wrap || !image) return;
+
+    if (!url) {
+        image.removeAttribute('src');
+        wrap.style.display = 'none';
+        return;
+    }
+
+    image.onload = function() { wrap.style.display = 'flex'; };
+    image.onerror = function() { wrap.style.display = 'none'; };
+    image.src = url;
+}
+
 function openNoteModal() {
     document.getElementById('note-modal-title').innerText = 'Новая карточка';
     document.getElementById('note-edit-id').value = ''; document.getElementById('note-name').value = '';
@@ -1239,13 +1257,13 @@ function openNoteModal() {
     document.getElementById('note-tag').value = ''; document.getElementById('note-link').value = '';
     document.getElementById('note-review').value = '';
     document.getElementById('note-kind').value = ['album','single','playlist'].indexOf(collectionFilter) !== -1 ? collectionFilter : 'artist';
+    setNoteCoverUrl('');
     document.getElementById('note-modal').style.display = 'flex';
-    document.getElementById('note-cover').value = '';
     document.getElementById('api-results').style.display = 'none';
     applyLanguage(fxLanguage);
 }
-function closeNoteModal() { 
-    document.getElementById('note-cover').value = '';
+function closeNoteModal() {
+    setNoteCoverUrl('');
     document.getElementById('api-results').style.display = 'none';
     document.getElementById('note-modal').style.display = 'none';
 }
@@ -1261,7 +1279,7 @@ function editNote(id) {
     document.getElementById('note-score').value = item.score || '';
     document.getElementById('note-tag').value = item.artist || '';
     document.getElementById('note-link').value = item.url || '';
-    document.getElementById('note-cover').value = item.cover || '';
+    setNoteCoverUrl(item.cover || '');
     document.getElementById('note-review').value = item.review || '';
     document.getElementById('note-kind').value = item.collectionType === 'external_album' ? 'playlist' : (item.collectionType || 'artist');
     document.getElementById('note-modal').style.display = 'flex';
@@ -1272,11 +1290,18 @@ function saveNote() {
     var editId = document.getElementById('note-edit-id').value, name = document.getElementById('note-name').value.trim();
     var status = document.getElementById('note-status').value, score = document.getElementById('note-score').value;
     var tag = document.getElementById('note-tag').value.trim(), link = document.getElementById('note-link').value.trim();
-    var cover = document.getElementById('note-cover').value;
+    var coverInput = document.getElementById('note-cover-url');
+    var cover = String((coverInput && coverInput.value) || document.getElementById('note-cover').value || '').trim();
     var review = document.getElementById('note-review').value.trim();
     var collectionType = document.getElementById('note-kind').value || 'artist';
 
     if (!name) { alert(fxLanguage === 'en' ? 'Enter a name or title!' : 'Введи имя артиста или название!'); return; }
+    if (cover && !/^https:\/\/\S+$/i.test(cover)) {
+        alert(fxLanguage === 'en'
+            ? 'The cover URL must be a direct HTTPS image link.'
+            : 'Укажи прямую HTTPS-ссылку на изображение обложки.');
+        return;
+    }
 
     if (editId) {
         savedTracks.forEach(function(t) {
@@ -2709,7 +2734,7 @@ function renderSearchItems(items, box) {
         row.onclick = function() {
             document.getElementById('note-name').value = it.fullName;
             document.getElementById('note-tag').value = it.genre || it.artist || '';
-            document.getElementById('note-cover').value = it.cover || '';
+            setNoteCoverUrl(it.cover || '');
             if (it.collectionType) document.getElementById('note-kind').value = it.collectionType;
             window.lastFoundLink = it.link || '';
             fillNoteLink(localStorage.getItem('fx_link_svc') || 'vk');
