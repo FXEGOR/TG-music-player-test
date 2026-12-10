@@ -2463,88 +2463,221 @@ def tg_webhook():
 
     chat = msg.get("chat") or {}
     chat_id = chat.get("id")
+    chat_type = str(chat.get("type") or "unknown").casefold()
     sender = msg.get("from") or {}
-    user_id = str(sender.get("id") or chat_id or "")
-    if not chat_id or not user_id:
+    sender_chat = msg.get("sender_chat") or {}
+    source_user_id = sender.get("id") or None
+    owner_user_id = str(source_user_id or sender_chat.get("id") or chat_id or "")
+    if not chat_id or not owner_user_id:
         return jsonify({"ok": True})
 
-    # Opportunistically retry one older queued reply on the next incoming
-    # Telegram update; this avoids requiring a permanently running worker.
+    # Notify the uploader directly when possible. For group uploads, fall back
+    # to the same group only if Telegram refuses to open a private chat.
+    reply_target, reply_fallback = telegram_reply_targets(
+        chat_type=chat_type,
+        chat_id=chat_id,
+        sender_id=source_user_id,
+    )
+
+    def reply_to_uploader(message_text: str) -> None:
+        if reply_target is not None:
+            send_tg_msg(reply_target, message_text, fallback_chat_id=reply_fallback)
+
     try:
         process_pending_telegram_outbox(limit=1, force=False)
     except sqlite3.Error:
         logger.exception("Telegram outbox recovery check failed")
 
     caption = (msg.get("caption") or "").strip()
-    if msg.get("text"):
-        send_tg_msg(chat_id, "👋 Бот на связи! Отправь мне аудио или видео, чтобы добавить в плеер.")
+    text_message = str(msg.get("text") or "").strip()
+    if text_message:
+        command = text_message.split(maxsplit=1)[0].split("@", 1)[0]
+        if chat_type == "private" and command in {"/start", "/help"}:
+            reply_to_uploader("👋 Бот на связи! Отправь аудио или видео, чтобы добавить его в твою медиатеку FX.")
         return jsonify({"ok": True})
 
     media_type = None
-    file_id = None
-    file_size = 0
+    media_obj = None
+    file_name = ""
+    mime_type = ""
     title = ""
     artist = "Telegram"
 
     if msg.get("audio"):
-        item = msg["audio"]
+        media_obj = msg["audio"]
         media_type = "tg_audio"
-        file_id = item.get("file_id")
-        file_size = item.get("file_size", 0) or 0
-        title = item.get("title") or item.get("file_name") or caption or "Аудио из Telegram"
-        artist = item.get("performer") or "Telegram"
+        title = media_obj.get("title") or media_obj.get("file_name") or caption or "Аудио из Telegram"
+        artist = media_obj.get("performer") or "Telegram"
     elif msg.get("video"):
-        item = msg["video"]
+        media_obj = msg["video"]
         media_type = "tg_video"
-        file_id = item.get("file_id")
-        file_size = item.get("file_size", 0) or 0
-        title = caption or item.get("file_name") or "Видео из Telegram"
+        title = caption or media_obj.get("file_name") or "Видео из Telegram"
         artist = "Видео ТГ"
     elif msg.get("document"):
-        item = msg["document"]
-        file_name = (item.get("file_name") or "").lower()
-        file_id = item.get("file_id")
-        file_size = item.get("file_size", 0) or 0
-        if file_name.endswith(VIDEO_EXTS):
+        media_obj = msg["document"]
+        file_name = str(media_obj.get("file_name") or "")
+        mime_type = str(media_obj.get("mime_type") or "").casefold()
+        document_ext = Path(file_name).suffix.lower()
+        if document_ext in VIDEO_EXTS or mime_type.startswith("video/"):
             media_type = "tg_video"
-            title = caption or item.get("file_name") or "Видео из Telegram"
+            title = caption or file_name or "Видео из Telegram"
             artist = "Видео ТГ"
-        elif file_name.endswith(AUDIO_EXTS):
+        elif document_ext in AUDIO_EXTS or mime_type.startswith("audio/"):
             media_type = "tg_audio"
-            title = caption or item.get("file_name") or "Аудио из Telegram"
+            title = caption or file_name or "Аудио из Telegram"
             artist = "Telegram"
 
-    if not media_type or not file_id:
+    if not media_type or not media_obj:
         return jsonify({"ok": True})
 
-    if file_size > 20 * 1024 * 1024:
-        send_tg_msg(chat_id, "❌ Файл больше 20 МБ. Стандартный Telegram Bot API не позволяет скачать его через getFile.")
+    file_id = str(media_obj.get("file_id") or "").strip()
+    file_unique_id = str(media_obj.get("file_unique_id") or "").strip()
+    file_name = file_name or str(media_obj.get("file_name") or "")
+    mime_type = mime_type or str(media_obj.get("mime_type") or "")
+    try:
+        file_size_bytes = int(media_obj.get("file_size") or 0)
+    except (TypeError, ValueError, OverflowError):
+        file_size_bytes = 0
+    try:
+        duration_value = media_obj.get("duration")
+        duration_seconds = int(duration_value) if duration_value is not None else None
+    except (TypeError, ValueError, OverflowError):
+        duration_seconds = None
+
+    if not file_id:
         return jsonify({"ok": True})
 
-    media_obj = msg.get("audio") or msg.get("video") or msg.get("document") or {}
-    thumb = media_obj.get("thumbnail") or media_obj.get("thumb") or {}
-    thumb_file_id = thumb.get("file_id")
+    if file_size_bytes > 20 * 1024 * 1024:
+        reply_to_uploader(
+            "❌ Файл больше 20 МБ. Стандартный облачный Telegram Bot API не позволяет боту скачать его через getFile. "
+            "Запись не добавлена; отправь файл меньшего размера."
+        )
+        return jsonify({"ok": True})
+
+    source_chat_id = str(chat_id)
+    source_message_id = str(msg.get("message_id") or "")
+    source_chat_title = (
+        str(chat.get("title") or chat.get("username") or "").strip()
+        or None
+    )
+    source_username = str(sender.get("username") or sender_chat.get("username") or "").strip() or None
+    source_display_name = " ".join(
+        part for part in (
+            str(sender.get("first_name") or "").strip(),
+            str(sender.get("last_name") or "").strip(),
+        ) if part
+    ).strip() or str(sender_chat.get("title") or "").strip() or None
+    telegram_update_id = update.get("update_id")
+    telegram_update_id = str(telegram_update_id) if telegram_update_id is not None else None
+
+    # Ignore redelivered updates before any network calls.
+    try:
+        with db_session() as conn:
+            if source_message_id:
+                duplicate_message = conn.execute(
+                    """SELECT id FROM tg_media
+                       WHERE source_chat_id=? AND source_message_id=? LIMIT 1""",
+                    (source_chat_id, source_message_id),
+                ).fetchone()
+            else:
+                duplicate_message = None
+
+            duplicate = find_user_media_duplicate(
+                conn,
+                user_id=owner_user_id,
+                media_type=media_type,
+                file_unique_id=file_unique_id,
+                file_id=file_id,
+                title=title,
+                artist=artist,
+                duration_seconds=duration_seconds,
+                file_size_bytes=file_size_bytes,
+            ) if media_type == "tg_audio" else None
+    except sqlite3.Error:
+        logger.exception("Could not check duplicate Telegram media for owner %s", owner_user_id)
+        reply_to_uploader("❌ Не удалось проверить медиатеку. Попробуй отправить файл позже.")
+        return jsonify({"ok": True})
+
+    if duplicate_message:
+        return jsonify({"ok": True, "duplicate_update": True})
+
+    if duplicate and duplicate.get("match_type") == "exact":
+        reply_to_uploader(
+            "⏭️ Этот трек уже есть в твоей личной медиатеке: «{}» (ID {}). Новую копию не добавлял.".format(
+                duplicate.get("title") or title,
+                duplicate.get("media_id"),
+            )
+        )
+        return jsonify({"ok": True, "duplicate_media": True})
+
+    media_thumb = media_obj.get("thumbnail") or media_obj.get("thumb") or {}
+    thumb_file_id = media_thumb.get("file_id")
     thumb_file_path = fetch_tg_file_path(thumb_file_id, attempts=1) if thumb_file_id else None
     file_path = fetch_tg_file_path(file_id, attempts=1)
 
     try:
         with db_session() as conn:
-            conn.execute(
-                """INSERT INTO tg_media
+            cursor = conn.execute(
+                """INSERT OR IGNORE INTO tg_media
                    (user_id, media_type, title, artist, file_id, file_path,
-                    thumb_file_id, thumb_file_path, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (user_id, media_type, title, artist, file_id, file_path,
-                 thumb_file_id, thumb_file_path, utc_now()),
+                    thumb_file_id, thumb_file_path, created_at,
+                    file_unique_id, file_name, mime_type, duration_seconds, file_size_bytes,
+                    source_chat_id, source_chat_type, source_chat_title, source_message_id,
+                    source_user_id, source_username, source_display_name, telegram_update_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    owner_user_id,
+                    media_type,
+                    title,
+                    artist,
+                    file_id,
+                    file_path,
+                    thumb_file_id,
+                    thumb_file_path,
+                    utc_now(),
+                    file_unique_id or None,
+                    file_name or None,
+                    mime_type or None,
+                    duration_seconds,
+                    file_size_bytes or None,
+                    source_chat_id,
+                    chat_type,
+                    source_chat_title,
+                    source_message_id or None,
+                    str(source_user_id) if source_user_id is not None else None,
+                    source_username,
+                    source_display_name,
+                    telegram_update_id,
+                ),
             )
+            inserted = cursor.rowcount == 1
+            media_id = int(cursor.lastrowid) if inserted else None
     except sqlite3.Error:
         logger.exception("Could not save incoming Telegram media")
-        send_tg_msg(chat_id, "❌ Не удалось сохранить запись в медиатеку. Попробуй ещё раз.")
+        reply_to_uploader("❌ Не удалось сохранить запись в медиатеку. Попробуй ещё раз.")
         return jsonify({"ok": True})
 
+    if not inserted:
+        reply_to_uploader("⏭️ Эта аудиозапись уже есть в твоей личной медиатеке. Новую копию не добавлял.")
+        return jsonify({"ok": True, "duplicate_media": True})
+
     icon = "🎬" if media_type == "tg_video" else "🎵"
-    send_tg_msg(chat_id, f"{icon} Добавлено в медиатеку: {title}")
+    if duplicate and duplicate.get("match_type") == "possible":
+        message_text = (
+            "{} Добавлено в твою личную медиатеку: {} (ID {}). "
+            "⚠️ Похоже, там уже есть похожая запись «{}» (ID {}), но файл отличается. "
+            "Возможно, это другая версия, поэтому я сохранил оба варианта."
+        ).format(
+            icon, title, media_id,
+            duplicate.get("title") or title,
+            duplicate.get("media_id"),
+        )
+    else:
+        message_text = "{} Добавлено в твою личную медиатеку: {} (ID {}).".format(icon, title, media_id)
+    reply_to_uploader(message_text)
     return jsonify({"ok": True})
+
+
 
 
 def send_tg_msg(chat_id: Any, text: str, *, fallback_chat_id: Any = None) -> None:
