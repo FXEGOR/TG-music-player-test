@@ -2183,7 +2183,20 @@ function fxBuildGlobalSearchResults(query) {
             existing.playlistNames.push(playlistName);
         }
         if (track.type === 'fx_incoming') {
-            existing.incomingMediaId = track.incomingMediaId || track.id;
+            var incomingId = track.incomingMediaId || track.id;
+            var hasCurrentPersonalSource = existing.type === 'tg_audio' &&
+                tgMediaTracks.some(function(personalTrack) {
+                    return personalTrack.id != null && String(personalTrack.id) === String(incomingId);
+                });
+            if (existing.type === 'tg_audio' && !hasCurrentPersonalSource) {
+                // A stale playlist-only reference should use the admin-bound
+                // incoming stream URL, not a deleted personal-library URL.
+                existing.type = 'fx_incoming';
+                existing.id = Number(incomingId);
+                existing.url = null;
+                existing.file_id = null;
+            }
+            existing.incomingMediaId = incomingId;
             existing.sourceLabel = existing.sourceLabel || track.sourceLabel || '';
             existing.catalogTrackId = existing.catalogTrackId || track.catalogTrackId || null;
             existing.isCatalogued = !!(existing.isCatalogued || track.isCatalogued);
