@@ -34,7 +34,11 @@ class CatalogIntakeMatchTests(unittest.TestCase):
         self.assertEqual(matches[0]["match_type"], "exact")
 
     def test_similar_title_with_same_artist_is_only_a_possible_match(self):
-        matches = find_catalog_matches("Midnight Run Extended Remix", "Nova", self.catalog)
+        matches = find_catalog_matches(
+            "Midnight Run Extended Remix",
+            "Nova",
+            [self.catalog[1]],
+        )
         self.assertTrue(matches)
         self.assertEqual(matches[0]["public_id"], "track-extended")
         self.assertEqual(matches[0]["match_type"], "possible")
