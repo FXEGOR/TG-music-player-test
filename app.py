@@ -663,10 +663,30 @@ def _personal_media_cover_url(media_row, telegram_id: str):
     return _valid_external_cover(media_row["cover_url"])
 
 
+def _incoming_media_source_label(row) -> str:
+    chat_type = str(row["source_chat_type"] or "").casefold()
+    chat_title = str(row["source_chat_title"] or "").strip()
+    username = str(row["source_username"] or "").strip()
+    display_name = str(row["source_display_name"] or "").strip()
+    owner_id = str(row["user_id"] or "").strip()
+
+    sender = ("@" + username) if username else display_name
+    if chat_type == "private":
+        return "Личное сообщение · {}".format(sender or ("Telegram ID " + owner_id))
+    if chat_type in {"group", "supergroup"}:
+        group = "Группа «{}»".format(chat_title) if chat_title else "Группа"
+        return "{} · отправитель {}".format(group, sender or ("Telegram ID " + owner_id))
+    if chat_type == "channel":
+        return "Канал «{}»".format(chat_title) if chat_title else "Канал · {}".format(owner_id)
+    if chat_type:
+        return "{} · Telegram ID {}".format(chat_type, owner_id)
+    return "Источник не записан · Telegram ID {}".format(owner_id or "неизвестен")
+
+
 @app.get("/api/catalog/admin/incoming-media")
 @require_telegram_user
 def list_catalog_incoming_media():
-    """List current-admin Telegram audio rows that do not yet have a catalog source."""
+    """List unlinked audio submitted to this bot from all Telegram users/chats."""
     if not _catalog_admin_is_allowed(g.telegram_user_id):
         return jsonify({"status": "error", "message": "Нет доступа к управлению каталогом"}), 403
 
@@ -677,17 +697,19 @@ def list_catalog_incoming_media():
     except ValueError:
         return jsonify({"status": "error", "message": "Некорректная пагинация"}), 400
 
-    user_keys = sorted(expected_legacy_user_ids(g.telegram_user_id))
-    placeholders = ",".join("?" for _ in user_keys)
     try:
+        # This is an admin intake view across bot-received sources, not a user's
+        # personal library endpoint. Owner identity remains in tg_media.user_id.
         with db_session() as legacy_conn:
             rows = legacy_conn.execute(
                 """SELECT id, user_id, media_type, title, artist, file_id,
-                          cover_url, thumb_file_id, thumb_file_path, cover_source, created_at
+                          cover_url, thumb_file_id, thumb_file_path, cover_source, created_at,
+                          file_unique_id, file_name, mime_type, duration_seconds, file_size_bytes,
+                          source_chat_id, source_chat_type, source_chat_title, source_message_id,
+                          source_user_id, source_username, source_display_name, telegram_update_id
                    FROM tg_media
-                   WHERE user_id IN ({}) AND media_type='tg_audio'
-                   ORDER BY id DESC""".format(placeholders),
-                user_keys,
+                   WHERE media_type='tg_audio'
+                   ORDER BY id DESC"""
             ).fetchall()
 
         with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
@@ -727,9 +749,19 @@ def list_catalog_incoming_media():
                 media_id = int(row["id"])
                 if media_id in imported_media_ids:
                     continue
+
                 title = str(row["title"] or "").strip()
                 artist = str(row["artist"] or "").strip()
-                if query and query not in (title + " " + artist).casefold():
+                searchable = " ".join((
+                    title,
+                    artist,
+                    str(row["user_id"] or ""),
+                    str(row["source_username"] or ""),
+                    str(row["source_display_name"] or ""),
+                    str(row["source_chat_title"] or ""),
+                    str(row["file_name"] or ""),
+                )).casefold()
+                if query and query not in searchable:
                     continue
 
                 pending.append({
@@ -740,6 +772,19 @@ def list_catalog_incoming_media():
                     "cover_small": _personal_media_cover_url(row, g.telegram_user_id),
                     "cover_source": row["cover_source"] or "",
                     "has_embedded_cover": bool(_embedded_media_cover_path(media_id)),
+                    "owner_telegram_id": str(row["user_id"] or ""),
+                    "source_chat_id": str(row["source_chat_id"] or ""),
+                    "source_chat_type": str(row["source_chat_type"] or ""),
+                    "source_chat_title": str(row["source_chat_title"] or ""),
+                    "source_message_id": str(row["source_message_id"] or ""),
+                    "source_user_id": str(row["source_user_id"] or ""),
+                    "source_username": str(row["source_username"] or ""),
+                    "source_display_name": str(row["source_display_name"] or ""),
+                    "source_label": _incoming_media_source_label(row),
+                    "file_name": str(row["file_name"] or ""),
+                    "mime_type": str(row["mime_type"] or ""),
+                    "duration_seconds": int(row["duration_seconds"]) if row["duration_seconds"] else None,
+                    "file_size_bytes": int(row["file_size_bytes"]) if row["file_size_bytes"] else None,
                     "matches": _catalog_admin_media_matches(title, artist, catalog_rows),
                 })
 
@@ -753,10 +798,10 @@ def list_catalog_incoming_media():
             "items": pending[offset:offset + limit],
         })
     except sqlite3.Error:
-        logger.exception("Catalog incoming personal media query failed for admin %s", g.telegram_user_id)
+        logger.exception("Catalog global incoming media query failed for admin %s", g.telegram_user_id)
         return jsonify({"status": "error", "message": "Не удалось получить новые поступления"}), 500
     except Exception:
-        logger.exception("Catalog incoming media preparation failed")
+        logger.exception("Catalog global incoming media preparation failed")
         return jsonify({"status": "error", "message": "Не удалось подготовить новые поступления"}), 500
 
 
@@ -772,18 +817,15 @@ def import_catalog_incoming_media(media_id: int):
     data = request.get_json(silent=True) or {}
     target_public_id = str(data.get("target_track_public_id") or "").strip()
     force_new = data.get("force_new") is True
-    user_keys = sorted(expected_legacy_user_ids(g.telegram_user_id))
-    placeholders = ",".join("?" for _ in user_keys)
-
     try:
         with db_session() as legacy_conn:
             media = legacy_conn.execute(
                 """SELECT id, user_id, media_type, title, artist, file_id, cover_url
-                   FROM tg_media WHERE id=? AND user_id IN ({}) LIMIT 1""".format(placeholders),
-                (media_id, *user_keys),
+                   FROM tg_media WHERE id=? LIMIT 1""",
+                (media_id,),
             ).fetchone()
         if not media:
-            return jsonify({"status": "error", "message": "Аудиозапись не найдена в вашей медиатеке"}), 404
+            return jsonify({"status": "error", "message": "Аудиозапись не найдена среди поступлений боту"}), 404
         if str(media["media_type"] or "") != "tg_audio":
             return jsonify({"status": "error", "message": "В каталог можно добавить только аудио"}), 400
 
@@ -880,7 +922,7 @@ def import_catalog_incoming_media(media_id: int):
                     (
                         public_id,
                         title,
-                        "Черновик автоматически создан из новой аудиозаписи личной медиатеки. "
+                        "Черновик автоматически создан из аудиозаписи, полученной ботом. "
                         "Проверь название, исполнителя, тип версии и обложку перед подтверждением.",
                     ),
                 )
@@ -901,7 +943,7 @@ def import_catalog_incoming_media(media_id: int):
                            'available', 'personal', ?)""",
                 (
                     str(uuid.uuid4()), track_id, reference, file_id,
-                    "Личная аудиозапись, отправленная владельцем в FX Music Bot. Права на распространение не проверены.",
+                    "Пользовательский аудиоисточник, полученный ботом из Telegram. Не является публичным источником; права на распространение не проверены.",
                 ),
             )
 
