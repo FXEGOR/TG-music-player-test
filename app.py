@@ -12,6 +12,7 @@ import base64
 import difflib
 import hashlib
 import hmac
+import io
 import json
 import logging
 import os
@@ -28,11 +29,12 @@ from typing import Any, Dict, Iterable, Optional, Tuple
 from urllib.parse import parse_qsl, urlparse
 
 import requests
-from flask import Flask, Response, g, jsonify, request, stream_with_context
+from flask import Flask, Response, g, jsonify, request, send_file, stream_with_context
 
 from backend.catalog_admin import create_catalog_admin_blueprint, parse_admin_ids
 from backend.catalog_db import connect_catalog_db
 from backend.user_media import delete_personal_tg_media
+from backend.media_artwork import MutagenFile, extract_embedded_cover
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -316,6 +318,7 @@ def init_db() -> None:
         add_column_if_missing(conn, "tg_media", "cover_source", "cover_source TEXT")
         add_column_if_missing(conn, "tg_media", "cover_checked_at", "cover_checked_at TEXT")
         add_column_if_missing(conn, "tg_media", "cover_lookup_status", "cover_lookup_status TEXT")
+        add_column_if_missing(conn, "tg_media", "cover_embedded_checked_at", "cover_embedded_checked_at TEXT")
         add_column_if_missing(conn, "tg_media", "created_at", "created_at TEXT")
         add_column_if_missing(conn, "backups", "updated_at", "updated_at TEXT")
         add_column_if_missing(conn, "vk_tokens", "updated_at", "updated_at TEXT")
@@ -603,6 +606,338 @@ def stream_catalog_preview(source_id: int):
 
 def _catalog_personal_media_reference(media_id: int) -> str:
     return "fx-tg-media:{}".format(int(media_id))
+
+
+def _catalog_admin_media_matches(catalog_conn, title: str, artist: str):
+    """Return conservative duplicate suggestions; never auto-attach a fuzzy match."""
+    expected_artist = _meaningful_cover_artist(artist)
+    rows = catalog_conn.execute(
+        """SELECT t.public_id, t.title,
+                  (SELECT a.name
+                     FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
+                    WHERE ta.track_id=t.id AND ta.role='primary'
+                    ORDER BY ta.position, a.name COLLATE NOCASE LIMIT 1) AS primary_artist,
+                  (SELECT group_concat(a.name, ', ')
+                     FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
+                    WHERE ta.track_id=t.id) AS artist_names
+             FROM tracks t"""
+    ).fetchall()
+
+    matches = []
+    normalized_title = _normalise_cover_text(title)
+    normalized_artist = _normalise_cover_text(expected_artist)
+    for row in rows:
+        title_score = _cover_similarity(title, row["title"])
+        if title_score < 0.84:
+            continue
+        catalog_artist = str(row["primary_artist"] or "")
+        if expected_artist:
+            artist_score = _cover_similarity(expected_artist, catalog_artist)
+            if artist_score < 0.78:
+                continue
+            exact = (
+                normalized_title == _normalise_cover_text(row["title"])
+                and normalized_artist == _normalise_cover_text(catalog_artist)
+            )
+        else:
+            # Unknown source credits are not enough to assert that same-title
+            # recordings are the same track; show them only as review hints.
+            if title_score < 0.98:
+                continue
+            exact = False
+
+        matches.append({
+            "public_id": row["public_id"],
+            "title": row["title"],
+            "artist_names": row["artist_names"] or "",
+            "match_type": "exact" if exact else "possible",
+            "title_score": round(title_score, 3),
+        })
+
+    matches.sort(key=lambda item: (
+        0 if item["match_type"] == "exact" else 1,
+        -item["title_score"],
+        str(item["title"]).casefold(),
+    ))
+    return matches[:5]
+
+
+def _personal_media_cover_url(media_row, telegram_id: str):
+    media_id = int(media_row["id"])
+    embedded_path = _embedded_media_cover_path(media_id)
+    if embedded_path or media_row["thumb_file_id"] or media_row["thumb_file_path"]:
+        token = _stream_token("cover", media_id, telegram_id)
+        return request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
+    return _valid_external_cover(media_row["cover_url"])
+
+
+@app.get("/api/catalog/admin/incoming-media")
+@require_telegram_user
+def list_catalog_incoming_media():
+    """List current-admin Telegram audio rows that do not yet have a catalog source."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к управлению каталогом"}), 403
+
+    query = (request.args.get("q") or "").strip()[:120].casefold()
+    try:
+        limit = max(1, min(int(request.args.get("limit", 50)), 100))
+        offset = max(0, min(int(request.args.get("offset", 0)), 1_000_000))
+    except ValueError:
+        return jsonify({"status": "error", "message": "Некорректная пагинация"}), 400
+
+    user_keys = sorted(expected_legacy_user_ids(g.telegram_user_id))
+    placeholders = ",".join("?" for _ in user_keys)
+    try:
+        with db_session() as legacy_conn:
+            rows = legacy_conn.execute(
+                """SELECT id, user_id, media_type, title, artist, file_id,
+                          cover_url, thumb_file_id, thumb_file_path, cover_source, created_at
+                   FROM tg_media
+                   WHERE user_id IN ({}) AND media_type='tg_audio'
+                   ORDER BY id DESC""".format(placeholders),
+                user_keys,
+            ).fetchall()
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            sources = catalog_conn.execute(
+                """SELECT provider, external_source_id, telegram_file_id
+                   FROM audio_sources WHERE source_type='telegram'"""
+            ).fetchall()
+            catalog_tracks = catalog_conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+
+            imported_media_ids = set()
+            imported_file_ids = set()
+            for source in sources:
+                provider = str(source["provider"] or "")
+                reference = str(source["external_source_id"] or "")
+                file_id = str(source["telegram_file_id"] or "").strip()
+                if file_id:
+                    imported_file_ids.add(file_id)
+                if provider == "fx_legacy_tg_media" and reference.isdigit():
+                    imported_media_ids.add(int(reference))
+                elif provider == "FX Personal Media" and reference.startswith("fx-tg-media:"):
+                    try:
+                        imported_media_ids.add(int(reference.split(":", 1)[1]))
+                    except (TypeError, ValueError):
+                        pass
+
+            pending = []
+            for row in rows:
+                media_id = int(row["id"])
+                file_id = str(row["file_id"] or "").strip()
+                if media_id in imported_media_ids or (file_id and file_id in imported_file_ids):
+                    continue
+                title = str(row["title"] or "").strip()
+                artist = str(row["artist"] or "").strip()
+                if query and query not in (title + " " + artist).casefold():
+                    continue
+
+                matches = _catalog_admin_media_matches(catalog_conn, title, artist)
+                pending.append({
+                    "id": media_id,
+                    "title": title or "Без названия",
+                    "artist": artist if _meaningful_cover_artist(artist) else "",
+                    "created_at": row["created_at"],
+                    "cover_small": _personal_media_cover_url(row, g.telegram_user_id),
+                    "cover_source": row["cover_source"] or "",
+                    "has_embedded_cover": bool(_embedded_media_cover_path(media_id)),
+                    "matches": matches,
+                })
+
+        total = len(pending)
+        return jsonify({
+            "status": "ok",
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "catalog_tracks": int(catalog_tracks),
+            "items": pending[offset:offset + limit],
+        })
+    except sqlite3.Error:
+        logger.exception("Catalog incoming personal media query failed for admin %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось получить новые поступления"}), 500
+    except Exception:
+        logger.exception("Catalog incoming media preparation failed")
+        return jsonify({"status": "error", "message": "Не удалось подготовить новые поступления"}), 500
+
+
+@app.post("/api/catalog/admin/incoming-media/<int:media_id>/import")
+@require_telegram_user
+def import_catalog_incoming_media(media_id: int):
+    """Create a review draft or attach a new personal audio source to an existing track."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к управлению каталогом"}), 403
+    if media_id <= 0:
+        return jsonify({"status": "error", "message": "Некорректный ID медиатеки"}), 400
+
+    data = request.get_json(silent=True) or {}
+    target_public_id = str(data.get("target_track_public_id") or "").strip()
+    force_new = data.get("force_new") is True
+    user_keys = sorted(expected_legacy_user_ids(g.telegram_user_id))
+    placeholders = ",".join("?" for _ in user_keys)
+
+    try:
+        with db_session() as legacy_conn:
+            media = legacy_conn.execute(
+                """SELECT id, user_id, media_type, title, artist, file_id, cover_url
+                   FROM tg_media WHERE id=? AND user_id IN ({}) LIMIT 1""".format(placeholders),
+                (media_id, *user_keys),
+            ).fetchone()
+        if not media:
+            return jsonify({"status": "error", "message": "Аудиозапись не найдена в вашей медиатеке"}), 404
+        if str(media["media_type"] or "") != "tg_audio":
+            return jsonify({"status": "error", "message": "В каталог можно добавить только аудио"}), 400
+
+        title = str(media["title"] or "").strip()
+        artist = str(media["artist"] or "").strip()
+        file_id = str(media["file_id"] or "").strip()
+        if not file_id:
+            return jsonify({"status": "error", "message": "У аудиозаписи отсутствует Telegram file ID"}), 409
+        if not title:
+            title = "Без названия · Telegram #" + str(media_id)
+
+        reference = "fx-tg-media:{}".format(media_id)
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            existing_personal = catalog_conn.execute(
+                """SELECT t.public_id, t.title
+                   FROM audio_sources s JOIN tracks t ON t.id=s.track_id
+                   WHERE s.provider='FX Personal Media' AND s.external_source_id=?""",
+                (reference,),
+            ).fetchone()
+            if existing_personal:
+                return jsonify({
+                    "status": "error",
+                    "message": "Эта запись уже присутствует в каталоге: {}".format(existing_personal["title"]),
+                    "track_public_id": existing_personal["public_id"],
+                    "already_imported": True,
+                }), 409
+
+            existing_file = catalog_conn.execute(
+                """SELECT t.public_id, t.title
+                   FROM audio_sources s JOIN tracks t ON t.id=s.track_id
+                   WHERE s.source_type='telegram' AND s.telegram_file_id=?
+                   ORDER BY s.id LIMIT 1""",
+                (file_id,),
+            ).fetchone()
+            if existing_file and (
+                not target_public_id or str(existing_file["public_id"]) != target_public_id
+            ):
+                return jsonify({
+                    "status": "error",
+                    "message": "Этот Telegram-файл уже прикреплён к другому источнику каталога: {}".format(existing_file["title"]),
+                    "track_public_id": existing_file["public_id"],
+                }), 409
+
+            matches = _catalog_admin_media_matches(catalog_conn, title, artist)
+            if not target_public_id and matches and not force_new:
+                return jsonify({
+                    "status": "error",
+                    "code": "POSSIBLE_DUPLICATE",
+                    "message": "Найден похожий трек. Выбери существующую запись или подтверди создание отдельного черновика.",
+                    "matches": matches,
+                }), 409
+
+            created_track = False
+            if target_public_id:
+                target = catalog_conn.execute(
+                    "SELECT id, public_id, title FROM tracks WHERE public_id=?",
+                    (target_public_id,),
+                ).fetchone()
+                if not target:
+                    return jsonify({"status": "error", "message": "Выбранный трек каталога не найден"}), 404
+                track_id = int(target["id"])
+                target_public_id = str(target["public_id"])
+            else:
+                artist_id = None
+                clean_artist = _meaningful_cover_artist(artist)
+                if clean_artist:
+                    normalized_artist = _normalise_cover_text(clean_artist)
+                    artist_rows = catalog_conn.execute("SELECT id, name FROM artists").fetchall()
+                    artist_matches = [
+                        int(row["id"]) for row in artist_rows
+                        if _normalise_cover_text(row["name"]) == normalized_artist
+                    ]
+                    if len(artist_matches) > 1:
+                        return jsonify({
+                            "status": "error",
+                            "message": "В каталоге есть несколько исполнителей с таким именем. Сначала выбери правильного вручную.",
+                        }), 409
+                    if artist_matches:
+                        artist_id = artist_matches[0]
+                    else:
+                        artist_cursor = catalog_conn.execute(
+                            """INSERT INTO artists (public_id, name, artist_type, verification_status)
+                               VALUES (?, ?, 'unknown', 'needs_review')""",
+                            (str(uuid.uuid4()), clean_artist),
+                        )
+                        artist_id = int(artist_cursor.lastrowid)
+
+                public_id = str(uuid.uuid4())
+                track_cursor = catalog_conn.execute(
+                    """INSERT INTO tracks
+                       (public_id, title, version_type, notes, verification_status)
+                       VALUES (?, ?, 'other', ?, 'needs_review')""",
+                    (
+                        public_id,
+                        title,
+                        "Черновик автоматически создан из новой аудиозаписи личной медиатеки. "
+                        "Проверь название, исполнителя, тип версии и обложку перед подтверждением.",
+                    ),
+                )
+                track_id = int(track_cursor.lastrowid)
+                target_public_id = public_id
+                created_track = True
+                if artist_id is not None:
+                    catalog_conn.execute(
+                        "INSERT INTO track_artists (track_id, artist_id, role, position) VALUES (?, ?, 'primary', 0)",
+                        (track_id, artist_id),
+                    )
+
+            source_cursor = catalog_conn.execute(
+                """INSERT INTO audio_sources
+                   (public_id, track_id, source_type, provider, external_source_id,
+                    telegram_file_id, mime_type, availability_status, rights_status, rights_note)
+                   VALUES (?, ?, 'telegram', 'FX Personal Media', ?, ?, 'audio/mpeg',
+                           'available', 'personal', ?)""",
+                (
+                    str(uuid.uuid4()), track_id, reference, file_id,
+                    "Личная аудиозапись, отправленная владельцем в FX Music Bot. Права на распространение не проверены.",
+                ),
+            )
+
+            # Preserve a valid external cover already attached to this personal media row.
+            artwork_url = _valid_external_cover(media["cover_url"])
+            if artwork_url:
+                current_art = catalog_conn.execute(
+                    """SELECT 1 FROM track_artworks ta
+                       WHERE ta.track_id=? AND ta.is_primary=1 LIMIT 1""",
+                    (track_id,),
+                ).fetchone()
+                if not current_art:
+                    artwork_id = int(catalog_conn.execute(
+                        """INSERT INTO artwork_assets (public_id, source_url, provider, mime_type, rights_status)
+                           VALUES (?, ?, 'FX Personal Media', 'image/jpeg', 'unknown')""",
+                        (str(uuid.uuid4()), artwork_url),
+                    ).lastrowid)
+                    catalog_conn.execute(
+                        """INSERT INTO track_artworks (track_id, artwork_id, is_primary, manually_set, position)
+                           VALUES (?, ?, 1, 0, 0)""",
+                        (track_id, artwork_id),
+                    )
+
+        return jsonify({
+            "status": "ok",
+            "media_id": media_id,
+            "track_public_id": target_public_id,
+            "created_track": created_track,
+            "linked": True,
+        }), 201
+    except sqlite3.Error:
+        logger.exception("Incoming Telegram media could not be added to catalog")
+        return jsonify({"status": "error", "message": "Не удалось добавить аудиозапись в каталог"}), 500
+    except Exception:
+        logger.exception("Incoming Telegram media import failed")
+        return jsonify({"status": "error", "message": "Не удалось обработать аудиозапись"}), 500
 
 
 @app.get("/api/catalog/admin/personal-media")
