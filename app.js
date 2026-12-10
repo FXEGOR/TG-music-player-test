@@ -481,8 +481,8 @@ function refreshQueuedTelegramLinks() {
                     url: fresh.url,
                     cover: fresh.cover,
                     cover_small: fresh.cover_small,
-                    cover_large: fresh.catalogTrackId ? (fresh.cover_large || fresh.cover || null) : (track.cover_large || fresh.cover_large || null),
-                    cover_source: fresh.catalogTrackId ? (fresh.cover_source || '') : (track.cover_source || fresh.cover_source || ''),
+                    cover_large: fresh.cover_large || track.cover_large || fresh.cover || null,
+                    cover_source: fresh.cover_source || track.cover_source || '',
                     duration: fresh.duration || track.duration || null,
                     catalogTrackId: fresh.catalogTrackId || track.catalogTrackId || null
                 });
