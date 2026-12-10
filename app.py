@@ -19,6 +19,7 @@ import re
 import sqlite3
 import time
 import unicodedata
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -1558,6 +1559,7 @@ def get_tg_media(user_id: str):
         cover_large = _valid_external_cover(row["cover_url"])
 
         catalog_metadata = catalog_metadata_by_media.get(media_id)
+        catalog_cover_used = False
         display_title = row["title"]
         display_artist = row["artist"]
         display_duration = None
@@ -1573,6 +1575,7 @@ def get_tg_media(user_id: str):
             if catalog_artwork:
                 cover_small = catalog_artwork
                 cover_large = catalog_artwork
+                catalog_cover_used = True
             catalog_track_public_id = catalog_metadata.get("public_id")
 
         items.append({
@@ -1586,7 +1589,7 @@ def get_tg_media(user_id: str):
             "cover": cover_small,  # Backward-compatible small-cover field.
             "cover_small": cover_small,
             "cover_large": cover_large,
-            "cover_source": "catalog" if catalog_track_public_id and cover_large == _valid_external_cover(catalog_metadata.get("artwork_url")) and catalog_metadata.get("artwork_url") else row["cover_source"],
+            "cover_source": "catalog" if catalog_cover_used else row["cover_source"],
             "stream_url": stream_url,
         })
 
