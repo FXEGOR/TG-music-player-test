@@ -30,6 +30,7 @@ import requests
 from flask import Flask, Response, g, jsonify, request, stream_with_context
 
 from backend.catalog_admin import create_catalog_admin_blueprint, parse_admin_ids
+from backend.catalog_db import connect_catalog_db
 from backend.user_media import delete_personal_tg_media
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -121,6 +122,8 @@ elif TELEGRAM_PROXY_URL:
     HTTP_PROXIES = {"http": TELEGRAM_PROXY_URL, "https": TELEGRAM_PROXY_URL}
 
 stream_signer = URLSafeTimedSerializer(APP_SECRET_KEY, salt="fx-tg-media-stream-v1")
+catalog_preview_signer = URLSafeTimedSerializer(APP_SECRET_KEY, salt="fx-catalog-preview-v1")
+CATALOG_PREVIEW_TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
 
 
 def utc_now() -> str:
@@ -453,6 +456,144 @@ app.register_blueprint(create_catalog_admin_blueprint(
     admin_ids_provider=lambda: parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", "")),
     database_path=CATALOG_DB_PATH,
 ))
+
+def _catalog_admin_is_allowed(telegram_id: str) -> bool:
+    return str(telegram_id) in parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", ""))
+
+
+@app.get("/api/catalog/admin/tracks/<public_id>/preview-url")
+@require_telegram_user
+def create_catalog_track_preview_url(public_id: str):
+    """Return a short-lived URL for an admin-only catalog audio preview."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к управлению каталогом"}), 403
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as conn:
+            track = conn.execute(
+                "SELECT id FROM tracks WHERE public_id=?", (public_id,)
+            ).fetchone()
+            if not track:
+                return jsonify({"status": "error", "message": "Трек не найден"}), 404
+
+            source = conn.execute(
+                """SELECT id, source_type, source_url, telegram_file_id, mime_type,
+                          availability_status, provider
+                   FROM audio_sources
+                   WHERE track_id=? AND availability_status IN ('available','unknown')
+                   ORDER BY CASE availability_status WHEN 'available' THEN 0 ELSE 1 END,
+                            CASE source_type WHEN 'telegram' THEN 0 ELSE 1 END,
+                            id
+                   LIMIT 1""",
+                (int(track["id"]),),
+            ).fetchone()
+
+        if not source:
+            return jsonify({
+                "status": "error",
+                "message": "Для этого трека пока не привязан аудиоисточник",
+            }), 404
+
+        source_url = str(source["source_url"] or "").strip()
+        parsed_source_url = urlparse(source_url) if source_url else None
+        if parsed_source_url and parsed_source_url.scheme == "https" and parsed_source_url.netloc:
+            return jsonify({
+                "status": "ok",
+                "url": source_url,
+                "direct": True,
+                "provider": source["provider"] or source["source_type"],
+            })
+
+        file_id = str(source["telegram_file_id"] or "").strip()
+        if source["source_type"] == "telegram" and file_id:
+            token = catalog_preview_signer.dumps({
+                "source_id": int(source["id"]),
+                "telegram_id": str(g.telegram_user_id),
+            })
+            stream_url = (
+                request.host_url.rstrip("/")
+                + "/api/catalog/preview/"
+                + str(int(source["id"]))
+                + "?token="
+                + token
+            )
+            return jsonify({
+                "status": "ok",
+                "url": stream_url,
+                "direct": False,
+                "provider": "Telegram",
+            })
+
+        return jsonify({
+            "status": "error",
+            "message": "Источник найден, но пока не поддерживает предпрослушивание",
+        }), 404
+    except Exception:
+        logger.exception("Catalog preview URL creation failed")
+        return jsonify({"status": "error", "message": "Не удалось подготовить предпрослушивание"}), 500
+
+
+@app.route("/api/catalog/preview/<int:source_id>", methods=["GET", "HEAD"])
+def stream_catalog_preview(source_id: int):
+    """Stream a catalog Telegram source through a short-lived signed admin URL."""
+    token = request.args.get("token", "")
+    try:
+        payload = catalog_preview_signer.loads(
+            token, max_age=CATALOG_PREVIEW_TOKEN_MAX_AGE_SECONDS
+        )
+        telegram_id = str(payload.get("telegram_id") or "")
+        token_source_id = int(payload.get("source_id", -1))
+    except (BadSignature, SignatureExpired, ValueError, TypeError):
+        return jsonify({"status": "error", "message": "Ссылка предпрослушивания недействительна или устарела"}), 403
+
+    if token_source_id != int(source_id) or not _catalog_admin_is_allowed(telegram_id):
+        return jsonify({"status": "error", "message": "Нет доступа к предпрослушиванию"}), 403
+    if not BOT_TOKEN:
+        return jsonify({"status": "error", "message": "На сервере не настроен Telegram Bot API"}), 503
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as conn:
+            source = conn.execute(
+                """SELECT telegram_file_id, mime_type
+                   FROM audio_sources
+                   WHERE id=? AND source_type='telegram'""",
+                (int(source_id),),
+            ).fetchone()
+        if not source or not source["telegram_file_id"]:
+            return "File not found", 404
+
+        file_path = fetch_tg_file_path(str(source["telegram_file_id"]))
+        if not file_path:
+            return jsonify({"status": "error", "message": "Telegram не смог предоставить файл"}), 502
+
+        range_header = request.headers.get("Range")
+        upstream_headers = {"Range": range_header} if range_header else {}
+        upstream = telegram_file_request(
+            f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_path}",
+            headers=upstream_headers,
+            stream=request.method != "HEAD",
+            is_head=request.method == "HEAD",
+            timeout=(8, 90 if request.method != "HEAD" else 30),
+        )
+        if upstream.status_code not in (200, 206, 416):
+            status_code = upstream.status_code
+            upstream.close()
+            logger.warning("Catalog Telegram preview returned HTTP %s for source_id=%s", status_code, source_id)
+            return jsonify({"status": "error", "message": "Не удалось получить аудиофайл из Telegram"}), 502
+
+        return _forward_file_response(
+            upstream,
+            str(source["mime_type"] or "audio/mpeg"),
+            is_head=request.method == "HEAD",
+        )
+    except requests.RequestException as exc:
+        logger.warning("Catalog Telegram preview failed (%s)", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Ошибка связи с Telegram при загрузке предпрослушивания"}), 502
+    except Exception:
+        logger.exception("Catalog preview streaming failed")
+        return jsonify({"status": "error", "message": "Не удалось воспроизвести трек из каталога"}), 500
+
+
 
 
 def expected_legacy_user_ids(telegram_id: str) -> set:
