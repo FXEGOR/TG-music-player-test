@@ -608,20 +608,9 @@ def _catalog_personal_media_reference(media_id: int) -> str:
     return "fx-tg-media:{}".format(int(media_id))
 
 
-def _catalog_admin_media_matches(catalog_conn, title: str, artist: str):
+def _catalog_admin_media_matches(title: str, artist: str, catalog_rows):
     """Build conservative suggestions without mutating or auto-merging catalog rows."""
-    rows = catalog_conn.execute(
-        """SELECT t.public_id, t.title,
-                  (SELECT a.name
-                     FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
-                    WHERE ta.track_id=t.id AND ta.role='primary'
-                    ORDER BY ta.position, a.name COLLATE NOCASE LIMIT 1) AS primary_artist,
-                  (SELECT group_concat(a.name, ', ')
-                     FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
-                    WHERE ta.track_id=t.id) AS artist_names
-             FROM tracks t"""
-    ).fetchall()
-    return find_catalog_matches(title, artist, [dict(row) for row in rows])
+    return find_catalog_matches(title, artist, catalog_rows)
 
 
 def _personal_media_cover_url(media_row, telegram_id: str):
@@ -666,15 +655,24 @@ def list_catalog_incoming_media():
                    FROM audio_sources WHERE source_type='telegram'"""
             ).fetchall()
             catalog_tracks = catalog_conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+            catalog_rows = [
+                dict(item) for item in catalog_conn.execute(
+                    """SELECT t.public_id, t.title,
+                              (SELECT a.name FROM track_artists ta
+                                 JOIN artists a ON a.id=ta.artist_id
+                                WHERE ta.track_id=t.id AND ta.role='primary'
+                                ORDER BY ta.position, a.name COLLATE NOCASE LIMIT 1) AS primary_artist,
+                              (SELECT group_concat(a.name, ', ')
+                                 FROM track_artists ta JOIN artists a ON a.id=ta.artist_id
+                                WHERE ta.track_id=t.id) AS artist_names
+                       FROM tracks t"""
+                ).fetchall()
+            ]
 
             imported_media_ids = set()
-            imported_file_ids = set()
             for source in sources:
                 provider = str(source["provider"] or "")
                 reference = str(source["external_source_id"] or "")
-                file_id = str(source["telegram_file_id"] or "").strip()
-                if file_id:
-                    imported_file_ids.add(file_id)
                 if provider == "fx_legacy_tg_media" and reference.isdigit():
                     imported_media_ids.add(int(reference))
                 elif provider == "FX Personal Media" and reference.startswith("fx-tg-media:"):
@@ -686,8 +684,7 @@ def list_catalog_incoming_media():
             pending = []
             for row in rows:
                 media_id = int(row["id"])
-                file_id = str(row["file_id"] or "").strip()
-                if media_id in imported_media_ids or (file_id and file_id in imported_file_ids):
+                if media_id in imported_media_ids:
                     continue
                 title = str(row["title"] or "").strip()
                 artist = str(row["artist"] or "").strip()
@@ -702,7 +699,7 @@ def list_catalog_incoming_media():
                     "cover_small": _personal_media_cover_url(row, g.telegram_user_id),
                     "cover_source": row["cover_source"] or "",
                     "has_embedded_cover": bool(_embedded_media_cover_path(media_id)),
-                    "matches": _catalog_admin_media_matches(catalog_conn, title, artist),
+                    "matches": _catalog_admin_media_matches(title, artist, catalog_rows),
                 })
 
         total = len(pending)
@@ -1720,15 +1717,6 @@ def _embedded_media_cover_path(media_id: int) -> Optional[Path]:
         if candidate.is_file():
             return candidate
     return None
-
-
-def _personal_media_cover_url(media_row, telegram_id: str):
-    media_id = int(media_row["id"])
-    embedded_path = _embedded_media_cover_path(media_id)
-    if embedded_path or media_row["thumb_file_id"] or media_row["thumb_file_path"]:
-        token = _stream_token("cover", media_id, telegram_id)
-        return request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
-    return _valid_external_cover(media_row["cover_url"])
 
 
 def _save_embedded_media_cover(media_id: int, artwork: Dict[str, Any]) -> Optional[Path]:
