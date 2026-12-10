@@ -313,7 +313,7 @@ function loadFxDeviceCache(callback) {
 }
 
 
-var activeTab = 'media', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = false, idx = 0, repeatMode = 0;
+var activeTab = 'media', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = localStorage.getItem('fx_collection_grid') !== '0', idx = 0, repeatMode = 0;
 var DUAL_QUEUE_STORAGE_KEY = 'fx_dual_queues_v1';
 var activeQueueSlot = 0;
 var queueSlots = loadDualQueueState();
@@ -1235,7 +1235,7 @@ function openNoteModal() {
     document.getElementById('note-status').value = 'plan'; document.getElementById('note-score').value = '';
     document.getElementById('note-tag').value = ''; document.getElementById('note-link').value = '';
     document.getElementById('note-review').value = '';
-    document.getElementById('note-kind').value = ['album','single','external_album'].indexOf(collectionFilter) !== -1 ? collectionFilter : 'artist';
+    document.getElementById('note-kind').value = ['album','single','playlist'].indexOf(collectionFilter) !== -1 ? collectionFilter : 'artist';
     document.getElementById('note-modal').style.display = 'flex';
     document.getElementById('note-cover').value = '';
     document.getElementById('api-results').style.display = 'none';
@@ -1260,7 +1260,7 @@ function editNote(id) {
     document.getElementById('note-link').value = item.url || '';
     document.getElementById('note-cover').value = item.cover || '';
     document.getElementById('note-review').value = item.review || '';
-    document.getElementById('note-kind').value = item.collectionType || 'artist';
+    document.getElementById('note-kind').value = item.collectionType === 'external_album' ? 'playlist' : (item.collectionType || 'artist');
     document.getElementById('note-modal').style.display = 'flex';
     applyLanguage(fxLanguage);
 }
@@ -1340,6 +1340,7 @@ function saveYtVideo() {
 // --- ПЕРЕКЛЮЧЕНИЕ ВИДА ЗАМЕТОК (Список / Сетка) ---
 function toggleNoteView() {
     noteGrid = !noteGrid;
+    try { localStorage.setItem('fx_collection_grid', noteGrid ? '1' : '0'); } catch (e) {}
     document.getElementById('notes-list').classList.toggle('grid-view', noteGrid);
     document.getElementById('view-btn').innerText = noteGrid ? '☰' : '⊞';
     renderNotesList();
@@ -1360,7 +1361,7 @@ function renderCollectionCategoryCards() {
 }
 
 function setCollectionFilter(type) {
-    if (['artist', 'album', 'single', 'external_album', 'playlist'].indexOf(type) === -1) return;
+    if (['artist', 'album', 'single', 'playlist'].indexOf(type) === -1) return;
     collectionFilter = type;
     renderCollectionCategoryCards();
     renderNotesList();
@@ -1385,16 +1386,14 @@ function renderNotesList() {
     var filters = document.getElementById('collection-note-filters');
     var queryInput = document.getElementById('search-input');
     var q = queryInput ? queryInput.value.toLowerCase().trim() : '';
-    if (collectionFilter === 'playlist') {
-        if (filters) filters.style.display = 'none';
-        renderCollectionPlaylists(box, q);
-        applyLanguage(fxLanguage);
-        return;
-    }
     if (filters) filters.style.display = 'flex';
+    box.classList.toggle('grid-view', noteGrid);
+    var viewButton = document.getElementById('view-btn');
+    if (viewButton) viewButton.innerText = noteGrid ? '☰' : '⊞';
     var notes = savedTracks.filter(function(x) {
         if (!x || x.type !== 'note') return false;
         var kind = x.collectionType || 'artist';
+        if (kind === 'external_album') kind = 'playlist';
         if (kind !== collectionFilter) return false;
         var st = x.status || (x.done ? 'done' : 'plan');
         if (noteFilter !== 'all' && st !== noteFilter) return false;
@@ -2998,7 +2997,8 @@ function openReleaseDetails(id) {
         artist: 'Исполнитель',
         album: 'Альбом',
         single: 'Сингл',
-        external_album: 'Внешний альбом'
+        external_album: 'Плейлист',
+        playlist: 'Плейлист'
     };
     var releaseTypeEl = document.getElementById('rel-type');
     if (releaseTypeEl) releaseTypeEl.textContent = releaseTypeLabels[item.collectionType || 'album'] || 'Альбом';
