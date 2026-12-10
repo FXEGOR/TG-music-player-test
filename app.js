@@ -465,6 +465,13 @@ function getActiveQueue() {
 
 function trackIdentity(track) {
     if (!track) return '';
+    if (track.type === 'fx_incoming' || track.type === 'tg_audio') {
+        var telegramMediaId = track.incomingMediaId != null
+            ? track.incomingMediaId : track.id;
+        if (telegramMediaId !== undefined && telegramMediaId !== null) {
+            return 'telegram-audio:id:' + String(telegramMediaId);
+        }
+    }
     if (track.id !== undefined && track.id !== null) return String(track.type || 'track') + ':id:' + String(track.id);
     if (track.url) return 'url:' + String(track.url);
     return 'meta:' + String(track.title || '') + '|' + String(track.artist || '');
