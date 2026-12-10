@@ -600,7 +600,14 @@ function refreshQueueTrackFromLibrary(track) {
     if (copy.id !== undefined && copy.id !== null) {
         fresh = tgMediaTracks.find(function(candidate) { return String(candidate.id) === String(copy.id); }) || null;
     }
-    if (!fresh) {
+    if (!fresh && copy.file_id) {
+        fresh = tgMediaTracks.find(function(candidate) {
+            return candidate.file_id && String(candidate.file_id) === String(copy.file_id);
+        }) || null;
+    }
+    // Never swap one persisted Telegram source for another solely because
+    // title and artist happen to match; those fields can describe alternate versions.
+    if (!fresh && copy.id == null && !copy.file_id) {
         fresh = tgMediaTracks.find(function(candidate) {
             return cleanName(candidate.title).toLowerCase() === cleanName(copy.title).toLowerCase() &&
                 String(candidate.artist || '').toLowerCase() === String(copy.artist || '').toLowerCase();
@@ -5696,7 +5703,7 @@ function addTrackToPlaylist(track, plId) {
 function addToRecent(track) {
     // Удаляем трек, если он уже есть в истории (чтобы поднять его наверх)
     recentTracks = recentTracks.filter(function(t) {
-        return !(t.title === track.title && t.artist === track.artist);
+        return !fxSearchSameSource(t, track);
     });
 
     // Добавляем в начало
