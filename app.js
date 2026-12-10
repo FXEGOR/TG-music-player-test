@@ -475,13 +475,16 @@ function refreshQueuedTelegramLinks() {
             if (fresh) {
                 q.tracks[index] = Object.assign({}, track, {
                     id: fresh.id,
+                    title: fresh.title || track.title,
+                    artist: fresh.artist || track.artist,
                     file_id: fresh.file_id,
                     url: fresh.url,
                     cover: fresh.cover,
                     cover_small: fresh.cover_small,
-                    cover_large: track.cover_large || fresh.cover_large || null,
-                    cover_source: track.cover_source || fresh.cover_source || '',
-                    duration: track.duration || fresh.duration || null
+                    cover_large: fresh.catalogTrackId ? (fresh.cover_large || fresh.cover || null) : (track.cover_large || fresh.cover_large || null),
+                    cover_source: fresh.catalogTrackId ? (fresh.cover_source || '') : (track.cover_source || fresh.cover_source || ''),
+                    duration: fresh.duration || track.duration || null,
+                    catalogTrackId: fresh.catalogTrackId || track.catalogTrackId || null
                 });
             }
         });
