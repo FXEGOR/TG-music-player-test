@@ -232,8 +232,38 @@ function mergeRecordsById(localItems, remoteItems) {
 }
 
 function persistPlaylistsLocal() {
+    var previousById = Object.create(null);
+    try {
+        var previous = JSON.parse(localStorage.getItem('fx_playlists') || '[]');
+        if (Array.isArray(previous)) {
+            previous.forEach(function(pl) {
+                if (pl && pl.id !== undefined && pl.id !== null) previousById[String(pl.id)] = pl;
+            });
+        }
+    } catch (e) {}
+
     var stamp = Date.now();
-    userPlaylists.forEach(function(pl) { if (pl) pl.updatedAt = stamp; });
+    userPlaylists.forEach(function(pl) {
+        if (!pl || pl.id === undefined || pl.id === null) return;
+        var previousItem = previousById[String(pl.id)];
+        if (!previousItem) {
+            pl.updatedAt = Number(pl.updatedAt) || stamp;
+            return;
+        }
+
+        // Do not advance the timestamp of untouched playlists. This lets
+        // mergeRecordsById prefer a genuinely newer change from another device.
+        var currentComparable = Object.assign({}, pl);
+        var previousComparable = Object.assign({}, previousItem);
+        delete currentComparable.updatedAt;
+        delete previousComparable.updatedAt;
+        if (JSON.stringify(currentComparable) !== JSON.stringify(previousComparable)) {
+            pl.updatedAt = stamp;
+        } else if (!pl.updatedAt && previousItem.updatedAt) {
+            pl.updatedAt = previousItem.updatedAt;
+        }
+    });
+
     try { localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists)); } catch (e) {}
     saveFxDeviceCache();
     scheduleServerBackup();
