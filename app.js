@@ -232,10 +232,41 @@ function mergeRecordsById(localItems, remoteItems) {
 }
 
 function persistPlaylistsLocal() {
+    var previousById = Object.create(null);
+    try {
+        var previous = JSON.parse(localStorage.getItem('fx_playlists') || '[]');
+        if (Array.isArray(previous)) {
+            previous.forEach(function(pl) {
+                if (pl && pl.id !== undefined && pl.id !== null) previousById[String(pl.id)] = pl;
+            });
+        }
+    } catch (e) {}
+
     var stamp = Date.now();
-    userPlaylists.forEach(function(pl) { if (pl) pl.updatedAt = stamp; });
+    userPlaylists.forEach(function(pl) {
+        if (!pl || pl.id === undefined || pl.id === null) return;
+        var previousItem = previousById[String(pl.id)];
+        if (!previousItem) {
+            pl.updatedAt = Number(pl.updatedAt) || stamp;
+            return;
+        }
+
+        // Do not advance the timestamp of untouched playlists. This lets
+        // mergeRecordsById prefer a genuinely newer change from another device.
+        var currentComparable = Object.assign({}, pl);
+        var previousComparable = Object.assign({}, previousItem);
+        delete currentComparable.updatedAt;
+        delete previousComparable.updatedAt;
+        if (JSON.stringify(currentComparable) !== JSON.stringify(previousComparable)) {
+            pl.updatedAt = stamp;
+        } else if (!pl.updatedAt && previousItem.updatedAt) {
+            pl.updatedAt = previousItem.updatedAt;
+        }
+    });
+
     try { localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists)); } catch (e) {}
     saveFxDeviceCache();
+    scheduleServerBackup();
 }
 
 var FX_DEVICE_DB_NAME = 'fx_music_device_cache_v1';
@@ -312,6 +343,20 @@ function loadFxDeviceCache(callback) {
     }
 }
 
+
+var fxServerBackupState = {
+    ready: false,
+    loading: false,
+    saving: false,
+    pending: false,
+    timer: null
+};
+var tgMediaLoadInFlight = false;
+var tgMediaLastLoadedAt = 0;
+var FX_COLLECTION_CLOUD_MANIFEST_KEY = 'fx_collection_cloud_manifest_v2';
+var FX_COLLECTION_CLOUD_CHUNK_PREFIX = 'fx_collection_v2_';
+var fxCollectionCloudWriteSequence = 0;
+var fxCollectionCloudWriteTail = Promise.resolve();
 
 var activeTab = 'media', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = localStorage.getItem('fx_collection_grid') !== '0', idx = 0, repeatMode = 0;
 var DUAL_QUEUE_STORAGE_KEY = 'fx_dual_queues_v1';
@@ -668,6 +713,186 @@ function refreshViewsAfterDeviceRestore() {
     renderProfile();
 }
 
+function getTelegramCloudStorage() {
+    var webApp = window.Telegram && Telegram.WebApp;
+    if (!webApp || !webApp.CloudStorage ||
+        !webApp.isVersionAtLeast || !webApp.isVersionAtLeast('6.9')) return null;
+    return webApp.CloudStorage;
+}
+
+function splitCloudValue(value, maxLength) {
+    var points = Array.from(String(value || ''));
+    var chunks = [];
+    for (var i = 0; i < points.length; i += maxLength) {
+        chunks.push(points.slice(i, i + maxLength).join(''));
+    }
+    return chunks.length ? chunks : ['[]'];
+}
+
+function writeTelegramCloudSnapshotNow(dataStr, callback) {
+    var cloud = getTelegramCloudStorage();
+    if (!cloud) {
+        if (callback) callback(new Error('Telegram CloudStorage is unavailable'));
+        return;
+    }
+
+    // Keep every Telegram value well below 4096 UTF-16 code units, including emoji.
+    var chunks = splitCloudValue(dataStr, 1800);
+    // Leave room under Telegram's 1024-key per-user limit for other app settings.
+    if (chunks.length > 350) {
+        if (callback) callback(new Error('Cloud snapshot exceeds the safe Telegram key count'));
+        return;
+    }
+
+    fxCollectionCloudWriteSequence += 1;
+    var generation = Date.now().toString(36) + '_' + fxCollectionCloudWriteSequence.toString(36);
+    var chunkKeys = chunks.map(function(_, index) {
+        return FX_COLLECTION_CLOUD_CHUNK_PREFIX + generation + '_' + String(index).padStart(4, '0');
+    });
+    var index = 0;
+
+    function fail(error) {
+        if (callback) callback(error || new Error('Telegram CloudStorage write failed'));
+    }
+    function writeNextChunk() {
+        if (index >= chunks.length) {
+            var manifest = JSON.stringify({
+                version: 2,
+                generation: generation,
+                chunks: chunks.length,
+                updatedAt: Date.now()
+            });
+            cloud.setItem(FX_COLLECTION_CLOUD_MANIFEST_KEY, manifest, function(error, stored) {
+                if (error || stored === false) {
+                    fail(error || new Error('Cloud manifest was not stored'));
+                    return;
+                }
+                // The new manifest is committed only after every chunk has been stored.
+                // Old generations are best-effort cleanup and cannot invalidate the new snapshot.
+                if (typeof cloud.getKeys === 'function' && typeof cloud.removeItems === 'function') {
+                    cloud.getKeys(function(keysError, keys) {
+                        if (keysError || !Array.isArray(keys)) return;
+                        var stale = keys.filter(function(key) {
+                            return key.indexOf(FX_COLLECTION_CLOUD_CHUNK_PREFIX) === 0 &&
+                                key.indexOf(FX_COLLECTION_CLOUD_CHUNK_PREFIX + generation + '_') !== 0;
+                        });
+                        if (stale.length) cloud.removeItems(stale, function() {});
+                    });
+                }
+                if (callback) callback(null, true);
+                return;
+            });
+            return;
+        }
+
+        cloud.setItem(chunkKeys[index], chunks[index], function(error, stored) {
+            if (error || stored === false) {
+                fail(error || new Error('Cloud data chunk was not stored'));
+                return;
+            }
+            index += 1;
+            writeNextChunk();
+        });
+    }
+    writeNextChunk();
+}
+
+function writeTelegramCloudSnapshot(dataStr, callback) {
+    // Serialize writes so a slow older generation cannot replace the manifest
+    // after a newer snapshot has already been committed.
+    fxCollectionCloudWriteTail = fxCollectionCloudWriteTail.then(function() {
+        return new Promise(function(resolve) {
+            var completed = false;
+            function finish(error, stored) {
+                if (completed) return;
+                completed = true;
+                try {
+                    if (callback) callback(error || null, stored);
+                } catch (callbackError) {
+                    console.warn('Telegram CloudStorage callback failed:', callbackError);
+                }
+                resolve();
+            }
+            try {
+                writeTelegramCloudSnapshotNow(dataStr, finish);
+            } catch (error) {
+                finish(error);
+            }
+        });
+    });
+    return fxCollectionCloudWriteTail;
+}
+
+function readTelegramCloudSnapshot(callback) {
+    var cloud = getTelegramCloudStorage();
+    if (!cloud) {
+        if (callback) callback(null, []);
+        return;
+    }
+
+    function readLegacy() {
+        cloud.getItem('my_tg_tracks_test', function(error, value) {
+            if (error || !value) {
+                if (callback) callback(error || null, []);
+                return;
+            }
+            try {
+                var parsed = JSON.parse(value);
+                if (callback) callback(null, Array.isArray(parsed) ? parsed : []);
+            } catch (parseError) {
+                if (callback) callback(parseError, []);
+            }
+        });
+    }
+
+    cloud.getItem(FX_COLLECTION_CLOUD_MANIFEST_KEY, function(error, value) {
+        if (error || !value) {
+            readLegacy();
+            return;
+        }
+        var manifest;
+        try {
+            manifest = JSON.parse(value);
+            if (!manifest || manifest.version !== 2 ||
+                !/^[a-z0-9_]+$/i.test(String(manifest.generation || '')) ||
+                !Number.isInteger(Number(manifest.chunks)) ||
+                Number(manifest.chunks) < 1 || Number(manifest.chunks) > 350) {
+                readLegacy();
+                return;
+            }
+        } catch (parseError) {
+            readLegacy();
+            return;
+        }
+
+        var chunks = [];
+        var index = 0;
+        function readNextChunk() {
+            if (index >= Number(manifest.chunks)) {
+                try {
+                    var parsed = JSON.parse(chunks.join(''));
+                    if (callback) callback(null, Array.isArray(parsed) ? parsed : []);
+                } catch (parseError) {
+                    if (callback) callback(parseError, []);
+                }
+                return;
+            }
+            var key = FX_COLLECTION_CLOUD_CHUNK_PREFIX + manifest.generation + '_' +
+                String(index).padStart(4, '0');
+            cloud.getItem(key, function(chunkError, chunkValue) {
+                if (chunkError || typeof chunkValue !== 'string') {
+                    if (callback) callback(chunkError || new Error('Cloud snapshot is incomplete'), []);
+                    return;
+                }
+                chunks.push(chunkValue);
+                index += 1;
+                readNextChunk();
+            });
+        }
+        readNextChunk();
+    });
+}
+
 function loadCloudTracks(cb) {
     var localItems = [];
     try {
@@ -677,7 +902,6 @@ function loadCloudTracks(cb) {
     savedTracks = localItems.slice();
     if (typeof cb === 'function') cb();
 
-    // IndexedDB is the stronger device cache; merge it after the immediate localStorage render.
     loadFxDeviceCache(function(deviceCache) {
         if (deviceCache && typeof deviceCache === 'object') {
             if (Array.isArray(deviceCache.tracks)) savedTracks = mergeRecordsById(savedTracks, deviceCache.tracks);
@@ -690,26 +914,20 @@ function loadCloudTracks(cb) {
             } catch (e) {}
             refreshViewsAfterDeviceRestore();
         }
-        // Seed or refresh IndexedDB with the union of pre-existing localStorage and cached records.
         saveFxDeviceCache();
 
-        // CloudStorage is a secondary copy; never replace nonempty device data with an empty result.
-        try {
-            var cloud = window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage;
-            if (cloud && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('6.9')) {
-                cloud.getItem('my_tg_tracks_test', function(err, value) {
-                    if (err || !value) return;
-                    try {
-                        var remoteItems = JSON.parse(value);
-                        if (!Array.isArray(remoteItems) || !remoteItems.length) return;
-                        savedTracks = mergeRecordsById(savedTracks, remoteItems);
-                        localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
-                        saveFxDeviceCache();
-                        refreshViewsAfterDeviceRestore();
-                    } catch (e) { console.warn('Не удалось объединить локальный и облачный кэш карточек:', e); }
-                });
+        readTelegramCloudSnapshot(function(cloudError, remoteItems) {
+            if (cloudError) console.warn('Telegram CloudStorage read failed:', cloudError);
+            if (Array.isArray(remoteItems) && remoteItems.length) {
+                savedTracks = mergeRecordsById(savedTracks, remoteItems);
+                try { localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks)); } catch (e) {}
+                saveFxDeviceCache();
+                refreshViewsAfterDeviceRestore();
             }
-        } catch (e) {}
+            // PythonAnywhere backup is the cross-device source of truth.
+            // Merge it after local/device/Telegram caches have been hydrated.
+            syncFromBot({ silent: true, startup: true });
+        });
     });
 }
 
@@ -717,11 +935,9 @@ function saveCloudTracks() {
     var dataStr = JSON.stringify(savedTracks);
     try { localStorage.setItem('my_tg_tracks_test', dataStr); } catch (e) {}
     saveFxDeviceCache();
-    try {
-        if (window.Telegram && Telegram.WebApp && Telegram.WebApp.CloudStorage && Telegram.WebApp.isVersionAtLeast('6.9')) {
-            Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', dataStr);
-        }
-    } catch(e) {}
+    writeTelegramCloudSnapshot(dataStr, function(error) {
+        if (error) console.warn('Не удалось сохранить коллекцию в Telegram CloudStorage:', error);
+    });
 }
 
 
@@ -729,6 +945,11 @@ document.addEventListener('visibilitychange', function() {
     // Do not pause audio on backgrounding. Android's system media controls
     // and the Media Session API manage explicit play/pause requests.
     if (document.hidden) persistDualQueues();
+    else loadTgMedia(true);
+});
+window.addEventListener('pageshow', function() {
+    // Returning from Catalog Admin may restore the app from the back-forward cache.
+    loadTgMedia(true);
 });
 
 // Keep mobile content below Telegram's own top controls in expanded/fullscreen mode.
@@ -881,7 +1102,12 @@ function switchTab(tab) {
         if (navEl) navEl.classList.toggle('active', t === tab);
     });
 
-    if (tab === 'media') backToMainMedia();
+    if (tab === 'media') {
+        backToMainMedia();
+        // Catalog Admin may have changed canonical metadata while this app was open.
+        // Refresh the personal library whenever the user returns to Media.
+        loadTgMedia(true);
+    }
     if (tab === 'settings') renderProfile();
 
     var titles = { media: 'Медиа', notes: 'Коллекция', settings: 'Настройки' };
@@ -1093,6 +1319,7 @@ function fillNoteLink(svc) {
     else if (svc === 'ya') inp.value = name ? (atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + q) : '';
     else if (svc === 'src') inp.value = window.lastFoundLink || inp.value;
     else if (svc === 'sc') inp.value = name ? ('https://soundcloud.com/search?q=' + q) : '';
+    updateNoteSourcePreview();
 }
 
 function updateStartButtons(tab) {
@@ -1257,6 +1484,9 @@ function openNoteModal() {
     document.getElementById('note-tag').value = ''; document.getElementById('note-link').value = '';
     document.getElementById('note-review').value = '';
     document.getElementById('note-kind').value = ['album','single','playlist'].indexOf(collectionFilter) !== -1 ? collectionFilter : 'artist';
+    document.getElementById('note-link').value = '';
+    clearNoteAdditionalSources();
+    updateNoteSourcePreview();
     setNoteCoverUrl('');
     document.getElementById('note-modal').style.display = 'flex';
     document.getElementById('api-results').style.display = 'none';
@@ -1279,9 +1509,11 @@ function editNote(id) {
     document.getElementById('note-score').value = item.score || '';
     document.getElementById('note-tag').value = item.artist || '';
     document.getElementById('note-link').value = item.url || '';
-    setNoteCoverUrl(item.cover || '');
     document.getElementById('note-review').value = item.review || '';
     document.getElementById('note-kind').value = item.collectionType === 'external_album' ? 'playlist' : (item.collectionType || 'artist');
+    setNoteAdditionalSources(item);
+    updateNoteSourcePreview();
+    setNoteCoverUrl(item.cover || '');
     document.getElementById('note-modal').style.display = 'flex';
     applyLanguage(fxLanguage);
 }
@@ -1289,11 +1521,14 @@ function editNote(id) {
 function saveNote() {
     var editId = document.getElementById('note-edit-id').value, name = document.getElementById('note-name').value.trim();
     var status = document.getElementById('note-status').value, score = document.getElementById('note-score').value;
-    var tag = document.getElementById('note-tag').value.trim(), link = document.getElementById('note-link').value.trim();
+    var tag = document.getElementById('note-tag').value.trim();
+    var sourceEntries = collectNoteSourceEntriesFromForm();
+    var link = sourceEntries.length ? sourceEntries[0].url : '';
     var coverInput = document.getElementById('note-cover-url');
     var cover = String((coverInput && coverInput.value) || document.getElementById('note-cover').value || '').trim();
     var review = document.getElementById('note-review').value.trim();
     var collectionType = document.getElementById('note-kind').value || 'artist';
+    var sourceInfo = sourceEntries.length ? getCollectionSourceInfo(sourceEntries[0].url, sourceEntries[0].provider) : null;
 
     if (!name) { alert(fxLanguage === 'en' ? 'Enter a name or title!' : 'Введи имя артиста или название!'); return; }
     if (cover && !/^https:\/\/\S+$/i.test(cover)) {
@@ -1302,21 +1537,35 @@ function saveNote() {
             : 'Укажи прямую HTTPS-ссылку на изображение обложки.');
         return;
     }
+    if (sourceEntries.some(function(source) { return !/^https:\/\/\S+$/i.test(source.url); })) {
+        alert(fxLanguage === 'en'
+            ? 'Every playlist source must be a direct HTTPS link.'
+            : 'Каждый источник плейлиста должен быть HTTPS-ссылкой.');
+        return;
+    }
 
     if (editId) {
         savedTracks.forEach(function(t) {
             if (String(t.id) === String(editId)) {
                 t.title = name; t.status = status; t.score = score; t.artist = tag; t.url = link;
-                t.cover = cover; t.review = review; t.collectionType = collectionType; t.updatedAt = Date.now();
+                t.sources = sourceEntries;
+                t.cover = cover; t.review = review; t.collectionType = collectionType;
+                t.sourceProvider = sourceInfo ? sourceInfo.id : '';
+                t.visibility = t.visibility || 'private';
+                t.updatedAt = Date.now();
             }
         });
     } else {
         savedTracks.unshift({
             id: Date.now(), type: 'note', collectionType: collectionType, title: name, status: status,
-            score: score, artist: tag, pl: 'notes', url: link, cover: cover, review: review, createdAt: Date.now(), updatedAt: Date.now()
+            score: score, artist: tag, pl: 'notes', url: link, sources: sourceEntries,
+            cover: cover, review: review,
+            sourceProvider: sourceInfo ? sourceInfo.id : '', visibility: 'private',
+            createdAt: Date.now(), updatedAt: Date.now()
         });
     }
     saveCloudTracks();
+    scheduleServerBackup();
     tracks = tgMediaTracks.concat(myMusic, savedTracks);
     closeNoteModal();
     renderNotesList();
@@ -1338,6 +1587,7 @@ function deleteNote(id) {
     document.getElementById('confirm-ok-btn').onclick = function() {
         savedTracks = savedTracks.filter(function(t) { return String(t.id) !== String(id); });
         saveCloudTracks();
+        scheduleServerBackup();
         tracks = tgMediaTracks.concat(myMusic, savedTracks);
         renderNotesList();
         closeConfirmModal();
@@ -1379,6 +1629,167 @@ function setNoteFilter(st, btn) {
     document.querySelectorAll('#note-pills .pill').forEach(function(b) { b.classList.remove('active'); });
     if (btn) btn.classList.add('active');
     renderNotesList();
+}
+
+var collectionSourceCatalog = {
+    spotify: { id: 'spotify', name: 'Spotify', color: '#1DB954' },
+    vk: { id: 'vk', name: 'VK Музыка', color: '#0077FF' },
+    yandex: { id: 'yandex', name: 'Яндекс Музыка', color: '#F3C623' },
+    youtube: { id: 'youtube', name: 'YouTube Music', color: '#FF0033' },
+    deezer: { id: 'deezer', name: 'Deezer', color: '#A238FF' },
+    soundcloud: { id: 'soundcloud', name: 'SoundCloud', color: '#FF5500' },
+    apple: { id: 'apple', name: 'Apple Music', color: '#FA243C' },
+    bandcamp: { id: 'bandcamp', name: 'Bandcamp', color: '#629AA9' },
+    tidal: { id: 'tidal', name: 'Tidal', color: '#8AA3A8' },
+    amazon: { id: 'amazon', name: 'Amazon Music', color: '#00A8E1' },
+    other: { id: 'other', name: 'Внешний источник', color: '#8B93A1' }
+};
+
+function getCollectionSourceInfo(url, savedProvider) {
+    var provider = String(savedProvider || '').toLowerCase();
+    if (provider && collectionSourceCatalog[provider]) return collectionSourceCatalog[provider];
+
+    var value = String(url || '').trim();
+    if (!value) return null;
+    try {
+        var host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+        if (host === 'spotify.com' || host.endsWith('.spotify.com') || host === 'spotify.link') return collectionSourceCatalog.spotify;
+        if (host === 'vk.com' || host.endsWith('.vk.com') || host === 'vk.ru' || host.endsWith('.vk.ru')) return collectionSourceCatalog.vk;
+        if (host === 'music.yandex.ru' || host === 'music.yandex.com' || host === 'yandex.ru' || host.endsWith('.yandex.ru')) return collectionSourceCatalog.yandex;
+        if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be') return collectionSourceCatalog.youtube;
+        if (host === 'deezer.com' || host.endsWith('.deezer.com')) return collectionSourceCatalog.deezer;
+        if (host === 'soundcloud.com' || host.endsWith('.soundcloud.com')) return collectionSourceCatalog.soundcloud;
+        if (host === 'music.apple.com' || host === 'itunes.apple.com') return collectionSourceCatalog.apple;
+        if (host === 'bandcamp.com' || host.endsWith('.bandcamp.com')) return collectionSourceCatalog.bandcamp;
+        if (host === 'tidal.com' || host.endsWith('.tidal.com')) return collectionSourceCatalog.tidal;
+        if (host === 'music.amazon.com' || host.endsWith('.music.amazon.com') || host === 'amazon.com') return collectionSourceCatalog.amazon;
+        return collectionSourceCatalog.other;
+    } catch (e) {
+        return null;
+    }
+}
+
+function getCollectionSourceEntries(item) {
+    var entries = [];
+    var seen = Object.create(null);
+    function add(raw, fallbackProvider) {
+        var url = '';
+        var provider = fallbackProvider || '';
+        if (typeof raw === 'string') {
+            url = raw.trim();
+        } else if (raw && typeof raw === 'object') {
+            url = String(raw.url || '').trim();
+            provider = raw.provider || provider;
+        }
+        if (!url) return;
+        var key = url.toLowerCase();
+        if (seen[key]) return;
+        seen[key] = true;
+        var info = getCollectionSourceInfo(url, provider);
+        entries.push({ url: url, provider: info ? info.id : String(provider || '') });
+    }
+
+    if (item && item.url) add(item.url, item.sourceProvider);
+    if (item && Array.isArray(item.sources)) {
+        item.sources.forEach(function(source) { add(source, ''); });
+    }
+    return entries.slice(0, 4);
+}
+
+function collectNoteSourceEntriesFromForm() {
+    var entries = [];
+    var seen = Object.create(null);
+    function add(url) {
+        url = String(url || '').trim();
+        if (!url || seen[url.toLowerCase()]) return;
+        seen[url.toLowerCase()] = true;
+        var info = getCollectionSourceInfo(url);
+        entries.push({ url: url, provider: info ? info.id : '' });
+    }
+    var primary = document.getElementById('note-link');
+    add(primary ? primary.value : '');
+    var extras = document.querySelectorAll('#note-extra-sources input[data-note-source-url]');
+    Array.prototype.forEach.call(extras, function(input) { add(input.value); });
+    return entries.slice(0, 4);
+}
+
+function clearNoteAdditionalSources() {
+    var container = document.getElementById('note-extra-sources');
+    if (container) container.innerHTML = '';
+    updateNoteSourceControls();
+}
+
+function addNoteSourceField(value) {
+    var container = document.getElementById('note-extra-sources');
+    if (!container) return;
+    if (container.querySelectorAll('input[data-note-source-url]').length >= 3) return;
+
+    var row = document.createElement('div');
+    row.className = 'note-extra-source-row';
+    var input = document.createElement('input');
+    input.type = 'url';
+    input.maxLength = 2000;
+    input.placeholder = fxLanguage === 'en' ? 'Additional playlist link' : 'Дополнительная ссылка на плейлист';
+    input.value = String(value || '');
+    input.setAttribute('data-note-source-url', '1');
+    input.addEventListener('input', updateNoteSourcePreview);
+
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', fxLanguage === 'en' ? 'Remove source' : 'Убрать источник');
+    remove.onclick = function() {
+        row.remove();
+        updateNoteSourcePreview();
+        updateNoteSourceControls();
+    };
+    row.appendChild(input);
+    row.appendChild(remove);
+    container.appendChild(row);
+    updateNoteSourceControls();
+    updateNoteSourcePreview();
+}
+
+function setNoteAdditionalSources(item) {
+    var container = document.getElementById('note-extra-sources');
+    if (!container) return;
+    container.innerHTML = '';
+    var entries = getCollectionSourceEntries(item || {});
+    entries.slice(1).forEach(function(source) { addNoteSourceField(source.url); });
+    updateNoteSourceControls();
+}
+
+function updateNoteSourceControls() {
+    var kind = document.getElementById('note-kind');
+    var button = document.getElementById('note-add-source-btn');
+    var container = document.getElementById('note-extra-sources');
+    if (!kind || !button || !container) return;
+    var isPlaylist = kind.value === 'playlist' || kind.value === 'external_album';
+    button.style.display = isPlaylist && container.querySelectorAll('input[data-note-source-url]').length < 3
+        ? 'inline-flex' : 'none';
+    container.style.display = isPlaylist ? 'block' : 'none';
+}
+
+function updateNoteSourcePreview() {
+    var preview = document.getElementById('note-source-preview');
+    if (!preview) return;
+    var entries = collectNoteSourceEntriesFromForm();
+    var names = [];
+    var firstInfo = null;
+    entries.forEach(function(entry) {
+        var info = getCollectionSourceInfo(entry.url, entry.provider);
+        if (!info) return;
+        if (!firstInfo) firstInfo = info;
+        if (names.indexOf(info.name) === -1) names.push(info.name);
+    });
+    if (!names.length) {
+        preview.style.display = 'none';
+        preview.textContent = '';
+        return;
+    }
+    preview.style.display = 'flex';
+    preview.style.setProperty('--source-color', firstInfo ? firstInfo.color : 'var(--accent)');
+    preview.textContent = (fxLanguage === 'en' ? 'Source detected: ' : 'Источник: ') + names.join(' · ');
 }
 
 function renderCollectionCategoryCards() {
@@ -1430,38 +1841,61 @@ function renderNotesList() {
     });
     notes.forEach(function(x) {
         var stKey = x.status || (x.done ? 'done' : 'plan'), stObj = statusMap[stKey] || statusMap.plan;
+        var isPlaylistCard = x.collectionType === 'playlist' || x.collectionType === 'external_album';
+        var sourceEntries = getCollectionSourceEntries(x);
+        var sourceInfos = sourceEntries.map(function(entry) {
+            return getCollectionSourceInfo(entry.url, entry.provider);
+        }).filter(Boolean);
+        var sourceNames = [];
+        sourceInfos.forEach(function(info) {
+            if (sourceNames.indexOf(info.name) === -1) sourceNames.push(info.name);
+        });
+
         var d = document.createElement('div');
         d.className = 'track-item';
         d.style.borderLeft = '4px solid ' + stObj.color;
 
-        var covSrc = x.cover ? x.cover : defaultCover;
         var img = document.createElement('img');
-        img.className = 't-img note-cover-img'; img.src = covSrc; img.loading = 'lazy';
+        img.className = 't-img note-cover-img';
+        img.src = x.cover || defaultCover;
+        img.loading = 'lazy';
+        img.onerror = function() { this.src = defaultCover; };
         d.appendChild(img);
 
         var info = document.createElement('div');
-        info.style.cssText = 'flex:1; min-width:0; width:100%;';
+        info.style.cssText = 'flex:1; min-width:0; width:100%; display:flex; flex-direction:column; gap:3px;';
         var top = document.createElement('div');
-        top.style.cssText = 'font-weight:700; font-size:14px; margin-bottom:4px;';
+        top.style.cssText = 'font-weight:700; font-size:14px; margin-bottom:2px;';
         top.textContent = cleanName(x.title) + (x.score ? '  ★ ' + x.score + '/10' : '');
         var sub = document.createElement('div');
         sub.style.cssText = 'font-size:12px; color:var(--text-sub);';
-        sub.textContent = stObj.label + (x.artist ? ' • ' + x.artist : '');
-        info.appendChild(top); info.appendChild(sub); d.appendChild(info);
+        sub.textContent = stObj.label + (x.artist ? ' • ' + x.artist : '') +
+            (isPlaylistCard && sourceNames.length ? ' • ' + sourceNames.join(' + ') : '');
+        info.appendChild(top);
+        info.appendChild(sub);
 
-        var act = document.createElement('div');
-        act.style.cssText = 'display:flex; align-items:center; gap:2px;';
-        if (x.url) {
-            var a = document.createElement('a');
-            a.href = x.url; a.target = '_blank'; a.innerText = '🔗'; a.style.cssText = 'text-decoration:none; font-size:17px; padding:6px;';
-            a.onclick = function(e) { e.stopPropagation(); };
-            act.appendChild(a);
+        var linksToRender = isPlaylistCard ? sourceEntries : sourceEntries.slice(0, 1);
+        if (linksToRender.length) {
+            linksToRender.forEach(function(entry) {
+                var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
+                var sourceLink = document.createElement('a');
+                sourceLink.className = 'note-source-strip';
+                sourceLink.href = entry.url;
+                sourceLink.target = '_blank';
+                sourceLink.rel = 'noopener noreferrer';
+                sourceLink.style.setProperty('--source-color', sourceInfo ? sourceInfo.color : 'var(--accent)');
+                sourceLink.textContent = (fxLanguage === 'en' ? 'Open ' : 'Открыть ') +
+                    (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'source' : 'источник'));
+                var arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                arrow.setAttribute('viewBox', '0 0 24 24');
+                arrow.setAttribute('aria-hidden', 'true');
+                arrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
+                sourceLink.appendChild(arrow);
+                sourceLink.onclick = function(e) { e.stopPropagation(); };
+                info.appendChild(sourceLink);
+            });
         }
-        var ed = document.createElement('button');
-        ed.innerText = '✏️'; ed.style.cssText = 'background:none; border:none; font-size:16px; padding:6px; cursor:pointer;';
-        ed.onclick = function(e) { e.stopPropagation(); editNote(x.id); };
-        act.appendChild(ed);
-        d.appendChild(act);
+        d.appendChild(info);
         d.onclick = function() { openReleaseDetails(x.id); };
         box.appendChild(d);
     });
@@ -2921,97 +3355,269 @@ function openCatalogAdmin() {
     window.location.href = new URL('catalog-admin.html', window.location.href).toString();
 }
 
-function syncToBot() {
-    if (!SYNC_URL) { alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)'); return; }
-    var statusEl = document.getElementById('sync-status');
-    if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user || !Telegram.WebApp.initData) {
-        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Error: open the app using the bot Menu button' : 'Ошибка: открой через кнопку Menu в боте';
-        return;
-    }
-    var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
-    // Мы отправляем объект, где и треки, и плейлисты
-var payload = {
-    tracks: savedTracks,
-    playlists: userPlaylists,
-    language: fxLanguage
-};
-var dataStr = JSON.stringify(payload);
-    if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Saving to test cloud…' : 'Сохранение в тестовое облако...';
+function getServerBackupUserId() {
+    var webApp = window.Telegram && Telegram.WebApp;
+    var user = webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user;
+    return user && user.id ? 'test_' + String(user.id) : '';
+}
 
-    fetch(SYNC_URL + '/api/save', {
+function parseServerBackupData(data) {
+    var parsed = typeof data === 'string' ? JSON.parse(data) : data;
+    if (Array.isArray(parsed)) {
+        return { tracks: parsed, playlists: [], language: null };
+    }
+    if (!parsed || typeof parsed !== 'object') {
+        throw new Error('Unsupported cloud backup format');
+    }
+    return {
+        tracks: Array.isArray(parsed.tracks) ? parsed.tracks : [],
+        playlists: Array.isArray(parsed.playlists) ? parsed.playlists : [],
+        language: parsed.language === 'en' || parsed.language === 'ru' ? parsed.language : null
+    };
+}
+
+function backupStatusText(trackCount, playlistCount, prefix) {
+    var total = Number(trackCount || 0) + Number(playlistCount || 0);
+    if (fxLanguage === 'en') {
+        return (prefix || 'Cloud sync complete: ') + total + ' cards/playlists (' +
+            Number(trackCount || 0) + ' collection cards, ' + Number(playlistCount || 0) + ' personal playlists).';
+    }
+    return (prefix || 'Облако синхронизировано: ') + total + ' записей (' +
+        Number(trackCount || 0) + ' карточек коллекции, ' + Number(playlistCount || 0) + ' личных плейлистов).';
+}
+
+function flushScheduledServerBackup() {
+    if (!fxServerBackupState.ready || !fxServerBackupState.pending || fxServerBackupState.saving) return;
+    if (fxServerBackupState.timer) window.clearTimeout(fxServerBackupState.timer);
+    fxServerBackupState.timer = window.setTimeout(function() {
+        fxServerBackupState.timer = null;
+        if (!fxServerBackupState.ready || !fxServerBackupState.pending || fxServerBackupState.saving) return;
+        fxServerBackupState.pending = false;
+        syncToBot({ silent: true, automatic: true });
+    }, 350);
+}
+
+function scheduleServerBackup() {
+    if (!SYNC_URL || !getServerBackupUserId()) return;
+    fxServerBackupState.pending = true;
+    if (fxServerBackupState.timer) window.clearTimeout(fxServerBackupState.timer);
+    fxServerBackupState.timer = window.setTimeout(function() {
+        fxServerBackupState.timer = null;
+        flushScheduledServerBackup();
+    }, 1200);
+}
+
+function syncToBot(options) {
+    var opts = options || {};
+    var silent = opts.silent === true;
+    if (!SYNC_URL) {
+        if (!silent) alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)');
+        return Promise.resolve(false);
+    }
+    var statusEl = document.getElementById('sync-status');
+    var userId = getServerBackupUserId();
+    if (!userId || !window.Telegram || !Telegram.WebApp.initData) {
+        if (!silent && statusEl) statusEl.textContent = fxLanguage === 'en'
+            ? 'Error: open the app using the bot Menu button'
+            : 'Ошибка: открой через кнопку Menu в боте';
+        return Promise.resolve(false);
+    }
+    if (fxServerBackupState.saving) {
+        fxServerBackupState.pending = true;
+        if (!silent && statusEl) statusEl.textContent = fxLanguage === 'en'
+            ? 'A cloud save is already running.'
+            : 'Сохранение в облако уже выполняется.';
+        return Promise.resolve(false);
+    }
+
+    var tracksSnapshot = Array.isArray(savedTracks) ? savedTracks.slice() : [];
+    var playlistsSnapshot = Array.isArray(userPlaylists) ? userPlaylists.slice() : [];
+    var payload = {
+        tracks: tracksSnapshot,
+        playlists: playlistsSnapshot,
+        language: fxLanguage
+    };
+    var dataStr = JSON.stringify(payload);
+    fxServerBackupState.saving = true;
+    if (statusEl) statusEl.textContent = fxLanguage === 'en'
+        ? 'Saving and verifying cloud backup…'
+        : 'Сохраняю и проверяю резервную копию…';
+
+    return fetch(SYNC_URL + '/api/save', {
         method: 'POST',
         headers: telegramAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ user_id: userId, data: dataStr })
     })
-    .then(function(res) { return res.json(); })
     .then(function(res) {
-        if (res.status === 'ok') {
-            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '✅ Test backup saved!' : '✅ Тестовая база сохранена!';
-            alert(fxLanguage === 'en' ? 'Success! Test backup saved to the server.' : 'Успех! Тестовая база сохранена на сервере.');
-        } else {
-            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Save failed' : '❌ Ошибка сохранения';
-        }
+        if (!res.ok) throw new Error('Save HTTP ' + res.status);
+        return res.json();
     })
-    .catch(function(e) { 
-        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Network error' : '❌ Ошибка сети';
-        console.error(e);
+    .then(function(res) {
+        if (!res || res.status !== 'ok') throw new Error((res && res.message) || 'Server save failed');
+        return fetch(SYNC_URL + '/api/get/' + userId, {
+            headers: telegramAuthHeaders(),
+            cache: 'no-store'
+        });
+    })
+    .then(function(res) {
+        if (!res.ok) throw new Error('Backup verification HTTP ' + res.status);
+        return res.json();
+    })
+    .then(function(res) {
+        if (!res || res.status !== 'ok' || !res.data) throw new Error('Server backup verification returned no data');
+        var remote = parseServerBackupData(res.data);
+        var remoteIds = Object.create(null);
+        remote.tracks.forEach(function(item) {
+            if (item && item.id !== undefined && item.id !== null) remoteIds[String(item.id)] = true;
+        });
+        var remotePlaylistIds = Object.create(null);
+        remote.playlists.forEach(function(item) {
+            if (item && item.id !== undefined && item.id !== null) remotePlaylistIds[String(item.id)] = true;
+        });
+        var missingTracks = tracksSnapshot.filter(function(item) {
+            return item && item.id !== undefined && item.id !== null && !remoteIds[String(item.id)];
+        });
+        var missingPlaylists = playlistsSnapshot.filter(function(item) {
+            return item && item.id !== undefined && item.id !== null && !remotePlaylistIds[String(item.id)];
+        });
+        if (missingTracks.length || missingPlaylists.length) {
+            throw new Error('Server backup check failed: ' + missingTracks.length +
+                ' collection records and ' + missingPlaylists.length + ' playlists missing');
+        }
+
+        fxServerBackupState.ready = true;
+        fxServerBackupState.saving = false;
+        var summary = backupStatusText(remote.tracks.length, remote.playlists.length,
+            fxLanguage === 'en' ? 'Verified on server: ' : 'Подтверждено сервером: ');
+        if (statusEl) statusEl.textContent = '✅ ' + summary;
+        if (!silent) alert((fxLanguage === 'en' ? 'Success! ' : 'Успешно! ') + summary);
+        flushScheduledServerBackup();
+        return true;
+    })
+    .catch(function(error) {
+        fxServerBackupState.saving = false;
+        if (opts.automatic) fxServerBackupState.pending = true;
+        if (statusEl) statusEl.textContent = (fxLanguage === 'en' ? '❌ Cloud sync failed: ' : '❌ Ошибка синхронизации: ') +
+            String(error && error.message ? error.message : error);
+        console.warn('Server backup save/verify failed:', error);
+        return false;
     });
 }
 
-function syncFromBot() {
-    if (!SYNC_URL) { alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)'); return; }
-    var statusEl = document.getElementById('sync-status');
-    if (!window.Telegram || !Telegram.WebApp.initDataUnsafe.user || !Telegram.WebApp.initData) {
-        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Error: open the app using the bot Menu button' : 'Ошибка: открой через кнопку Menu в боте';
-        return;
+function syncFromBot(options) {
+    var opts = options || {};
+    var silent = opts.silent === true;
+    if (!SYNC_URL) {
+        if (!silent) alert(fxLanguage === 'en' ? 'Server is not configured in config.js.' : 'Сервер не подключен в настройках (config.js)');
+        return Promise.resolve(false);
     }
-    var userId = 'test_' + Telegram.WebApp.initDataUnsafe.user.id;
-    if (statusEl) statusEl.textContent = fxLanguage === 'en' ? 'Loading from test cloud…' : 'Загрузка из тестового облака...';
+    var statusEl = document.getElementById('sync-status');
+    var userId = getServerBackupUserId();
+    if (!userId || !window.Telegram || !Telegram.WebApp.initData) {
+        if (!silent && statusEl) statusEl.textContent = fxLanguage === 'en'
+            ? 'Error: open the app using the bot Menu button'
+            : 'Ошибка: открой через кнопку Menu в боте';
+        return Promise.resolve(false);
+    }
+    if (fxServerBackupState.loading) return Promise.resolve(false);
+    fxServerBackupState.loading = true;
+    if (!silent && statusEl) statusEl.textContent = fxLanguage === 'en'
+        ? 'Loading and merging server backup…'
+        : 'Загружаю и объединяю резервную копию сервера…';
 
-    fetch(SYNC_URL + '/api/get/' + userId, { headers: telegramAuthHeaders() })
+    return fetch(SYNC_URL + '/api/get/' + userId, {
+        headers: telegramAuthHeaders(),
+        cache: 'no-store'
+    })
     .then(function(res) {
         if (res.status === 404) return { status: 'empty' };
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
     })
     .then(function(res) {
-        if (res.status === 'ok' && res.data) {
-            var parsed = (typeof res.data === 'string') ? JSON.parse(res.data) : res.data;
-            // Old backups were a plain array of notes. New backups contain
-            // both tracks and playlists. Support both formats during migration.
-            if (Array.isArray(parsed)) {
-                savedTracks = mergeRecordsById(savedTracks, parsed);
-            } else if (parsed && typeof parsed === 'object') {
-                savedTracks = mergeRecordsById(savedTracks, Array.isArray(parsed.tracks) ? parsed.tracks : []);
-                if (Array.isArray(parsed.playlists)) {
-                    userPlaylists = mergeRecordsById(userPlaylists, parsed.playlists.filter(function(pl) {
-                        return pl && pl.name && pl.name !== 'undefined';
-                    }));
-                    persistPlaylistsLocal();
-                }
-                if (parsed.language === 'en' || parsed.language === 'ru') setLanguage(parsed.language, true);
-            } else {
-                throw new Error('Неподдерживаемый формат резервной копии');
+        fxServerBackupState.loading = false;
+        if (!res || res.status === 'empty') {
+            fxServerBackupState.ready = true;
+            if (!silent) {
+                if (statusEl) statusEl.textContent = fxLanguage === 'en'
+                    ? 'The server backup is empty.'
+                    : 'На сервере пока нет резервной копии.';
+                alert(fxLanguage === 'en'
+                    ? 'There is no server backup yet. Local cards have not been deleted.'
+                    : 'На сервере пока нет резервной копии. Локальные карточки не удалены.');
+            } else if (opts.startup && (savedTracks.length || userPlaylists.length)) {
+                // First launch on the server: preserve the already-existing device collection.
+                scheduleServerBackup();
             }
-
-            localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
-            saveFxDeviceCache();
-            if (window.Telegram && Telegram.WebApp.CloudStorage) {
-                Telegram.WebApp.CloudStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
-            }
-            tracks = tgMediaTracks.concat(myMusic, savedTracks);
-            renderCurrentTab();
-            renderProfile();
-            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '✅ Test backup restored!' : '✅ Тестовая база загружена!';
-            alert(fxLanguage === 'en' ? 'Success! Tracks and playlists restored from cloud.' : 'Успех! Треки и плейлисты загружены из облака.');
-        } else {
-            if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ The test cloud is empty' : '❌ В тестовом облаке пока пусто';
-            alert(fxLanguage === 'en' ? 'There are no backups in the test cloud yet.' : 'В тестовом облаке пока нет сохранений.');
+            flushScheduledServerBackup();
+            return false;
         }
+        if (res.status !== 'ok' || res.data === undefined || res.data === null) {
+            throw new Error((res && res.message) || 'Unsupported server backup response');
+        }
+
+        var remote = parseServerBackupData(res.data);
+        var localTrackCount = savedTracks.length;
+        var localPlaylistCount = userPlaylists.length;
+        var remoteTrackById = Object.create(null);
+        var remotePlaylistById = Object.create(null);
+        remote.tracks.forEach(function(item) {
+            if (item && item.id !== undefined && item.id !== null) remoteTrackById[String(item.id)] = item;
+        });
+        remote.playlists.forEach(function(item) {
+            if (item && item.id !== undefined && item.id !== null) remotePlaylistById[String(item.id)] = item;
+        });
+        var localHasNewerData = savedTracks.some(function(item) {
+            var remoteItem = item && remoteTrackById[String(item.id)];
+            return item && item.id !== undefined && (!remoteItem ||
+                (Number(item.updatedAt) || 0) > (Number(remoteItem.updatedAt) || 0));
+        }) || userPlaylists.some(function(item) {
+            var remoteItem = item && remotePlaylistById[String(item.id)];
+            return item && item.id !== undefined && (!remoteItem ||
+                (Number(item.updatedAt) || 0) > (Number(remoteItem.updatedAt) || 0));
+        });
+        savedTracks = mergeRecordsById(savedTracks, remote.tracks);
+        userPlaylists = mergeRecordsById(userPlaylists, remote.playlists.filter(function(pl) {
+            return pl && pl.name && pl.name !== 'undefined';
+        }));
+        if (remote.language) setLanguage(remote.language, true);
+
+        try {
+            localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks));
+            localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
+        } catch (e) {}
+        saveFxDeviceCache();
+        writeTelegramCloudSnapshot(JSON.stringify(savedTracks), function(error) {
+            if (error) console.warn('Telegram CloudStorage backup update failed:', error);
+        });
+
+        tracks = tgMediaTracks.concat(myMusic, savedTracks);
+        if (typeof renderCurrentTab === 'function') renderCurrentTab();
+        if (typeof renderProfile === 'function') renderProfile();
+
+        fxServerBackupState.ready = true;
+        var summary = backupStatusText(remote.tracks.length, remote.playlists.length,
+            fxLanguage === 'en' ? 'Server backup contains ' : 'В резервной копии сервера: ');
+        if (!silent) {
+            if (statusEl) statusEl.textContent = '✅ ' + summary;
+            alert((fxLanguage === 'en' ? 'Cloud data merged. ' : 'Данные из облака объединены. ') + summary);
+        } else if (localHasNewerData || savedTracks.length > remote.tracks.length ||
+                   userPlaylists.length > remote.playlists.length ||
+                   localTrackCount > remote.tracks.length || localPlaylistCount > remote.playlists.length) {
+            // Merge any newer records that were only present on this device back to the server.
+            scheduleServerBackup();
+        }
+        flushScheduledServerBackup();
+        return true;
     })
-    .catch(function(e) { 
-        if (statusEl) statusEl.textContent = fxLanguage === 'en' ? '❌ Network error' : '❌ Ошибка сети';
-        console.error(e);
+    .catch(function(error) {
+        fxServerBackupState.loading = false;
+        if (!silent && statusEl) statusEl.textContent = (fxLanguage === 'en' ? '❌ Cloud restore failed: ' : '❌ Ошибка загрузки облака: ') +
+            String(error && error.message ? error.message : error);
+        if (silent) console.warn('Automatic server backup restore failed:', error);
+        else alert((fxLanguage === 'en' ? 'Could not load cloud backup: ' : 'Не удалось загрузить резервную копию: ') +
+            String(error && error.message ? error.message : error));
+        return false;
     });
 }
 
@@ -3070,48 +3676,80 @@ function openReleaseDetails(id) {
     var linksContainer = document.getElementById('rel-links');
     linksContainer.innerHTML = ''; 
 
-         var u = item.url || '';
-    var isAppleUrl = u.indexOf('://apple.com') !== -1 || u.indexOf('://apple.com') !== -1;
-    var isSpotifyUrl = u.indexOf('spotify.com') !== -1;
-    var isDeezerUrl = u.indexOf('deezer.com') !== -1;
-    var isMbUrl = u.indexOf('musicbrainz.org') !== -1;
-    var isSoundCloudUrl = u.indexOf('soundcloud.com') !== -1;
+    var u = item.url || '';
+    var isPlaylistCard = item.collectionType === 'playlist' || item.collectionType === 'external_album';
+    var sourceEntries = getCollectionSourceEntries(item);
+    var linksTitle = document.getElementById('rel-links-title');
+    if (linksTitle) linksTitle.textContent = isPlaylistCard && sourceEntries.length
+        ? (fxLanguage === 'en' ? 'SOURCES:' : 'ИСТОЧНИКИ:')
+        : (fxLanguage === 'en' ? 'LISTEN ON:' : 'СЛУШАТЬ НА:');
 
-    var mainBtn = {
-        name: 'Apple Music',
-        icon: '🍎',
-        url: isAppleUrl ? u : (atob('aHR0cHM6Ly9tdXNpYy5hcHBsZS5jb20vcnUvc2VhcmNoP3Rlcm09') + query),
-        color: '#FA243C'
-    };
-    if (isDeezerUrl) {
-        mainBtn = { name: 'Deezer', icon: '🎧', url: u, color: '#A238FF' };
-    } else if (isMbUrl) {
-        mainBtn = { name: 'MusicBrainz', icon: '🎼', url: u, color: '#BA478F' };
-    } else if (isSoundCloudUrl) {
-        mainBtn = { name: 'SoundCloud', icon: 'SC', url: u, color: '#ff5500' };
+    if (isPlaylistCard && sourceEntries.length) {
+        sourceEntries.forEach(function(entry) {
+            var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
+            var sourceLink = document.createElement('a');
+            sourceLink.href = entry.url;
+            sourceLink.target = '_blank';
+            sourceLink.rel = 'noopener noreferrer';
+            sourceLink.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; box-sizing:border-box; padding:11px 13px; margin-bottom:7px; border-radius:10px; text-decoration:none; color:var(--text-main); font-size:13px; font-weight:700; background:var(--bg-card); border:1px solid ' + (sourceInfo ? sourceInfo.color : 'var(--border)') + '; border-left:4px solid ' + (sourceInfo ? sourceInfo.color : 'var(--accent)') + ';';
+            sourceLink.textContent = (fxLanguage === 'en' ? 'Open on ' : 'Открыть на ') +
+                (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'external service' : 'внешнем сервисе'));
+            var sourceArrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            sourceArrow.setAttribute('viewBox', '0 0 24 24');
+            sourceArrow.setAttribute('width', '17');
+            sourceArrow.setAttribute('height', '17');
+            sourceArrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
+            sourceLink.appendChild(sourceArrow);
+            sourceLink.onclick = function(e) { e.stopPropagation(); };
+            linksContainer.appendChild(sourceLink);
+        });
+    } else {
+        var query = encodeURIComponent((item.artist ? item.artist + ' ' : '') + qTitle);
+        var isAppleUrl = u.indexOf('://apple.com') !== -1;
+        var isSpotifyUrl = u.indexOf('spotify.com') !== -1 || u.indexOf('spotify.link') !== -1;
+        var isDeezerUrl = u.indexOf('deezer.com') !== -1;
+        var isMbUrl = u.indexOf('musicbrainz.org') !== -1;
+        var isSoundCloudUrl = u.indexOf('soundcloud.com') !== -1;
+
+        var mainBtn = {
+            name: 'Apple Music',
+            icon: '🍎',
+            url: isAppleUrl ? u : (atob('aHR0cHM6Ly9tdXNpYy5hcHBsZS5jb20vcnUvc2VhcmNoP3Rlcm09') + query),
+            color: '#FA243C'
+        };
+        if (isSpotifyUrl) {
+            mainBtn = { name: 'Spotify', icon: '●', url: u, color: '#1DB954' };
+        } else if (isDeezerUrl) {
+            mainBtn = { name: 'Deezer', icon: '🎧', url: u, color: '#A238FF' };
+        } else if (isMbUrl) {
+            mainBtn = { name: 'MusicBrainz', icon: '🎼', url: u, color: '#BA478F' };
+        } else if (isSoundCloudUrl) {
+            mainBtn = { name: 'SoundCloud', icon: 'SC', url: u, color: '#ff5500' };
+        }
+
+        var services = [
+            mainBtn,
+            { name: 'VK Музыка', icon: '🎵', url: atob('aHR0cHM6Ly92ay5jb20vYXVkaW8/cT0=') + query, color: '#0077FF' },
+            { name: 'Яндекс', icon: '🔔', url: atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + query, color: '#FFCC00' },
+            { name: 'YouTube', icon: '▶', url: atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + query, color: '#FF0000' },
+            { name: 'Spotify', icon: '●', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' },
+            { name: 'SoundCloud', icon: 'SC', url: isSoundCloudUrl ? u : ('https://soundcloud.com/search?q=' + query), color: '#ff5500' }
+        ];
+
+        services.forEach(function(s) {
+            if (!s.url) return;
+            var a = document.createElement('a');
+            a.href = s.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.style.cssText = 'display:flex; align-items:center; gap:6px; background: var(--bg-card); padding: 8px 12px; border-radius: 8px; text-decoration: none; color: var(--text-main); font-size: 12px; font-weight: bold; border: 1px solid var(--border); transition: 0.2s;';
+            a.onmouseover = function() { a.style.borderColor = s.color; };
+            a.onmouseout = function() { a.style.borderColor = 'var(--border)'; };
+            a.innerHTML = '<span>' + s.icon + '</span> ' + s.name;
+            a.onclick = function(e) { e.stopPropagation(); };
+            linksContainer.appendChild(a);
+        });
     }
-
-    var services = [
-        mainBtn,
-        { name: 'VK Музыка', icon: '🎵', url: atob('aHR0cHM6Ly92ay5jb20vYXVkaW8/cT0=') + query, color: '#0077FF' },
-        { name: 'Яндекс', icon: '🔔', url: atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + query, color: '#FFCC00' },
-        { name: 'YouTube', icon: '▶', url: atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + query, color: '#FF0000' },
-        { name: 'Spotify', icon: '●', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' },
-        { name: 'SoundCloud', icon: 'SC', url: isSoundCloudUrl ? u : ('https://soundcloud.com/search?q=' + query), color: '#ff5500' }
-    ];
-
-    services.forEach(function(s) {
-        if (!s.url) return; 
-        var a = document.createElement('a');
-        a.href = s.url;
-        a.target = '_blank';
-        a.style.cssText = 'display:flex; align-items:center; gap:6px; background: var(--bg-card); padding: 8px 12px; border-radius: 8px; text-decoration: none; color: var(--text-main); font-size: 12px; font-weight: bold; border: 1px solid var(--border); transition: 0.2s;';
-        a.onmouseover = function() { a.style.borderColor = s.color; };
-        a.onmouseout = function() { a.style.borderColor = 'var(--border)'; };
-        a.innerHTML = '<span>' + s.icon + '</span> ' + s.name;
-        a.onclick = function(e) { e.stopPropagation(); };
-        linksContainer.appendChild(a);
-    });
     var actBtn = document.getElementById('rel-action-btn');
     if (actBtn) actBtn.onclick = editNoteFromDetails;document.getElementById('release-modal').classList.add('open');
 
@@ -3251,15 +3889,17 @@ function setMiniClose(show) {
 
 var tgMediaTracks = [];
 var tgCoverCache = JSON.parse(localStorage.getItem('fx_tg_covers') || '{}');
-
-function loadTgMedia() {
+function loadTgMedia(forceRefresh) {
     var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
     var uid = (webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user)
         ? webApp.initDataUnsafe.user.id : null;
-    if (!uid || !webApp || !webApp.initData) return;
+    if (!uid || !webApp || !webApp.initData || tgMediaLoadInFlight) return;
+    if (!forceRefresh && Date.now() - tgMediaLastLoadedAt < 5000) return;
 
+    tgMediaLoadInFlight = true;
     fetch((SYNC_URL || 'https://cute1world.pythonanywhere.com') + '/api/tg_media/' + encodeURIComponent(uid), {
-        headers: telegramAuthHeaders()
+        headers: telegramAuthHeaders(),
+        cache: 'no-store'
     })
         .then(function(r) {
             if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -3283,15 +3923,18 @@ function loadTgMedia() {
                         catalogTrackId: it.catalog_track_public_id || null
                     };
                 });
-                                refreshQueuedTelegramLinks();
+                tgMediaLastLoadedAt = Date.now();
+                refreshQueuedTelegramLinks();
                 restoreLocalQueuePlayerUI();
                 tracks = tgMediaTracks.concat(myMusic, savedTracks);
                 if (typeof refreshCurrentMediaView === 'function') {
                     refreshCurrentMediaView(true);
                 }
-            }    
-}).catch(function() { restoreLocalQueuePlayerUI(); });
-     }
+            }
+        })
+        .catch(function() { restoreLocalQueuePlayerUI(); })
+        .then(function() { tgMediaLoadInFlight = false; });
+}
 var tgVidEl = document.getElementById('tg-video');
 if (tgVidEl) {
     tgVidEl.addEventListener('ended', function() {
@@ -4036,7 +4679,9 @@ function selectCreatePlaylistMood(value) {
         button.classList.toggle('active', Number(button.getAttribute('data-mood')) === Number(value));
     });
 }
-function persistPlaylistChanges() { persistPlaylistsLocal(); }
+function persistPlaylistChanges() {
+    persistPlaylistsLocal();
+}
 function togglePlaylistCoverEditor() {
     var input = document.getElementById('playlist-cover-inline');
     if (!input) return;
