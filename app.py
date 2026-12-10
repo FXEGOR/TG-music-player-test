@@ -450,7 +450,8 @@ def require_telegram_user(func):
     return wrapper
 
 
-# The catalogue uses a separate SQLite file; backups.db and its API remain unchanged.
+# Catalog metadata stays in its own SQLite file. Linked personal audio rows receive
+# a narrowly scoped metadata sync; their Telegram file references remain in backups.db.
 CATALOG_DB_PATH = Path(str(_setting("FX_CATALOG_DB_PATH") or (BASE_DIR / "data" / "catalog.db")))
 app.register_blueprint(create_catalog_admin_blueprint(
     require_telegram_user=require_telegram_user,
@@ -1532,6 +1533,46 @@ def get_tg_media(user_id: str):
             catalog_metadata_by_media[linked_media_id] = dict(linked)
     except Exception:
         logger.exception("Could not load catalog metadata overlays for personal media")
+
+    # Merge canonical catalog metadata back into the exact personal audio row.
+    # This updates metadata only; Telegram file IDs, paths, thumbnails and media rows stay untouched.
+    try:
+        with db_session() as legacy_conn:
+            for media_id, metadata in catalog_metadata_by_media.items():
+                catalog_title = str(metadata.get("title") or "").strip()
+                catalog_artist = str(metadata.get("artist_names") or "").strip()
+                catalog_artwork = _valid_external_cover(metadata.get("artwork_url")) or ""
+                if not (catalog_title or catalog_artist or catalog_artwork):
+                    continue
+
+                legacy_conn.execute(
+                    """UPDATE tg_media
+                       SET title=CASE WHEN ? <> '' THEN ? ELSE title END,
+                           artist=CASE WHEN ? <> '' THEN ? ELSE artist END,
+                           cover_url=CASE WHEN ? <> '' THEN ? ELSE cover_url END,
+                           cover_source=CASE WHEN ? <> '' THEN 'catalog' ELSE cover_source END
+                       WHERE id=? AND user_id IN ({}) AND media_type='tg_audio'
+                         AND (
+                             (? <> '' AND COALESCE(title,'') <> ?)
+                             OR (? <> '' AND COALESCE(artist,'') <> ?)
+                             OR (? <> '' AND COALESCE(cover_url,'') <> ?)
+                             OR (? <> '' AND COALESCE(cover_source,'') <> 'catalog')
+                         )""".format(placeholders),
+                    (
+                        catalog_title, catalog_title,
+                        catalog_artist, catalog_artist,
+                        catalog_artwork, catalog_artwork,
+                        catalog_artwork,
+                        media_id, *keys,
+                        catalog_title, catalog_title,
+                        catalog_artist, catalog_artist,
+                        catalog_artwork, catalog_artwork,
+                        catalog_artwork,
+                    ),
+                )
+    except Exception:
+        logger.exception("Could not sync catalog metadata into personal media for user %s",
+                         g.telegram_user_id)
 
     base_url = request.url_root.rstrip("/")
     items = []
