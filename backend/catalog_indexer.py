@@ -93,7 +93,10 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
     genre = _first(tags, "genre", "TCON", "\xa9gen")
     track_raw = _first(tags, "tracknumber", "track", "TRCK", "trkn")
     disc_raw = _first(tags, "discnumber", "disc", "TPOS", "disk")
-    duration = getattr(getattr(audio, "info", None), "length", None)
+    info = getattr(audio, "info", None)
+    duration = getattr(info, "length", None)
+    bitrate = getattr(info, "bitrate", None)
+    sample_rate = getattr(info, "sample_rate", None)
 
     track_number = _positive_number(track_raw)
     disc_number = _positive_number(disc_raw) or 1
@@ -121,6 +124,9 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
         "track_number": track_number,
         "disc_number": disc_number,
         "duration_ms": duration_ms,
+        "bitrate_kbps": int(int(bitrate) / 1000) if bitrate else None,
+        "sample_rate_hz": int(sample_rate) if sample_rate else None,
+        "file_size_bytes": len(audio_bytes),
         "filename": str(filename or "")[:500],
         "has_artist_tag": artist_known,
         "has_album_artist_tag": album_artist_tag_present,
