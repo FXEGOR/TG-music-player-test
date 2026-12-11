@@ -105,6 +105,10 @@ def enqueue_unindexed_media(
 
 
 def _claim_job(catalog_conn: sqlite3.Connection):
+    # Queue inserts may have been performed by the caller in the current
+    # transaction. Commit them before acquiring the short claim lock.
+    if catalog_conn.in_transaction:
+        catalog_conn.commit()
     now = _now()
     now_text = _stamp(now)
     lease_text = _stamp(now + timedelta(minutes=JOB_LEASE_MINUTES))
