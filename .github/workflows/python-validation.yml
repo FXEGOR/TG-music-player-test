@@ -31,3 +31,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_telegram_intake.py' -v
       - name: Test catalog media search
         run: python -m unittest discover -s tests -p 'test_catalog_media_search.py' -v
+      - name: Test public catalog search
+        run: python -m unittest discover -s tests -p 'test_catalog_public.py' -v
+      - name: Test catalog schema migrations
+        run: python -m unittest discover -s tests -p 'test_catalog_db_migrations.py' -v

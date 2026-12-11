@@ -1,13 +1,10 @@
-"""Safe initializer for the separate FX music catalog SQLite database.
-
-This module is not wired into the live PythonAnywhere app yet. Integrate it
-from the backend only after reviewing the deployed app.py and backup path.
-"""
+"""Safe initializer for the separate FX music catalog SQLite database."""
 from __future__ import annotations
 
 import hashlib
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Union
 
@@ -15,9 +12,14 @@ PathLike = Union[str, os.PathLike]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = PROJECT_ROOT / "database" / "catalog_schema_v1.sql"
+PUBLICATION_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v2.sql"
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "catalog.db"
-SCHEMA_VERSION = 1
-SCHEMA_NAME = "catalog-core-v1"
+SCHEMA_VERSION = 2
+
+MIGRATIONS = (
+    (1, "catalog-core-v1", SCHEMA_PATH),
+    (2, "catalog-public-visibility-v2", PUBLICATION_MIGRATION_PATH),
+)
 
 
 def _resolve_db_path(db_path: Optional[PathLike] = None) -> Path:
@@ -42,47 +44,77 @@ def connect_catalog_db(db_path: Optional[PathLike] = None) -> sqlite3.Connection
     return connection
 
 
+def _backup_catalog_before_migration(path: Path, version: int) -> Optional[Path]:
+    """Take a consistent SQLite backup before an additive catalog migration."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return None
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    backup_path = path.with_name(
+        "{}.before_migration_v{}_{}{}".format(path.stem, version, stamp, path.suffix)
+    )
+    source = sqlite3.connect(str(path), timeout=30)
+    target = sqlite3.connect(str(backup_path), timeout=30)
+    try:
+        source.backup(target)
+        target.commit()
+    finally:
+        target.close()
+        source.close()
+    return backup_path
+
+
 def initialize_catalog_db(db_path: Optional[PathLike] = None) -> Path:
-    """Create catalog.db once; refuse silent edits to an already-applied v1 schema."""
-    if not SCHEMA_PATH.is_file():
-        raise FileNotFoundError("Catalog schema file not found: {}".format(SCHEMA_PATH))
+    """Apply immutable, checksum-verified catalog migrations in ascending order."""
+    for version, _name, schema_path in MIGRATIONS:
+        if not schema_path.is_file():
+            raise FileNotFoundError("Catalog migration file not found: {}".format(schema_path))
 
-    schema_text = SCHEMA_PATH.read_text(encoding="utf-8")
-    checksum = hashlib.sha256(schema_text.encode("utf-8")).hexdigest()
     path = _resolve_db_path(db_path)
-
     connection = connect_catalog_db(path)
     try:
-        table = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'catalog_schema_migrations'"
-        ).fetchone()
+        for version, name, schema_path in MIGRATIONS:
+            schema_text = schema_path.read_text(encoding="utf-8")
+            checksum = hashlib.sha256(schema_text.encode("utf-8")).hexdigest()
 
-        if table:
-            applied = connection.execute(
-                "SELECT checksum FROM catalog_schema_migrations WHERE version = ?",
-                (SCHEMA_VERSION,),
+            migration_table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_schema_migrations'"
             ).fetchone()
+
+            applied = None
+            if migration_table:
+                applied = connection.execute(
+                    "SELECT checksum FROM catalog_schema_migrations WHERE version=?",
+                    (version,),
+                ).fetchone()
+
             if applied:
                 if applied["checksum"] != checksum:
                     raise RuntimeError(
-                        "Catalog schema v1 has already been applied with a different checksum. "
-                        "Do not edit an applied migration; add a new versioned migration."
+                        "Catalog migration v{} has already been applied with a different checksum. "
+                        "Do not edit an applied migration; add a new versioned migration.".format(version)
                     )
-                return path
+                continue
 
-        migration_record = (
-            "\nINSERT INTO catalog_schema_migrations(version, name, checksum) "
-            "VALUES ({}, '{}', '{}');\n".format(
-                SCHEMA_VERSION, SCHEMA_NAME, checksum
+            if version > 1:
+                _backup_catalog_before_migration(path, version)
+
+            migration_record = (
+                "\nINSERT INTO catalog_schema_migrations(version, name, checksum) "
+                "VALUES ({}, '{}', '{}');\n".format(
+                    version, name.replace("'", "''"), checksum
+                )
             )
-        )
-        try:
-            connection.executescript(
-                "BEGIN IMMEDIATE;\n" + schema_text + migration_record + "COMMIT;\n"
-            )
-        except Exception:
-            connection.rollback()
-            raise
+            try:
+                connection.executescript(
+                    "BEGIN IMMEDIATE;\n"
+                    + schema_text
+                    + migration_record
+                    + "COMMIT;\n"
+                )
+            except Exception:
+                connection.rollback()
+                raise
 
         return path
     finally:

@@ -1,0 +1,71 @@
+"""Tests for additive catalog schema migrations."""
+import hashlib
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend.catalog_db import (
+    MIGRATIONS,
+    SCHEMA_PATH,
+    connect_catalog_db,
+    initialize_catalog_db,
+)
+
+
+class CatalogDatabaseMigrationTests(unittest.TestCase):
+    def test_existing_v1_database_gets_private_visibility_defaults(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db_path = Path(folder) / "catalog-test.db"
+            connection = sqlite3.connect(str(db_path))
+            schema_text = SCHEMA_PATH.read_text(encoding="utf-8")
+            checksum = hashlib.sha256(schema_text.encode("utf-8")).hexdigest()
+            connection.executescript(
+                "BEGIN IMMEDIATE;\n"
+                + schema_text
+                + "\nINSERT INTO catalog_schema_migrations(version,name,checksum) "
+                  "VALUES (1,'catalog-core-v1','{}');\nCOMMIT;".format(checksum)
+            )
+            connection.execute(
+                "INSERT INTO artists(public_id,name) VALUES ('artist-1','Test Artist')"
+            )
+            connection.execute(
+                "INSERT INTO tracks(public_id,title) VALUES ('track-1','Test Track')"
+            )
+            connection.execute(
+                "INSERT INTO releases(public_id,title) VALUES ('release-1','Test Release')"
+            )
+            connection.commit()
+            connection.close()
+
+            initialize_catalog_db(db_path)
+            initialize_catalog_db(db_path)  # Migration application must be idempotent.
+            backups = list(Path(folder).glob("catalog-test.before_migration_v2_*.db"))
+            self.assertEqual(len(backups), 1)
+
+            with connect_catalog_db(db_path) as migrated:
+                versions = [
+                    row["version"] for row in migrated.execute(
+                        "SELECT version FROM catalog_schema_migrations ORDER BY version"
+                    )
+                ]
+                self.assertEqual(versions, [1, 2])
+                for table in ("artists", "tracks", "releases"):
+                    value = migrated.execute(
+                        "SELECT visibility_status FROM {} WHERE id=1".format(table)
+                    ).fetchone()["visibility_status"]
+                    self.assertEqual(value, "private")
+
+                with self.assertRaises(sqlite3.IntegrityError):
+                    migrated.execute(
+                        "UPDATE tracks SET visibility_status='unlisted' WHERE id=1"
+                    )
+
+    def test_migration_registry_has_immutable_sequential_versions(self):
+        self.assertEqual([item[0] for item in MIGRATIONS], [1, 2])
+        self.assertEqual(MIGRATIONS[0][1], "catalog-core-v1")
+        self.assertEqual(MIGRATIONS[1][1], "catalog-public-visibility-v2")
+
+
+if __name__ == "__main__":
+    unittest.main()

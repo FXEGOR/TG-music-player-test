@@ -132,6 +132,7 @@ var playlistEditModeId = null;
 var playlistSelectedTrackIndexes = {};
 var fxIsCatalogAdmin = false;
 var fxCatalogMediaSearch = { query: '', items: [], loading: false, loaded: false, error: '', requestId: 0 };
+var fxPublicCatalogSearch = { query: '', items: [], loading: false, loaded: false, error: '', requestId: 0 };
 
 function applyLanguage(lang) {
     lang = lang === 'ru' ? 'ru' : 'en';
@@ -2176,8 +2177,11 @@ function fxBuildGlobalSearchResults(query) {
         if (!track || track.type === 'note' || (!serverMatched && !fxSearchContainsTrack(track, query))) return;
         var existing = null;
         for (var i = 0; i < results.length; i++) {
-            if (fxSearchSameSource(results[i], track)) {
-                existing = results[i];
+            var resultItem = results[i];
+            var sameCatalogCard = track.catalogTrackId && resultItem.catalogTrackId &&
+                String(track.catalogTrackId) === String(resultItem.catalogTrackId);
+            if (sameCatalogCard || fxSearchSameSource(resultItem, track)) {
+                existing = resultItem;
                 break;
             }
         }
@@ -2188,6 +2192,15 @@ function fxBuildGlobalSearchResults(query) {
         }
         if (playlistName && existing.playlistNames.indexOf(playlistName) === -1) {
             existing.playlistNames.push(playlistName);
+        }
+        if (track.type === 'fx_catalog' && existing.type !== 'fx_catalog') {
+            // Keep the user's playable personal source, but refresh its canonical
+            // display metadata from the matching public catalog card.
+            existing.catalogTrackId = existing.catalogTrackId || track.catalogTrackId;
+            existing.title = track.title || existing.title;
+            existing.artist = track.artist || existing.artist;
+            existing.catalogArtistPublicId = track.catalogArtistPublicId || null;
+            existing.catalogReleasePublicId = track.catalogReleasePublicId || null;
         }
         if (track.type === 'fx_incoming') {
             var incomingId = track.incomingMediaId || track.id;
@@ -2224,13 +2237,19 @@ function fxBuildGlobalSearchResults(query) {
     var remote = fxCatalogMediaSearch && fxCatalogMediaSearch.query === query
         ? fxCatalogMediaSearch.items : [];
     remote.forEach(function(track) { add(track, null, true); });
+    var publicCatalog = fxPublicCatalogSearch && fxPublicCatalogSearch.query === query
+        ? fxPublicCatalogSearch.items : [];
+    publicCatalog.forEach(function(track) { add(track, null, true); });
     return results;
 }
 
 function isTrackInPersonalMedia(track) {
     if (!track) return false;
     return (Array.isArray(tracks) ? tracks : []).some(function(item) {
-        return item && item.type !== 'note' && trackIdentity(item) === trackIdentity(track);
+        if (!item || item.type === 'note') return false;
+        if (trackIdentity(item) === trackIdentity(track)) return true;
+        return !!(item.catalogTrackId && track.catalogTrackId &&
+            String(item.catalogTrackId) === String(track.catalogTrackId));
     });
 }
 
@@ -2271,7 +2290,10 @@ function renderMediaList() {
     var searchInput = document.getElementById('search-input');
     var q = searchInput ? searchInput.value.toLowerCase().trim() : '';
     var globalSearch = !!q && currentPl === 'all';
-    if (currentPl === 'all' && q.length >= 2) requestFxCatalogMediaSearch(q, false);
+    if (currentPl === 'all' && q.length >= 2) {
+        requestFxPublicCatalogSearch(q, false);
+        requestFxCatalogMediaSearch(q, false);
+    }
 
     if (heading && currentPl === 'all') {
         heading.textContent = globalSearch
@@ -2307,9 +2329,19 @@ function renderMediaList() {
 
     if (!list || list.length === 0) {
         var emptyMessage = fxLanguage === 'en' ? 'No tracks found.' : 'Треков не найдено.';
-        if (globalSearch && fxCatalogMediaSearch.loading) {
-            emptyMessage = fxLanguage === 'en' ? 'Searching incoming tracks…' : 'Ищем новые поступления…';
-        } else if (globalSearch && fxCatalogMediaSearch.error) {
+        if (globalSearch && (fxPublicCatalogSearch.loading || fxCatalogMediaSearch.loading)) {
+            emptyMessage = fxLanguage === 'en'
+                ? 'Searching the FX catalog…'
+                : 'Ищем в каталоге FX…';
+        } else if (globalSearch && fxPublicCatalogSearch.error && fxCatalogMediaSearch.error) {
+            emptyMessage = fxLanguage === 'en'
+                ? 'Catalog search is temporarily unavailable.'
+                : 'Поиск каталога временно недоступен.';
+        } else if (globalSearch && fxPublicCatalogSearch.error && !fxCatalogMediaSearch.items.length) {
+            emptyMessage = fxLanguage === 'en'
+                ? 'Public catalog search is temporarily unavailable.'
+                : 'Общий поиск временно недоступен.';
+        } else if (globalSearch && fxCatalogMediaSearch.error && !fxPublicCatalogSearch.items.length) {
             emptyMessage = fxLanguage === 'en'
                 ? 'Incoming search is temporarily unavailable.'
                 : 'Поиск поступлений временно недоступен.';
@@ -2357,7 +2389,11 @@ function renderMediaList() {
         textWrap.appendChild(meta);
 
         var originText = '';
-        if (x.type === 'fx_incoming') {
+        if (x.type === 'fx_catalog') {
+            originText = fxLanguage === 'en'
+                ? 'FX catalog card · no playable source connected'
+                : 'Карточка каталога FX · аудиоисточник пока не подключён';
+        } else if (x.type === 'fx_incoming') {
             var fileLabel = x.fileName && cleanName(x.fileName).toLowerCase() !== cleanName(x.title).toLowerCase()
                 ? ' · ' + x.fileName : '';
             originText = (fxLanguage === 'en' ? 'Incoming' : 'Поступление') +
@@ -2413,6 +2449,12 @@ function renderMediaList() {
         d.appendChild(dots);
 
         d.onclick = function() {
+            if (x.type === 'fx_catalog') {
+                alert(fxLanguage === 'en'
+                    ? 'This FX catalog card is published, but it does not have a playable audio source yet.'
+                    : 'Карточка опубликована в каталоге FX, но для неё пока нет доступного аудиоисточника.');
+                return;
+            }
             if (globalSearch) {
                 startQueueFromList(list, visibleIndex, activeQueueSlot,
                     fxLanguage === 'en' ? 'Search' : 'Поиск');
@@ -3597,6 +3639,85 @@ function telegramAuthHeaders(extraHeaders) {
     var initData = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp.initData : '';
     if (initData) headers['X-Telegram-Init-Data'] = initData;
     return headers;
+}
+
+function resetFxPublicCatalogSearch() {
+    fxPublicCatalogSearch.requestId += 1;
+    fxPublicCatalogSearch.query = '';
+    fxPublicCatalogSearch.items = [];
+    fxPublicCatalogSearch.loading = false;
+    fxPublicCatalogSearch.loaded = false;
+    fxPublicCatalogSearch.error = '';
+}
+
+function requestFxPublicCatalogSearch(rawQuery, forceRefresh) {
+    var query = String(rawQuery || '').trim().slice(0, 120);
+    if (query.length < 2) {
+        if (fxPublicCatalogSearch.query || fxPublicCatalogSearch.items.length ||
+            fxPublicCatalogSearch.loading || fxPublicCatalogSearch.error) {
+            resetFxPublicCatalogSearch();
+        }
+        return;
+    }
+    if (!SYNC_URL) {
+        fxPublicCatalogSearch.error = 'server_not_configured';
+        fxPublicCatalogSearch.loaded = true;
+        return;
+    }
+    if (!forceRefresh && fxPublicCatalogSearch.query === query &&
+        (fxPublicCatalogSearch.loading || fxPublicCatalogSearch.loaded)) return;
+
+    var requestId = fxPublicCatalogSearch.requestId + 1;
+    fxPublicCatalogSearch.requestId = requestId;
+    fxPublicCatalogSearch.query = query;
+    fxPublicCatalogSearch.items = [];
+    fxPublicCatalogSearch.loading = true;
+    fxPublicCatalogSearch.loaded = false;
+    fxPublicCatalogSearch.error = '';
+
+    fetch(SYNC_URL.replace(/\/$/, '') + '/api/catalog/search?q=' + encodeURIComponent(query), {
+        method: 'GET',
+        cache: 'no-store'
+    }).then(function(response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+    }).then(function(result) {
+        if (requestId !== fxPublicCatalogSearch.requestId || query !== fxPublicCatalogSearch.query) return;
+        fxPublicCatalogSearch.items = (result && result.status === 'ok' && Array.isArray(result.items))
+            ? result.items.map(function(item) {
+                var publicId = String(item.public_id || '').trim();
+                if (!publicId) return null;
+                var artist = item.artist_names || item.primary_artist_name || '';
+                var artwork = item.artwork_url || defaultCover;
+                return {
+                    id: 'catalog:' + publicId,
+                    catalogTrackId: publicId,
+                    type: 'fx_catalog',
+                    title: item.title || 'Без названия',
+                    artist: artist,
+                    duration: Number(item.duration_ms) > 0 ? Number(item.duration_ms) / 1000 : null,
+                    cover: artwork,
+                    cover_small: artwork,
+                    cover_large: artwork,
+                    catalogArtistPublicId: item.primary_artist_public_id || null,
+                    catalogReleasePublicId: item.release_public_id || null,
+                    releaseTitle: item.release_title || '',
+                    visibility: 'public',
+                    pl: 'catalog'
+                };
+            }).filter(Boolean)
+            : [];
+        fxPublicCatalogSearch.loading = false;
+        fxPublicCatalogSearch.loaded = true;
+        if (activeTab === 'media' && currentPl === 'all') renderMediaList();
+    }).catch(function(error) {
+        if (requestId !== fxPublicCatalogSearch.requestId || query !== fxPublicCatalogSearch.query) return;
+        fxPublicCatalogSearch.loading = false;
+        fxPublicCatalogSearch.loaded = true;
+        fxPublicCatalogSearch.error = String(error && error.message ? error.message : error);
+        console.warn('FX public catalog search failed:', fxPublicCatalogSearch.error);
+        if (activeTab === 'media' && currentPl === 'all') renderMediaList();
+    });
 }
 
 function resetFxCatalogMediaSearch() {

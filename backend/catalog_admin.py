@@ -23,6 +23,7 @@ TRACK_VERSION_TYPES = {
     "radio_edit", "other",
 }
 TRACK_STATUSES = {"draft", "needs_review", "verified", "rejected"}
+ARTWORK_RIGHTS_STATUSES = {"unknown", "personal", "licensed", "public_domain", "user_supplied", "not_cleared"}
 ARTIST_TYPES = {"person", "group", "project", "orchestra", "other", "unknown"}
 
 
@@ -286,11 +287,12 @@ def create_catalog_admin_blueprint(
                        WHERE tg.track_id=? ORDER BY tg.is_primary DESC, ge.name""", (row["id"],)
                 ).fetchall()]
                 art = conn.execute(
-                    """SELECT aa.source_url FROM track_artworks ta
+                    """SELECT aa.source_url, aa.rights_status FROM track_artworks ta
                        JOIN artwork_assets aa ON aa.id=ta.artwork_id
                        WHERE ta.track_id=? AND ta.is_primary=1 LIMIT 1""", (row["id"],)
                 ).fetchone()
                 track["artwork_url"] = art["source_url"] if art else ""
+                track["artwork_rights_status"] = art["rights_status"] if art else "unknown"
                 track["releases"] = [dict(x) for x in conn.execute(
                     """SELECT r.public_id, r.title, rt.disc_number, rt.track_number
                        FROM release_tracks rt JOIN releases r ON r.id=rt.release_id
@@ -425,6 +427,11 @@ def create_catalog_admin_blueprint(
             status_value = _text(data.get("verification_status") or "draft")
             if status_value not in TRACK_STATUSES:
                 return _json_error("Неизвестный статус проверки")
+            visibility_status = _text(data.get("visibility_status") or "private")
+            if visibility_status not in {"private", "public"}:
+                return _json_error("Неизвестный режим видимости")
+            if visibility_status == "public" and status_value != "verified":
+                return _json_error("Публично опубликовать можно только проверенный трек")
             artists_update = "artists" in data
             raw_artists = data.get("artists") if artists_update else None
             if artists_update and not isinstance(raw_artists, list):
@@ -442,6 +449,9 @@ def create_catalog_admin_blueprint(
             artwork_url = _text(data.get("artwork_url"), max_length=2000)
             if artwork_url:
                 artwork_url = _https_url(artwork_url)
+            artwork_rights_status = _text(data.get("artwork_rights_status") or "unknown")
+            if artwork_rights_status not in ARTWORK_RIGHTS_STATUSES:
+                return _json_error("Неизвестный статус прав на обложку")
             public_id = str(uuid.uuid4())
             with connect() as conn:
                 if artist_id is not None and not conn.execute("SELECT 1 FROM artists WHERE id=?", (artist_id,)).fetchone():
@@ -453,9 +463,11 @@ def create_catalog_admin_blueprint(
                         return _json_error("Один из жанров не найден")
                 cursor = conn.execute(
                     """INSERT INTO tracks
-                       (public_id, title, version_label, version_type, duration_ms, notes, verification_status)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (public_id, title, version_label, version_type, duration_ms, notes, status_value),
+                       (public_id, title, version_label, version_type, duration_ms, notes,
+                        verification_status, visibility_status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (public_id, title, version_label, version_type, duration_ms, notes,
+                     status_value, visibility_status),
                 )
                 track_id = int(cursor.lastrowid)
                 if artists_update:
@@ -478,8 +490,8 @@ def create_catalog_admin_blueprint(
                                  (track_id, genre_id, 1 if genre_id == primary_genre_id else 0))
                 if artwork_url:
                     artwork_id = int(conn.execute(
-                        "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, 'user_supplied')",
-                        (str(uuid.uuid4()), artwork_url),
+                        "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, ?)",
+                        (str(uuid.uuid4()), artwork_url, artwork_rights_status),
                     ).lastrowid)
                     conn.execute("INSERT INTO track_artworks (track_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
                                  (track_id, artwork_id))
@@ -531,6 +543,13 @@ def create_catalog_admin_blueprint(
             artwork_url = _text(data.get("artwork_url"), max_length=2000) if artwork_update else None
             if artwork_url:
                 artwork_url = _https_url(artwork_url)
+            artwork_rights_update = "artwork_rights_status" in data
+            artwork_rights_status = (
+                _text(data.get("artwork_rights_status") or "unknown")
+                if artwork_rights_update else None
+            )
+            if artwork_rights_update and artwork_rights_status not in ARTWORK_RIGHTS_STATUSES:
+                return _json_error("Неизвестный статус прав на обложку")
 
             with connect() as conn:
                 row = conn.execute("SELECT * FROM tracks WHERE public_id=?", (public_id,)).fetchone()
@@ -570,6 +589,20 @@ def create_catalog_admin_blueprint(
                     if value not in TRACK_STATUSES:
                         return _json_error("Неизвестный статус проверки")
                     updates["verification_status"] = value
+                if "visibility_status" in data:
+                    value = _text(data["visibility_status"])
+                    if value not in {"private", "public"}:
+                        return _json_error("Неизвестный режим видимости")
+                    updates["visibility_status"] = value
+
+                effective_verification = updates.get("verification_status", row["verification_status"])
+                effective_visibility = updates.get("visibility_status", row["visibility_status"])
+                if effective_visibility == "public" and effective_verification != "verified":
+                    if updates.get("visibility_status") == "public":
+                        return _json_error("Публично опубликовать можно только проверенный трек")
+                    # An item that is moved back into review is removed from public
+                    # search automatically, with the visibility change recorded.
+                    updates["visibility_status"] = "private"
 
                 for field, new_value in updates.items():
                     _record_edit(conn, "track", track_id, field, row[field], new_value, str(g.telegram_user_id))
@@ -622,7 +655,7 @@ def create_catalog_admin_blueprint(
 
                 if artwork_update:
                     existing = conn.execute(
-                        """SELECT aa.id, aa.source_url FROM track_artworks ta
+                        """SELECT aa.id, aa.source_url, aa.rights_status FROM track_artworks ta
                            JOIN artwork_assets aa ON aa.id=ta.artwork_id
                            WHERE ta.track_id=? AND ta.is_primary=1 LIMIT 1""", (track_id,)
                     ).fetchone()
@@ -631,14 +664,18 @@ def create_catalog_admin_blueprint(
                         _record_edit(conn, "track", track_id, "artwork_url", old_artwork_url, artwork_url, str(g.telegram_user_id))
                         if existing:
                             artwork_id = int(existing["id"])
-                            conn.execute("UPDATE artwork_assets SET source_url=?, rights_status='user_supplied' WHERE id=?",
-                                         (artwork_url, artwork_id))
+                            conn.execute("UPDATE artwork_assets SET source_url=?, rights_status=? WHERE id=?",
+                                         (artwork_url, artwork_rights_status or "unknown", artwork_id))
+                            if existing["rights_status"] != (artwork_rights_status or "unknown"):
+                                _record_edit(conn, "artwork", artwork_id, "rights_status",
+                                             existing["rights_status"], artwork_rights_status or "unknown",
+                                             str(g.telegram_user_id))
                             conn.execute("UPDATE track_artworks SET manually_set=1 WHERE track_id=? AND artwork_id=?",
                                          (track_id, artwork_id))
                         else:
                             artwork_id = int(conn.execute(
-                                "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, 'user_supplied')",
-                                (str(uuid.uuid4()), artwork_url),
+                                "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, ?)",
+                                (str(uuid.uuid4()), artwork_url, artwork_rights_status or "unknown"),
                             ).lastrowid)
                             conn.execute("INSERT INTO track_artworks (track_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
                                          (track_id, artwork_id))
@@ -652,6 +689,22 @@ def create_catalog_admin_blueprint(
                                AND NOT EXISTS (SELECT 1 FROM artist_images WHERE artwork_id=?)
                                AND NOT EXISTS (SELECT 1 FROM track_artworks WHERE artwork_id=?)""",
                             (artwork_id, artwork_id, artwork_id, artwork_id),
+                        )
+                elif artwork_rights_update:
+                    existing = conn.execute(
+                        """SELECT aa.id, aa.rights_status FROM track_artworks ta
+                           JOIN artwork_assets aa ON aa.id=ta.artwork_id
+                           WHERE ta.track_id=? AND ta.is_primary=1 LIMIT 1""",
+                        (track_id,),
+                    ).fetchone()
+                    if existing and existing["rights_status"] != artwork_rights_status:
+                        artwork_id = int(existing["id"])
+                        _record_edit(conn, "artwork", artwork_id, "rights_status",
+                                     existing["rights_status"], artwork_rights_status,
+                                     str(g.telegram_user_id))
+                        conn.execute(
+                            "UPDATE artwork_assets SET rights_status=? WHERE id=?",
+                            (artwork_rights_status, artwork_id),
                         )
                 return jsonify({"status": "ok", "public_id": public_id})
         except (ValueError, TypeError) as exc:
