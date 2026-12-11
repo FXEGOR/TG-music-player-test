@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Union
 
@@ -43,6 +44,26 @@ def connect_catalog_db(db_path: Optional[PathLike] = None) -> sqlite3.Connection
     return connection
 
 
+def _backup_catalog_before_migration(path: Path, version: int) -> Optional[Path]:
+    """Take a consistent SQLite backup before an additive catalog migration."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return None
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    backup_path = path.with_name(
+        "{}.before_migration_v{}_{}{}".format(path.stem, version, stamp, path.suffix)
+    )
+    source = sqlite3.connect(str(path), timeout=30)
+    target = sqlite3.connect(str(backup_path), timeout=30)
+    try:
+        source.backup(target)
+        target.commit()
+    finally:
+        target.close()
+        source.close()
+    return backup_path
+
+
 def initialize_catalog_db(db_path: Optional[PathLike] = None) -> Path:
     """Apply immutable, checksum-verified catalog migrations in ascending order."""
     for version, _name, schema_path in MIGRATIONS:
@@ -74,6 +95,9 @@ def initialize_catalog_db(db_path: Optional[PathLike] = None) -> Path:
                         "Do not edit an applied migration; add a new versioned migration.".format(version)
                     )
                 continue
+
+            if version > 1:
+                _backup_catalog_before_migration(path, version)
 
             migration_record = (
                 "\nINSERT INTO catalog_schema_migrations(version, name, checksum) "
