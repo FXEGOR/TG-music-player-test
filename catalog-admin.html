@@ -53,6 +53,7 @@
     <nav class="tabs">
       <button class="active" data-tab="tracks">Треки</button>
       <button data-tab="incoming">Новые поступления <span id="incoming-count" class="tab-count">—</span></button>
+      <button data-tab="indexer">Индексация</button>
       <button data-tab="artists">Исполнители</button>
       <button data-tab="releases">Релизы</button>
       <button data-tab="genres">Жанры</button>
@@ -66,6 +67,31 @@
       <div class="sub" id="incoming-summary" style="margin:10px 0 8px">Непривязанные аудиозаписи, которые бот получил от пользователей, групп и каналов. Файлы остаются у исходных владельцев.</div>
       <div id="incoming-list" class="incoming-list"></div>
       <div id="incoming-status" class="status" aria-live="polite"></div>
+    </section>
+
+    <section id="indexer-panel" class="panel hidden">
+      <div class="toolbar">
+        <button type="button" id="indexer-backfill" class="primary">Подготовить всю медиатеку</button>
+        <button type="button" id="indexer-process">Сканировать следующий файл</button>
+        <button type="button" id="indexer-refresh">Обновить</button>
+      </div>
+      <div class="sub" style="margin:10px 0 14px">
+        Новые аудиозаписи автоматически попадают в очередь после получения ботом.
+        Старую медиатеку можно добавить в очередь отдельно. Само чтение тегов выполняется небольшими порциями;
+        личные файлы и записи в backups.db не изменяются.
+      </div>
+      <section class="stats" style="grid-template-columns:repeat(3,1fr)">
+        <div class="stat"><b id="indexer-pending">—</b><span>Ожидают</span></div>
+        <div class="stat"><b id="indexer-completed">—</b><span>Обработано</span></div>
+        <div class="stat"><b id="indexer-failed">—</b><span>Ошибки</span></div>
+        <div class="stat"><b id="indexer-skipped">—</b><span>Пропущено</span></div>
+        <div class="stat"><b id="indexer-artists">—</b><span>Исполнители-кандидаты</span></div>
+        <div class="stat"><b id="indexer-releases">—</b><span>Релизы-кандидаты</span></div>
+      </section>
+      <div id="indexer-summary" class="sub" style="margin:8px 0 14px" aria-live="polite">Индексация ещё не запускалась.</div>
+      <h3 style="margin:14px 0 8px">Найденные альбомы</h3>
+      <div id="indexer-candidates" class="list"></div>
+      <div id="indexer-status" class="status" aria-live="polite"></div>
     </section>
 
     <section id="tracks-panel" class="panel">
@@ -202,7 +228,7 @@
     function escText(node,value){node.textContent=value==null?'':String(value);}
     function request(path,options){options=options||{};options.headers=Object.assign(headers(!!options.body),options.headers||{});return fetch(API+path,options).then(function(r){return r.json().catch(function(){return {};}).then(function(data){if(!r.ok)throw new Error(data.message||('HTTP '+r.status));return data;});});}
     function option(select,value,label){var o=document.createElement('option');o.value=value;o.textContent=label;select.appendChild(o);}
-    function switchTab(name){document.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('active',b.dataset.tab===name);});['tracks','incoming','artists','releases','genres'].forEach(function(key){$(key+'-panel').classList.toggle('hidden',key!==name);});if(name==='incoming')loadIncomingMedia(true);if(name==='releases')loadReleases();}
+    function switchTab(name){document.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('active',b.dataset.tab===name);});['tracks','incoming','indexer','artists','releases','genres'].forEach(function(key){$(key+'-panel').classList.toggle('hidden',key!==name);});if(name==='incoming')loadIncomingMedia(true);if(name==='indexer')loadIndexerStatus();if(name==='releases')loadReleases();}
     document.querySelectorAll('.tabs button').forEach(function(b){b.addEventListener('click',function(){switchTab(b.dataset.tab);});});
 
     var incomingItemsById = Object.create(null);
@@ -398,6 +424,73 @@
           if(sequence===incomingLoadSequence)status('incoming-status',err.message||'Не удалось загрузить новые поступления',true);
         });
     }
+    function renderIndexerStatus(data){
+      var counts=data.counts||{};
+      $('indexer-pending').textContent=String(counts.pending||0);
+      $('indexer-completed').textContent=String(counts.completed||0);
+      $('indexer-failed').textContent=String(counts.failed||0);
+      $('indexer-skipped').textContent=String(counts.skipped||0);
+      $('indexer-artists').textContent=String(data.candidate_artists_sampled||0);
+      $('indexer-releases').textContent=String(data.candidate_releases_sampled||0);
+      $('indexer-summary').textContent='Сохранено тегов: '+(counts.results||0)+'. Для группировки просмотрено последних записей: '+(data.tagged_rows_sampled||0)+'.';
+      var list=$('indexer-candidates');list.replaceChildren();
+      (data.release_candidates||[]).forEach(function(item){
+        var card=document.createElement('div');card.className='item';
+        var title=document.createElement('strong');title.textContent=item.title||'Без названия';
+        var meta=document.createElement('small');meta.textContent=[item.artist,item.year,item.track_count+' треков','полнота тегов '+Math.round((item.confidence||0)*100)+'%'].filter(Boolean).join(' · ');
+        card.append(title,meta);list.appendChild(card);
+      });
+      if(!(data.release_candidates||[]).length){
+        var empty=document.createElement('div');empty.className='incoming-empty';
+        empty.textContent='Подходящие альбомы появятся после чтения тегов файлов.';
+        list.appendChild(empty);
+      }
+    }
+    function loadIndexerStatus(){
+      status('indexer-status','Загружаем состояние индексатора…');
+      return request('/api/catalog/admin/indexer/status').then(function(data){
+        renderIndexerStatus(data);status('indexer-status','Состояние индексатора обновлено.');
+      }).catch(function(err){status('indexer-status',err.message||'Не удалось получить состояние индексатора',true);});
+    }
+    function prepareIndexerLibrary(){
+      var button=$('indexer-backfill');button.disabled=true;
+      status('indexer-status','Добавляем существующие аудиозаписи в очередь…');
+      var cursor=0,queued=0,examined=0;
+      function nextPage(){
+        return request('/api/catalog/admin/indexer/backfill',{method:'POST',body:JSON.stringify({cursor:cursor,limit:500})})
+          .then(function(data){
+            queued+=Number(data.queued||0);examined+=Number(data.examined||0);
+            cursor=Number(data.next_cursor||cursor);
+            status('indexer-status','Подготовлено записей: '+examined+'. Новых задач добавлено: '+queued+'…');
+            if(data.has_more)return nextPage();
+            return loadIndexerStatus().then(function(){
+              status('indexer-status','Готово. Проверено записей: '+examined+'. В очередь добавлено: '+queued+'.');
+            });
+          });
+      }
+      return nextPage().catch(function(err){status('indexer-status',err.message||'Не удалось поставить медиатеку в очередь',true);})
+        .finally(function(){button.disabled=false;});
+    }
+    function processIndexerNext(){
+      var button=$('indexer-process');button.disabled=true;
+      status('indexer-status','Читаем теги следующего аудиофайла…');
+      return request('/api/catalog/admin/indexer/process',{method:'POST',body:JSON.stringify({limit:1})})
+        .then(function(data){
+          var item=(data.results||[])[0];
+          var message=item
+            ? (item.status==='completed'
+                ? 'Прочитаны теги: '+(item.artist||'Исполнитель не указан')+' — '+(item.title||'Без названия')+(item.album?' · '+item.album:'')
+                : 'Файл обработан со статусом: '+item.status)
+            : 'В очереди пока нет готовых задач.';
+          return loadIndexerStatus().then(function(){status('indexer-status',message);});
+        })
+        .catch(function(err){status('indexer-status',err.message||'Не удалось обработать файл',true);})
+        .finally(function(){button.disabled=false;});
+    }
+    $('indexer-backfill').addEventListener('click',prepareIndexerLibrary);
+    $('indexer-process').addEventListener('click',processIndexerNext);
+    $('indexer-refresh').addEventListener('click',loadIndexerStatus);
+
     function itemsLabel(count) {
       return count===0?'Очередь новых поступлений пуста.':'В очереди: '+count+' непривязанных аудиозаписей от всех источников.';
     }

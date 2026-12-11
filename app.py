@@ -34,6 +34,17 @@ from backend.catalog_admin import create_catalog_admin_blueprint, parse_admin_id
 from backend.catalog_db import connect_catalog_db
 from backend.user_media import delete_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
+from backend.catalog_indexer import MAX_INDEX_AUDIO_BYTES, extract_audio_metadata, group_release_candidates
+from backend.catalog_index_builder import build_catalog_entities_from_metadata
+from backend.catalog_index_queue import (
+    catalog_indexer_status,
+    claim_next_catalog_index_job,
+    complete_catalog_index_job,
+    enqueue_catalog_media,
+    enqueue_catalog_media_page,
+    fail_catalog_index_job,
+    skip_catalog_index_job,
+)
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
@@ -748,6 +759,22 @@ def _catalog_personal_media_reference(media_id: int) -> str:
     return "fx-tg-media:{}".format(int(media_id))
 
 
+def _enqueue_catalog_audio_index(media_id: int) -> bool:
+    """Queue new Telegram audio without downloading it inside the webhook request."""
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            queued = enqueue_catalog_media(catalog_conn, media_id)
+            catalog_conn.commit()
+            return queued
+    except Exception as exc:
+        # A catalog indexing issue must never block saving the user's Telegram upload.
+        logger.warning(
+            "Could not queue catalog metadata scan for media %s (%s)",
+            media_id, type(exc).__name__,
+        )
+        return False
+
+
 def _catalog_admin_media_matches(title: str, artist: str, catalog_rows=None, catalog_conn=None):
     """Build conservative suggestions without mutating or auto-merging catalog rows."""
     if catalog_rows is None:
@@ -814,6 +841,230 @@ def _catalog_search_source_label(row) -> str:
     if chat_type:
         return "Telegram · " + chat_type
     return "Источник Telegram не указан"
+
+
+@app.get("/api/catalog/admin/indexer/status")
+@require_telegram_user
+def catalog_indexer_admin_status():
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к индексации"}), 403
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            counts = catalog_indexer_status(catalog_conn)
+            sample_rows = catalog_conn.execute(
+                """SELECT r.metadata_json
+                     FROM catalog_index_results r
+                     JOIN catalog_index_jobs j ON j.media_id=r.media_id
+                    WHERE j.status='completed'
+                    ORDER BY r.updated_at DESC, r.media_id DESC
+                    LIMIT 1000"""
+            ).fetchall()
+        metadata_rows = []
+        for row in sample_rows:
+            try:
+                metadata_rows.append(json.loads(row["metadata_json"]))
+            except (TypeError, ValueError):
+                continue
+        release_groups = group_release_candidates(metadata_rows)
+        artist_count = len({
+            str(item.get("album_artist") or item.get("artist") or "").casefold()
+            for item in metadata_rows
+            if str(item.get("album_artist") or item.get("artist") or "").strip()
+        })
+        return jsonify({
+            "status": "ok",
+            "counts": counts,
+            "tagged_rows_sampled": len(metadata_rows),
+            "candidate_artists_sampled": artist_count,
+            "candidate_releases_sampled": len(release_groups),
+            "release_candidates": [
+                {
+                    "artist": item.get("artist"),
+                    "title": item.get("title"),
+                    "year": item.get("year"),
+                    "track_count": item.get("track_count"),
+                    "confidence": item.get("confidence"),
+                }
+                for item in release_groups[:40]
+            ],
+        })
+    except Exception:
+        logger.exception("Catalog indexer status failed")
+        return jsonify({"status": "error", "message": "Не удалось получить состояние индексации"}), 500
+
+
+@app.post("/api/catalog/admin/indexer/backfill")
+@require_telegram_user
+def catalog_indexer_admin_backfill():
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к индексации"}), 403
+    payload = request.get_json(silent=True) or {}
+    try:
+        cursor = max(0, int(payload.get("cursor") or 0))
+        limit = max(1, min(int(payload.get("limit") or 500), 500))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Некорректный диапазон сканирования"}), 400
+
+    try:
+        # Read only stable integer IDs from backups.db; no source rows are modified.
+        with db_session() as legacy_conn:
+            rows = legacy_conn.execute(
+                """SELECT id FROM tg_media
+                    WHERE media_type='tg_audio' AND id>?
+                    ORDER BY id LIMIT ?""",
+                (cursor, limit),
+            ).fetchall()
+        media_ids = [int(row["id"]) for row in rows]
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            result = enqueue_catalog_media_page(catalog_conn, media_ids)
+            catalog_conn.commit()
+            counts = catalog_indexer_status(catalog_conn)
+        next_cursor = media_ids[-1] if media_ids else cursor
+        return jsonify({
+            "status": "ok",
+            **result,
+            "next_cursor": next_cursor,
+            "has_more": len(media_ids) == limit,
+            "counts": counts,
+        })
+    except Exception:
+        logger.exception("Catalog indexer backfill failed")
+        return jsonify({"status": "error", "message": "Не удалось подготовить медиатеку к индексации"}), 500
+
+
+def process_catalog_index_batch(actor_telegram_id: str, limit: int = 1) -> Dict[str, Any]:
+    """Process a small batch using the configured bot and an authorized catalog admin."""
+    if not _catalog_admin_is_allowed(str(actor_telegram_id)):
+        raise PermissionError("CATALOG_ADMIN_REQUIRED")
+    try:
+        batch_limit = max(1, min(int(limit), 2))
+    except (TypeError, ValueError, OverflowError):
+        batch_limit = 1
+    limit = batch_limit
+
+    processed = 0
+    skipped = 0
+    failed = 0
+    results = []
+    for _ in range(limit):
+        try:
+            with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                job = claim_next_catalog_index_job(catalog_conn, lease_seconds=180)
+        except Exception:
+            logger.exception("Catalog indexer could not claim a job")
+            failed += 1
+            break
+        if not job:
+            break
+
+        media_id = int(job["media_id"])
+        attempts = int(job["attempts"])
+        try:
+            with db_session() as legacy_conn:
+                media = legacy_conn.execute(
+                    """SELECT id, media_type, file_id, file_name, title,
+                              file_size_bytes, duration_seconds
+                         FROM tg_media WHERE id=? LIMIT 1""",
+                    (media_id,),
+                ).fetchone()
+
+            if not media or str(media["media_type"] or "") != "tg_audio":
+                with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                    skip_catalog_index_job(catalog_conn, media_id, "MEDIA_NOT_FOUND_OR_NOT_AUDIO")
+                    catalog_conn.commit()
+                skipped += 1
+                results.append({"media_id": media_id, "status": "skipped"})
+                continue
+
+            file_size = int(media["file_size_bytes"] or 0)
+            if file_size > MAX_INDEX_AUDIO_BYTES:
+                with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                    skip_catalog_index_job(catalog_conn, media_id, "FILE_EXCEEDS_20_MIB_LIMIT")
+                    catalog_conn.commit()
+                skipped += 1
+                results.append({"media_id": media_id, "status": "skipped", "reason": "FILE_TOO_LARGE"})
+                continue
+
+            audio_bytes = _download_personal_audio_for_artwork(media_id, actor_telegram_id)
+            if not audio_bytes:
+                raise RuntimeError("TELEGRAM_DOWNLOAD_UNAVAILABLE")
+
+            metadata = extract_audio_metadata(
+                audio_bytes,
+                filename=str(media["file_name"] or media["title"] or ""),
+            )
+            with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                complete_catalog_index_job(catalog_conn, media_id, metadata)
+                entities = build_catalog_entities_from_metadata(
+                    catalog_conn, media_id, metadata
+                )
+            processed += 1
+            results.append({
+                "media_id": media_id,
+                "status": "completed",
+                "title": metadata.get("title"),
+                "artist": metadata.get("album_artist") or metadata.get("artist"),
+                "album": metadata.get("album"),
+                "confidence": metadata.get("index_confidence"),
+                "entity_build_status": entities.get("status"),
+                "artist_public_id": entities.get("artist_public_id"),
+                "release_public_id": entities.get("release_public_id"),
+                "track_public_id": entities.get("track_public_id"),
+            })
+        except ValueError as exc:
+            with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                skip_catalog_index_job(catalog_conn, media_id, "UNREADABLE_AUDIO_METADATA")
+                catalog_conn.commit()
+            skipped += 1
+            results.append({"media_id": media_id, "status": "skipped", "reason": "UNREADABLE_AUDIO"})
+        except Exception as exc:
+            logger.warning(
+                "Catalog metadata scan failed for media %s (%s)",
+                media_id, type(exc).__name__,
+            )
+            try:
+                with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                    state = fail_catalog_index_job(
+                        catalog_conn, media_id, attempts,
+                        "DEPENDENCY_UNAVAILABLE" if isinstance(exc, RuntimeError) else "SOURCE_UNAVAILABLE",
+                    )
+                    catalog_conn.commit()
+                results.append({"media_id": media_id, "status": state})
+            except Exception:
+                logger.exception("Could not save catalog indexer failure state")
+            failed += 1
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            counts = catalog_indexer_status(catalog_conn)
+    except Exception:
+        counts = {}
+    return {
+        "status": "ok",
+        "processed": processed,
+        "skipped": skipped,
+        "failed": failed,
+        "results": results,
+        "counts": counts,
+    }
+
+
+@app.post("/api/catalog/admin/indexer/process")
+@require_telegram_user
+def catalog_indexer_admin_process():
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к индексации"}), 403
+    payload = request.get_json(silent=True) or {}
+    try:
+        limit = max(1, min(int(payload.get("limit") or 1), 2))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Некорректный размер порции"}), 400
+    try:
+        result = process_catalog_index_batch(g.telegram_user_id, limit)
+        return jsonify({"status": "ok", **result})
+    except Exception:
+        logger.exception("Catalog indexer batch failed")
+        return jsonify({"status": "error", "message": "Не удалось выполнить пакет индексации"}), 500
 
 
 @app.get("/api/catalog/admin/incoming-media")
@@ -2915,6 +3166,9 @@ def tg_webhook():
         logger.exception("Could not save incoming Telegram media")
         reply_to_uploader("❌ Не удалось сохранить запись в медиатеку. Попробуй ещё раз.")
         return jsonify({"ok": True})
+
+    if media_type == "tg_audio":
+        _enqueue_catalog_audio_index(media_id)
 
     if not inserted:
         reply_to_uploader("⏭️ Эта аудиозапись уже есть в твоей личной медиатеке. Новую копию не добавлял.")
