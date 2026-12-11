@@ -40,6 +40,8 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
 
             initialize_catalog_db(db_path)
             initialize_catalog_db(db_path)  # Migration application must be idempotent.
+            backups = list(Path(folder).glob("catalog-test.before_migration_v2_*.db"))
+            self.assertEqual(len(backups), 1)
 
             with connect_catalog_db(db_path) as migrated:
                 versions = [
