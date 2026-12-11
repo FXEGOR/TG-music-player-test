@@ -2211,6 +2211,18 @@ def get_tg_media(user_id: str):
                                   ORDER BY CASE WHEN ta.role='primary' THEN 0 ELSE 1 END,
                                            ta.position, a.name COLLATE NOCASE
                              )) AS artist_names,
+                          (SELECT a.public_id
+                             FROM track_artists ta
+                             JOIN artists a ON a.id=ta.artist_id
+                            WHERE ta.track_id=t.id AND ta.role='primary'
+                              AND a.visibility_status='public' AND a.verification_status='verified'
+                            ORDER BY ta.position LIMIT 1) AS artist_public_id,
+                          (SELECT r.public_id
+                             FROM release_tracks rt
+                             JOIN releases r ON r.id=rt.release_id
+                            WHERE rt.track_id=t.id
+                              AND r.visibility_status='public' AND r.verification_status='verified'
+                            ORDER BY r.release_date DESC, r.id DESC LIMIT 1) AS release_public_id,
                           (SELECT aa.source_url
                              FROM track_artworks ta
                              JOIN artwork_assets aa ON aa.id=ta.artwork_id
@@ -2335,6 +2347,8 @@ def get_tg_media(user_id: str):
             "artist": display_artist,
             "duration": display_duration,
             "catalog_track_public_id": catalog_track_public_id,
+            "catalog_artist_public_id": (catalog_metadata or {}).get("artist_public_id"),
+            "catalog_release_public_id": (catalog_metadata or {}).get("release_public_id"),
             "file_id": row["file_id"],  # Legacy field; not used in stream URLs.
             "cover": cover_small,  # Backward-compatible small-cover field.
             "cover_small": cover_small,
