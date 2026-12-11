@@ -35,6 +35,7 @@ from backend.catalog_db import connect_catalog_db
 from backend.user_media import delete_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_indexer import MAX_INDEX_AUDIO_BYTES, extract_audio_metadata, group_release_candidates
+from backend.catalog_index_builder import build_catalog_entities_from_metadata
 from backend.catalog_index_queue import (
     catalog_indexer_status,
     claim_next_catalog_index_job,
@@ -994,6 +995,9 @@ def process_catalog_index_batch(actor_telegram_id: str, limit: int = 1) -> Dict[
             )
             with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
                 complete_catalog_index_job(catalog_conn, media_id, metadata)
+                entities = build_catalog_entities_from_metadata(
+                    catalog_conn, media_id, metadata
+                )
             processed += 1
             results.append({
                 "media_id": media_id,
@@ -1002,6 +1006,10 @@ def process_catalog_index_batch(actor_telegram_id: str, limit: int = 1) -> Dict[
                 "artist": metadata.get("album_artist") or metadata.get("artist"),
                 "album": metadata.get("album"),
                 "confidence": metadata.get("index_confidence"),
+                "entity_build_status": entities.get("status"),
+                "artist_public_id": entities.get("artist_public_id"),
+                "release_public_id": entities.get("release_public_id"),
+                "track_public_id": entities.get("track_public_id"),
             })
         except ValueError as exc:
             with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
