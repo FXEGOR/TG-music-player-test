@@ -415,6 +415,15 @@ def create_catalog_admin_blueprint(
                 return _json_error("Неизвестная видимость карточки исполнителя")
             if visibility_status == "public" and verification_status != "verified":
                 return _json_error("Публично опубликовать можно только проверенного исполнителя")
+            image_url = _text(data.get("image_url"), max_length=2000)
+            if image_url:
+                image_url = _https_url(image_url)
+            image_rights = _text(data.get("image_rights_status") or "unknown")
+            if image_rights not in ARTWORK_RIGHTS_STATUSES:
+                return _json_error("Неизвестный статус прав на изображение")
+            external_ids = data.get("external_ids", [])
+            if not isinstance(external_ids, list) or len(external_ids) > 20:
+                return _json_error("external_ids должен быть списком до 20 элементов")
             public_id = str(uuid.uuid4())
             with connect() as conn:
                 cursor = conn.execute(
@@ -427,6 +436,32 @@ def create_catalog_admin_blueprint(
                 _record_edit(conn, "artist", artist_id, "name", None, name, str(g.telegram_user_id))
                 if description:
                     _record_edit(conn, "artist", artist_id, "description", None, description, str(g.telegram_user_id))
+                if image_url:
+                    artwork_id = int(conn.execute(
+                        "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, ?)",
+                        (str(uuid.uuid4()), image_url, image_rights),
+                    ).lastrowid)
+                    conn.execute(
+                        "INSERT INTO artist_images (artist_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
+                        (artist_id, artwork_id),
+                    )
+                for item in external_ids:
+                    if not isinstance(item, dict):
+                        continue
+                    provider = _text(item.get("provider"), required=True, max_length=80)
+                    external_id = _text(item.get("external_id"), required=True, max_length=200)
+                    external_url = _text(item.get("external_url"), max_length=2000)
+                    if external_url:
+                        external_url = _https_url(external_url)
+                    match_status = _text(item.get("match_status") or "confirmed")
+                    if match_status not in {"suggested", "confirmed", "rejected"}:
+                        return _json_error("Некорректный статус внешней ссылки")
+                    conn.execute(
+                        """INSERT INTO artist_external_ids
+                           (artist_id, provider, external_id, external_url, match_status)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (artist_id, provider, external_id, external_url, match_status),
+                    )
             return jsonify({"status": "ok", "id": artist_id, "public_id": public_id}), 201
         except (ValueError, TypeError) as exc:
             return _json_error(str(exc))
