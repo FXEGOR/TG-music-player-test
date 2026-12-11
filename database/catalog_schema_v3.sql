@@ -23,6 +23,12 @@ CREATE TABLE IF NOT EXISTS catalog_index_results (
     metadata_json       TEXT NOT NULL,
     confidence          REAL NOT NULL DEFAULT 0
                         CHECK (confidence >= 0 AND confidence <= 1),
+    artist_public_id    TEXT,
+    release_public_id   TEXT,
+    track_public_id     TEXT,
+    entity_build_status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (entity_build_status IN ('pending','created','matched','track_only','needs_review','failed')),
+    entity_build_error  TEXT,
     created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
