@@ -2227,6 +2227,40 @@ function fxBuildGlobalSearchResults(query) {
     return results;
 }
 
+function isTrackInPersonalMedia(track) {
+    if (!track) return false;
+    return (Array.isArray(tracks) ? tracks : []).some(function(item) {
+        return item && item.type !== 'note' && trackIdentity(item) === trackIdentity(track);
+    });
+}
+
+function addTrackToPersonalMedia(track) {
+    if (!track || track.type === 'note' || isTrackInPersonalMedia(track)) return false;
+
+    var copy = Object.assign({}, track);
+    copy.pl = 'all';
+    copy.addedAt = Date.now();
+    copy.updatedAt = copy.addedAt;
+
+    // Telegram stream URLs expire. Keep only the stable media ID and resolve a
+    // fresh, permission-checked URL when the saved track is played.
+    if (copy.type === 'tg_audio' || copy.type === 'tg_video' || copy.type === 'fx_incoming') {
+        delete copy.url;
+    }
+    if (copy.type === 'fx_incoming') {
+        copy.incomingMediaId = copy.incomingMediaId || copy.id;
+        delete copy.file_id;
+    }
+
+    savedTracks.push(copy);
+    tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
+    saveCloudTracks();
+    scheduleServerBackup();
+    refreshCurrentMediaView(true);
+    fxHaptic('success');
+    return true;
+}
+
 function renderMediaList() {
     var box = document.getElementById('media-list');
     if (!box) return;
@@ -2350,18 +2384,19 @@ function renderMediaList() {
         }
 
         if (q) {
-            var inPlaylist = playlistNames.length > 0;
+            var inPersonalMedia = isTrackInPersonalMedia(x);
             var selectButton = document.createElement('button');
             selectButton.type = 'button';
-            selectButton.className = 'media-search-add' + (inPlaylist ? ' selected' : '');
-            selectButton.textContent = inPlaylist ? '✓' : '+';
-            selectButton.setAttribute('aria-label', inPlaylist
-                ? (fxLanguage === 'en' ? 'Manage playlists' : 'Плейлисты')
-                : (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист'));
+            selectButton.className = 'media-search-add' + (inPersonalMedia ? ' selected' : '');
+            selectButton.textContent = inPersonalMedia ? '✓' : '+';
+            selectButton.setAttribute('aria-label', inPersonalMedia
+                ? (fxLanguage === 'en' ? 'Already in Media' : 'Уже в Медиа')
+                : (fxLanguage === 'en' ? 'Add to Media' : 'Добавить в Медиа'));
             selectButton.title = selectButton.getAttribute('aria-label');
+            selectButton.setAttribute('aria-pressed', inPersonalMedia ? 'true' : 'false');
             selectButton.onclick = function(event) {
                 event.stopPropagation();
-                openSelectPlaylistModal(x);
+                if (!inPersonalMedia) addTrackToPersonalMedia(x);
             };
             d.appendChild(selectButton);
         }
