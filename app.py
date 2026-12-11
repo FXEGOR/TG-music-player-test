@@ -551,7 +551,7 @@ def lookup_collection_public_artists():
 
     names = payload.get("names") if isinstance(payload.get("names"), list) else []
     public_ids = payload.get("public_ids") if isinstance(payload.get("public_ids"), list) else []
-    if len(names) > 24 or len(public_ids) > 24:
+    if len(names) > 240 or len(public_ids) > 240:
         return jsonify({"status": "error", "message": "Слишком много исполнителей"}), 400
 
     try:
