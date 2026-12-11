@@ -2,7 +2,7 @@
 import sqlite3
 import unittest
 
-from backend.catalog_public_entities import get_public_artist, get_public_release
+from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases
 
 
 class PublicCatalogEntitiesTests(unittest.TestCase):
@@ -117,6 +117,15 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.conn.execute("INSERT INTO artwork_assets VALUES (2,'https://img.example/unknown.jpg','unknown')")
         self.conn.execute("INSERT INTO artist_images VALUES (1,1,1,0)")
         self.conn.execute("INSERT INTO release_artworks VALUES (10,2,1,0)")
+        self.conn.execute("INSERT INTO artwork_assets VALUES (3,'https://img.example/release-licensed.jpg','licensed')")
+        self.conn.execute("INSERT INTO release_artworks VALUES (10,3,1,1)")
+        self.conn.execute(
+            """INSERT INTO releases
+               (id,public_id,title,release_type,release_date,date_precision,
+                verification_status,visibility_status)
+               VALUES (12,'release-review','Черновик','single','2026-04-01','day',
+                       'needs_review','public')"""
+        )
         self.conn.execute("INSERT INTO track_artworks VALUES (20,1,1,0)")
         self.conn.execute(
             "INSERT INTO audio_sources VALUES (1,20,'PRIVATE_TELEGRAM_FILE_ID','personal','FX Personal Media')"
@@ -139,6 +148,19 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
     def test_private_or_unknown_artist_is_not_public(self):
         self.assertIsNone(get_public_artist(self.conn, "artist-private"))
         self.assertIsNone(get_public_artist(self.conn, "missing"))
+
+    def test_public_release_listing_returns_only_verified_public_metadata(self):
+        items = list_public_releases(self.conn, limit=16)
+        self.assertEqual([item["public_id"] for item in items], ["release-public"])
+        item = items[0]
+        self.assertEqual(item["title"], "Первый релиз")
+        self.assertEqual(item["artist_name"], "Станция Метро")
+        self.assertEqual(item["artist_public_id"], "artist-public")
+        self.assertEqual(item["artwork_url"], "https://img.example/release-licensed.jpg")
+        self.assertEqual(item["track_count"], 1)
+        self.assertNotIn("telegram_file_id", item)
+        self.assertNotIn("audio_sources", item)
+        self.assertNotIn("rights_status", item)
 
     def test_public_release_contains_ordered_public_tracks_and_artist_link(self):
         release = get_public_release(self.conn, "release-public")
