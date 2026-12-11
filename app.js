@@ -1391,7 +1391,7 @@ function loadHomeFollowedArtists(forceRefresh) {
 
 function openHomeCatalogArtist(publicId) {
     if (!publicId) return;
-    switchTab('media');
+    switchTab('media', { skipMediaRefresh: true });
     fxCatalogReturnTab = 'home';
     openFxCatalogArtist(publicId);
 }
@@ -1538,12 +1538,12 @@ function loadHomeReleases(forceRefresh) {
 
 function openHomeCatalogRelease(publicId) {
     if (!publicId) return;
-    switchTab('media');
+    switchTab('media', { skipMediaRefresh: true });
     fxCatalogReturnTab = 'home';
     openFxCatalogRelease(publicId);
 }
 
-function switchTab(tab) {
+function switchTab(tab, options) {
     var now = Date.now();
     if (fxLastNavPress === tab && now - fxLastNavPressAt <= 420) {
         fxLastNavPress = '';
@@ -1575,7 +1575,7 @@ function switchTab(tab) {
         backToMainMedia();
         // Catalog Admin may have changed canonical metadata while this app was open.
         // Refresh the personal library whenever the user returns to Media.
-        loadTgMedia(true);
+        if (!(options && options.skipMediaRefresh)) loadTgMedia(true);
     }
     if (tab === 'settings') renderProfile();
 
