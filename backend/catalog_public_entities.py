@@ -386,7 +386,7 @@ def lookup_public_collection_artists(
     for value in names or []:
         label = str(value or "").strip()[:160]
         key = label.casefold()
-        if label and key not in seen_names and len(clean_names) < 24:
+        if label and key not in seen_names and len(clean_names) < 240:
             seen_names.add(key)
             clean_names.append(label)
 
@@ -394,7 +394,7 @@ def lookup_public_collection_artists(
     seen_ids = set()
     for value in public_ids or []:
         public_id = str(value or "").strip()[:100]
-        if public_id and public_id not in seen_ids and len(clean_ids) < 24:
+        if public_id and public_id not in seen_ids and len(clean_ids) < 240:
             seen_ids.add(public_id)
             clean_ids.append(public_id)
 
