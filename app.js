@@ -2629,8 +2629,34 @@ function fxCatalogTrackCard(track, position, releasePublicId) {
     main.className = 'fx-catalog-row-main';
     var title = fxCatalogCreateText('div', 'fx-catalog-row-title',
         (position ? String(position) + '. ' : '') + catalogTrack.title);
-    var meta = fxCatalogCreateText('div', 'fx-catalog-row-meta',
-        [catalogTrack.artist, track.version_label, track.release_title].filter(Boolean).join(' · '));
+    var meta = document.createElement('div');
+    meta.className = 'fx-catalog-row-meta';
+    if (catalogTrack.artist) {
+        if (catalogTrack.catalogArtistPublicId) {
+            var artistLink = fxCatalogCreateText('button', 'fx-catalog-nav-action', catalogTrack.artist);
+            artistLink.type = 'button';
+            artistLink.addEventListener('click', function(event) {
+                event.stopPropagation();
+                openFxCatalogArtist(catalogTrack.catalogArtistPublicId);
+            });
+            meta.appendChild(artistLink);
+        } else {
+            meta.appendChild(document.createTextNode(catalogTrack.artist));
+        }
+    }
+    if (track.version_label) {
+        meta.appendChild(document.createTextNode((catalogTrack.artist ? ' · ' : '') + track.version_label));
+    }
+    if (catalogTrack.releaseTitle && catalogTrack.catalogReleasePublicId) {
+        var releaseLink = fxCatalogCreateText('button', 'fx-catalog-nav-action', catalogTrack.releaseTitle);
+        releaseLink.type = 'button';
+        releaseLink.addEventListener('click', function(event) {
+            event.stopPropagation();
+            openFxCatalogRelease(catalogTrack.catalogReleasePublicId);
+        });
+        meta.appendChild(document.createTextNode(' · '));
+        meta.appendChild(releaseLink);
+    }
     main.append(title, meta);
     row.appendChild(main);
 
