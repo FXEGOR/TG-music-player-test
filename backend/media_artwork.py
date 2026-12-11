@@ -162,3 +162,157 @@ def extract_embedded_cover(audio_bytes: bytes) -> Optional[Dict[str, Any]]:
     except Exception:
         # Damaged tags or unusual container metadata must not break playback.
         return None
+
+
+def _first_tag_value(tags, *keys: str) -> Optional[str]:
+    """Return a short, clean text value from Mutagen's easy tag mapping."""
+    if tags is None:
+        return None
+    for key in keys:
+        try:
+            value = tags.get(key)
+        except (AttributeError, TypeError):
+            return None
+        if isinstance(value, (list, tuple)):
+            value = next((item for item in value if item not in (None, "")), None)
+        if value is None:
+            continue
+        if isinstance(value, bytes):
+            try:
+                value = value.decode("utf-8", errors="replace")
+            except Exception:
+                continue
+        text = " ".join(str(value).replace("\x00", " ").split()).strip()
+        if text:
+            return text[:500]
+    return None
+
+
+def _tag_number_pair(value: Optional[str]) -> Dict[str, Optional[int]]:
+    """Parse common 'track/total' and 'disc/total' tag formats."""
+    import re
+
+    if not value:
+        return {"number": None, "total": None}
+    match = re.match(r"^\s*(\d+)(?:\s*[/\\]\s*(\d+))?", str(value))
+    if not match:
+        return {"number": None, "total": None}
+    try:
+        number = int(match.group(1))
+        total = int(match.group(2)) if match.group(2) else None
+    except (TypeError, ValueError, OverflowError):
+        return {"number": None, "total": None}
+    return {
+        "number": number if number > 0 else None,
+        "total": total if total and total > 0 else None,
+    }
+
+
+def extract_audio_metadata(audio_bytes: bytes) -> Optional[Dict[str, Any]]:
+    """Extract canonical catalogue candidates from embedded audio tags.
+
+    This reads metadata only; it does not create catalogue records, publish
+    audio files, or change any owner's personal media rows. Callers can use the
+    result to enqueue a conservative catalogue indexing job.
+    """
+    if not audio_bytes or MutagenFile is None:
+        return None
+
+    try:
+        audio = MutagenFile(BytesIO(audio_bytes), easy=True)
+        if audio is None:
+            return None
+
+        tags = getattr(audio, "tags", None)
+        info = getattr(audio, "info", None)
+
+        title = _first_tag_value(tags, "title")
+        artist = _first_tag_value(tags, "artist", "artists", "performer")
+        album_artist = _first_tag_value(
+            tags, "albumartist", "album_artist", "album artists", "band"
+        )
+        album = _first_tag_value(tags, "album")
+        date = _first_tag_value(tags, "date", "originaldate", "year")
+        genre_values = []
+        if tags is not None:
+            for key in ("genre", "genres"):
+                try:
+                    raw = tags.get(key)
+                except (AttributeError, TypeError):
+                    raw = None
+                if raw is None:
+                    continue
+                candidates = raw if isinstance(raw, (list, tuple)) else [raw]
+                for candidate in candidates:
+                    value = _first_tag_value({key: candidate}, key)
+                    if value and value not in genre_values:
+                        genre_values.append(value[:100])
+        track = _tag_number_pair(_first_tag_value(tags, "tracknumber", "track"))
+        disc = _tag_number_pair(_first_tag_value(tags, "discnumber", "disc"))
+        isrc = _first_tag_value(tags, "isrc")
+        label = _first_tag_value(tags, "organization", "label", "publisher")
+        composer = _first_tag_value(tags, "composer")
+        comment = _first_tag_value(tags, "comment", "description")
+
+        date_year = None
+        if date:
+            import re
+            match = re.search(r"(?<!\d)(\d{4})(?!\d)", date)
+            if match:
+                try:
+                    date_year = int(match.group(1))
+                except ValueError:
+                    date_year = None
+
+        duration_ms = None
+        bitrate_kbps = None
+        sample_rate_hz = None
+        try:
+            length = float(getattr(info, "length", 0) or 0)
+            if length > 0:
+                duration_ms = int(round(length * 1000))
+        except (TypeError, ValueError, OverflowError):
+            pass
+        try:
+            bitrate = int(getattr(info, "bitrate", 0) or 0)
+            if bitrate > 0:
+                bitrate_kbps = int(round(bitrate / 1000))
+        except (TypeError, ValueError, OverflowError):
+            pass
+        try:
+            sample_rate = int(getattr(info, "sample_rate", 0) or 0)
+            if sample_rate > 0:
+                sample_rate_hz = sample_rate
+        except (TypeError, ValueError, OverflowError):
+            pass
+
+        result = {
+            "title": title,
+            "artist": artist,
+            "album_artist": album_artist,
+            "primary_artist": album_artist or artist,
+            "album": album,
+            "date": date,
+            "year": date_year,
+            "genres": genre_values[:8],
+            "track_number": track["number"],
+            "track_total": track["total"],
+            "disc_number": disc["number"],
+            "disc_total": disc["total"],
+            "isrc": isrc,
+            "label": label,
+            "composer": composer,
+            "comment": comment,
+            "duration_ms": duration_ms,
+            "bitrate_kbps": bitrate_kbps,
+            "sample_rate_hz": sample_rate_hz,
+            "file_size_bytes": len(audio_bytes),
+        }
+
+        # Do not let an empty/untagged file masquerade as a catalogue candidate.
+        if not any(result.get(key) for key in ("title", "artist", "album", "album_artist")):
+            return None
+        return result
+    except Exception:
+        # Damaged or unusual metadata must not interrupt playback or intake.
+        return None
