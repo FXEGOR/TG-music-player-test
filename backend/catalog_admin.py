@@ -605,7 +605,8 @@ def create_catalog_admin_blueprint(
                         )
 
                 if external_update:
-                    conn.execute("DELETE FROM artist_external_ids WHERE artist_id=?", (row["id"],))
+                    # Add/update submitted identifiers without deleting other
+                    # confirmed links that the compact admin form does not show.
                     for item in external_ids:
                         if not isinstance(item, dict):
                             continue
@@ -620,7 +621,11 @@ def create_catalog_admin_blueprint(
                         conn.execute(
                             """INSERT INTO artist_external_ids
                                (artist_id, provider, external_id, external_url, match_status)
-                               VALUES (?, ?, ?, ?, ?)""",
+                               VALUES (?, ?, ?, ?, ?)
+                               ON CONFLICT(provider, external_id) DO UPDATE SET
+                                   artist_id=excluded.artist_id,
+                                   external_url=excluded.external_url,
+                                   match_status=excluded.match_status""",
                             (row["id"], provider, external_id, external_url, match_status),
                         )
             return jsonify({"status": "ok", "public_id": public_id})
