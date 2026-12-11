@@ -2319,8 +2319,10 @@ function isTrackInPersonalMedia(track) {
     // A metadata-only catalog card is considered saved when the queried item
     // is also that card. It must not block adding a real audio source later.
     if (track.type === 'fx_catalog' && track.catalogTrackId) {
+        // Any exact source already linked to this card counts as saved; for
+        // real incoming/audio tracks the metadata-only placeholder does not.
         return (Array.isArray(tracks) ? tracks : []).some(function(item) {
-            return item && item.type === 'fx_catalog' &&
+            return item && item.type !== 'note' &&
                 String(item.catalogTrackId || '') === String(track.catalogTrackId);
         });
     }
