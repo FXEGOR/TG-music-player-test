@@ -43,6 +43,23 @@
         .home-card img { width: 100%; aspect-ratio: 1/1; border-radius: 8px; object-fit: cover; margin-bottom: 8px; }
         .home-card .h-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .home-card .h-sub { font-size: 10px; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .home-page { padding-bottom: 20px; }
+        .home-intro { padding: 18px; margin: 4px 0 22px; border: 1px solid var(--border); border-radius: 18px; background: linear-gradient(135deg, var(--bg-card), var(--bg-body)); }
+        .home-intro-kicker { color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .14em; }
+        .home-intro h3 { margin: 8px 0 6px; font-size: 21px; line-height: 1.2; }
+        .home-intro p { margin: 0; color: var(--text-sub); font-size: 13px; line-height: 1.5; }
+        .home-shortcuts { display: flex; gap: 8px; margin-top: 15px; }
+        .home-shortcut { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-body); color: var(--text-main); font-size: 12px; font-weight: 650; cursor: pointer; }
+        .home-shortcut span { color: var(--accent); font-size: 16px; }
+        .home-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+        .home-section-heading .home-title { margin: 0; }
+        .home-section-caption { color: var(--text-sub); font-size: 10px; text-align: right; }
+        .home-empty-state { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 13px; border: 1px dashed var(--border); border-radius: 14px; background: var(--bg-card); }
+        .home-empty-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: 12px; background: var(--bg-body); color: var(--accent); font-size: 21px; }
+        .home-empty-copy { min-width: 0; }
+        .home-empty-title { font-size: 13px; font-weight: 650; }
+        .home-empty-description { margin-top: 3px; color: var(--text-sub); font-size: 11px; line-height: 1.4; }
+        @media (max-width: 360px) { .home-intro { padding: 15px; } .home-intro h3 { font-size: 19px; } .home-shortcut { padding: 9px 8px; font-size: 11px; } .home-section-caption { display: none; } }
 
         /* Медиа и Заметки */
         .vmp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
@@ -364,7 +381,62 @@
     <div id="err-box" style="display:none; background:#600; color:#fff; padding:10px; border-radius:10px; margin-bottom:12px; font-size:12px;"></div>
     <script>window.onerror = function(m, u, l) { if (m === 'Script error.' && l === 0) return; var b = document.getElementById('err-box'); b.style.display = 'block'; b.innerText = 'Ошибка: ' + m + ' (строка ' + l + ')'; };</script>
 
-        <!-- МЕДИА -->
+        <!-- ГЛАВНОЕ -->
+    <main id="tab-home" class="home-page" style="display:none;" aria-label="Главное">
+        <section class="home-intro">
+            <div class="home-intro-kicker">FX · DISCOVERY</div>
+            <h3>Музыка открывается здесь</h3>
+            <p>Новые релизы, публикации любимых авторов и музыкальные новости — в одном месте.</p>
+            <div class="home-shortcuts">
+                <button type="button" class="home-shortcut" onclick="switchTab('notes')">Моя коллекция <span>→</span></button>
+                <button type="button" class="home-shortcut" onclick="switchTab('media')">Моё Медиа <span>→</span></button>
+            </div>
+        </section>
+
+        <section class="home-section" aria-labelledby="home-releases-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-releases-title">Новые релизы</h3>
+                <span class="home-section-caption">Альбомы и синглы</span>
+            </div>
+            <div class="home-empty-state">
+                <div class="home-empty-icon">♫</div>
+                <div class="home-empty-copy">
+                    <div class="home-empty-title">Здесь появятся новые релизы</div>
+                    <div class="home-empty-description">Альбомы и синглы исполнителей, за которыми вы решите следить.</div>
+                </div>
+            </div>
+        </section>
+
+        <section class="home-section" aria-labelledby="home-videos-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-videos-title">Новые видео</h3>
+                <span class="home-section-caption">YouTube, VK и другие площадки</span>
+            </div>
+            <div class="home-empty-state">
+                <div class="home-empty-icon">▷</div>
+                <div class="home-empty-copy">
+                    <div class="home-empty-title">Обновления авторов будут здесь</div>
+                    <div class="home-empty-description">Новые видео и публикации каналов, которые вы добавите в отслеживание.</div>
+                </div>
+            </div>
+        </section>
+
+        <section class="home-section" aria-labelledby="home-feed-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-feed-title">Музыкальная лента</h3>
+                <span class="home-section-caption">Подборки и новости FX</span>
+            </div>
+            <div class="home-empty-state">
+                <div class="home-empty-icon">✦</div>
+                <div class="home-empty-copy">
+                    <div class="home-empty-title">Лента пока готовит свою сцену</div>
+                    <div class="home-empty-description">Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- МЕДИА -->
     <div id="tab-media" style="display:none;">
         
         <!-- ШАПКА ПОДСТРАНИЦЫ (Стрелочка назад + Заголовок) -->
@@ -458,7 +530,7 @@
                 <button class="seg-btn" id="th-amoled" onclick="setTheme('amoled')">AMOLED · чёрный</button>
             </div></div>
             <div class="settings-subsection"><p class="settings-subtitle">Стартовый экран</p><div class="seg-row">
-                <button class="seg-btn" id="st-media" onclick="setStartTab('home')">Главное</button>
+                <button class="seg-btn" id="st-home" onclick="setStartTab('home')">Главное</button>
                 <button class="seg-btn" id="st-notes" onclick="setStartTab('collection')">Коллекция</button>
                 <button class="seg-btn" id="st-playlists" onclick="setStartTab('playlists')">Плейлисты</button>
                 <button class="seg-btn" id="st-account" onclick="setStartTab('account')">Аккаунт</button>
@@ -509,6 +581,7 @@
 
     <!-- НИЖНЕЕ МЕНЮ -->
     <div class="tab-bar">
+        <button class="tab-item" id="nav-home" onclick="switchTab('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg><span>Главное</span></button>
         <button class="tab-item" id="nav-notes" onclick="switchTab('notes')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M10 13h6M10 17h6"/></svg><span>Коллекция</span></button>
         <button class="tab-item" id="nav-media" onclick="switchTab('media')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16l14-8z"/></svg><span>Медиа</span></button>
         <button class="tab-item" id="nav-settings" onclick="switchTab('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.6 2.8-.2-.1a1.7 1.7 0 0 0-1.9.2l-.2.1h-3.2l-.1-.2a1.7 1.7 0 0 0-1.5-1.1l-.2-.1-1.6-2.8.1-.2a1.7 1.7 0 0 0-.3-1.8l-.1-.2v-3.2l.2-.1a1.7 1.7 0 0 0 .2-1.9l-.1-.2 1.6-2.8.2.1a1.7 1.7 0 0 0 1.8-.3l.2-.1h3.2l.1.2a1.7 1.7 0 0 0 1.9.2l.2-.1 1.6 2.8-.1.2a1.7 1.7 0 0 0 .3 1.8l.1.2v3.2z"/></svg><span>Настройки</span></button>
