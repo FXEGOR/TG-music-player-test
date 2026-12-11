@@ -37,7 +37,7 @@ from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
-from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases
+from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -539,6 +539,32 @@ def get_public_catalog_artist(public_id: str):
     except Exception:
         logger.exception("Public artist card request failed")
         return jsonify({"status": "error", "message": "Не удалось открыть карточку исполнителя"}), 500
+
+
+@app.post("/api/catalog/collection-artists")
+@require_telegram_user
+def lookup_collection_public_artists():
+    """Resolve the current user's Collection artists to public FX cards."""
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "message": "Некорректный запрос"}), 400
+
+    names = payload.get("names") if isinstance(payload.get("names"), list) else []
+    public_ids = payload.get("public_ids") if isinstance(payload.get("public_ids"), list) else []
+    if len(names) > 24 or len(public_ids) > 24:
+        return jsonify({"status": "error", "message": "Слишком много исполнителей"}), 400
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            items = lookup_public_collection_artists(
+                catalog_conn, names=names, public_ids=public_ids, releases_per_artist=3
+            )
+        response = jsonify({"status": "ok", "items": items})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except Exception:
+        logger.exception("Collection artist lookup failed")
+        return jsonify({"status": "error", "message": "Не удалось найти исполнителей в каталоге"}), 500
 
 
 @app.get("/api/catalog/releases")
