@@ -61,6 +61,26 @@
         .media-search-add { width:27px; height:27px; flex:0 0 27px; border:1.5px solid var(--text-sub); border-radius:50%; padding:0; display:inline-flex; align-items:center; justify-content:center; background:transparent; color:var(--text-sub); font-size:17px; line-height:1; font-weight:700; cursor:pointer; }
         .media-search-add.selected { background:var(--accent); border-color:var(--accent); color:#000; }
         .media-search-origin { color:var(--text-sub); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .fx-catalog-page { padding:10px 0 28px; }
+        .fx-catalog-hero { display:flex; flex-direction:column; align-items:center; text-align:center; gap:9px; padding:16px 10px 22px; }
+        .fx-catalog-hero img { width:min(190px,58vw); aspect-ratio:1/1; object-fit:cover; border-radius:16px; background:var(--bg-card); box-shadow:0 12px 30px rgba(0,0,0,.24); }
+        .fx-catalog-hero h2 { margin:3px 0 0; font-size:23px; line-height:1.2; }
+        .fx-catalog-subtitle { color:var(--text-sub); font-size:12px; }
+        .fx-catalog-description { color:var(--text-sub); font-size:13px; line-height:1.5; text-align:left; width:100%; }
+        .fx-catalog-section { margin:14px 0 20px; }
+        .fx-catalog-section h3 { margin:0 0 9px; font-size:16px; }
+        .fx-catalog-row { display:flex; align-items:center; gap:10px; width:100%; min-width:0; padding:9px; margin:0 0 7px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:12px; text-align:left; }
+        .fx-catalog-row img { width:52px; height:52px; flex:0 0 52px; border-radius:8px; object-fit:cover; background:var(--bg-body); }
+        .fx-catalog-row-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
+        .fx-catalog-row-title { font-size:13px; font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .fx-catalog-row-meta { color:var(--text-sub); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .fx-catalog-row-action { flex:0 0 auto; border:1px solid var(--border); border-radius:50%; width:30px; height:30px; padding:0; display:grid; place-items:center; background:transparent; color:var(--text-main); }
+        .fx-catalog-row-action.added { background:var(--accent); border-color:var(--accent); color:#000; }
+        .fx-catalog-pill { display:inline-flex; margin:3px; padding:6px 10px; border:1px solid var(--border); border-radius:18px; background:var(--bg-card); color:var(--text-main); font-size:11px; }
+        .fx-catalog-links { display:flex; flex-wrap:wrap; gap:7px; }
+        .fx-catalog-links a { color:var(--accent); font-size:12px; text-decoration:none; padding:6px 9px; border:1px solid var(--border); border-radius:9px; }
+        .fx-catalog-empty { padding:14px 10px; color:var(--text-sub); font-size:12px; text-align:center; border:1px dashed var(--border); border-radius:12px; }
+        .fx-catalog-nav-action { background:none; border:0; padding:0; color:var(--accent); font-size:12px; text-align:left; cursor:pointer; }
         .items-list.grid-view .track-item { flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 110px; }
         .items-list.grid-view .note-cover-img { width: 100%; height: auto; aspect-ratio: 1 / 1; border-radius: 8px; margin-bottom: 8px; object-fit: cover; }
         .items-list.grid-view .track-item { padding: 10px; box-sizing: border-box; }
@@ -726,8 +746,11 @@
             <button class="modal-action-btn" onclick="taAddToPlaylist()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg> Добавить в плейлист
             </button>
-            <button class="modal-action-btn" onclick="taGoToArtist()">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg> Перейти к артисту
+            <button class="modal-action-btn" id="ta-go-artist" onclick="taGoToArtist()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg> Перейти к исполнителю
+            </button>
+            <button class="modal-action-btn" id="ta-go-release" onclick="taGoToRelease()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6"/></svg> Перейти к релизу
             </button>
            <button class="modal-action-btn" style="color:#ef4444;" onclick="taDeleteTrack()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg><span id="ta-delete-track-label">Удалить трек</span>
