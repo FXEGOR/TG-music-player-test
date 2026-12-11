@@ -62,7 +62,7 @@ def _public_track_rows(conn, where_sql: str, params: tuple) -> List[Dict[str, An
                   JOIN artists a ON a.id=ta.artist_id
                  WHERE ta.track_id=t.id AND ta.role='primary'
                    AND a.visibility_status='public'
-                   AND (a.(verification_status='verified' OR metadata_origin='audio_tags') OR a.metadata_origin='audio_tags')
+                   AND (a.verification_status='verified' OR a.metadata_origin='audio_tags')
                  ORDER BY ta.position, a.name COLLATE NOCASE
                  LIMIT 1
             ) AS primary_artist_public_id,
@@ -88,19 +88,19 @@ def _public_track_rows(conn, where_sql: str, params: tuple) -> List[Dict[str, An
                 SELECT r.public_id FROM release_tracks rt
                 JOIN releases r ON r.id=rt.release_id
                 WHERE rt.track_id=t.id AND r.visibility_status='public'
-                  AND (r.(verification_status='verified' OR metadata_origin='audio_tags') OR r.metadata_origin='audio_tags')
+                  AND (r.verification_status='verified' OR r.metadata_origin='audio_tags')
                 ORDER BY r.release_date DESC, r.id DESC LIMIT 1
             ) AS release_public_id,
             (
                 SELECT r.title FROM release_tracks rt
                 JOIN releases r ON r.id=rt.release_id
                 WHERE rt.track_id=t.id AND r.visibility_status='public'
-                  AND (r.(verification_status='verified' OR metadata_origin='audio_tags') OR r.metadata_origin='audio_tags')
+                  AND (r.verification_status='verified' OR r.metadata_origin='audio_tags')
                 ORDER BY r.release_date DESC, r.id DESC LIMIT 1
             ) AS release_title
           FROM tracks t
          WHERE t.visibility_status='public'
-           AND (t.(verification_status='verified' OR metadata_origin='audio_tags') OR t.metadata_origin='audio_tags')
+           AND (t.verification_status='verified' OR t.metadata_origin='audio_tags')
            AND {where_sql}
          ORDER BY t.title COLLATE NOCASE, t.id
         """,
@@ -142,7 +142,7 @@ def get_public_artist(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]:
                         SELECT COUNT(*) FROM release_tracks rt2
                         JOIN tracks t2 ON t2.id=rt2.track_id
                         WHERE rt2.release_id=r.id AND t2.visibility_status='public'
-                          AND (t2.(verification_status='verified' OR metadata_origin='audio_tags') OR t2.metadata_origin='audio_tags')
+                          AND (t2.verification_status='verified' OR t2.metadata_origin='audio_tags')
                       ) AS track_count,
                       (
                         SELECT aa.source_url FROM release_artworks ra2
@@ -154,7 +154,7 @@ def get_public_artist(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]:
                         LIMIT 1
                       ) AS artwork_url
                  FROM releases r
-                WHERE r.visibility_status='public' AND (r.(verification_status='verified' OR metadata_origin='audio_tags') OR r.metadata_origin='audio_tags')
+                WHERE r.visibility_status='public' AND (r.verification_status='verified' OR r.metadata_origin='audio_tags')
                   AND (
                     EXISTS (SELECT 1 FROM release_artists ra
                              WHERE ra.release_id=r.id AND ra.artist_id=?)
@@ -202,7 +202,7 @@ def get_public_release(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]
     artist_rows = catalog_conn.execute(
         """SELECT DISTINCT a.public_id, a.name, a.artist_type, a.metadata_origin, a.verification_status,
                   CASE WHEN a.visibility_status='public'
-                         AND (a.(verification_status='verified' OR metadata_origin='audio_tags') OR a.metadata_origin='audio_tags')
+                         AND (a.verification_status='verified' OR a.metadata_origin='audio_tags')
                        THEN a.public_id ELSE NULL END AS card_public_id,
                   MIN(ra.position) AS position
              FROM artists a
@@ -248,7 +248,7 @@ def get_public_release(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]
                       JOIN artists a ON a.id=ta.artist_id
                      WHERE ta.track_id=t.id AND ta.role='primary'
                        AND a.visibility_status='public'
-                       AND (a.(verification_status='verified' OR metadata_origin='audio_tags') OR a.metadata_origin='audio_tags')
+                       AND (a.verification_status='verified' OR a.metadata_origin='audio_tags')
                      ORDER BY ta.position LIMIT 1
                   ) AS primary_artist_public_id,
                   (
@@ -264,7 +264,7 @@ def get_public_release(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]
              JOIN tracks t ON t.id=rt.track_id
             WHERE rt.release_id=?
               AND t.visibility_status='public'
-              AND (t.(verification_status='verified' OR metadata_origin='audio_tags') OR t.metadata_origin='audio_tags')
+              AND (t.verification_status='verified' OR t.metadata_origin='audio_tags')
             ORDER BY rt.disc_number, rt.track_number, rt.id""",
         (release_id,),
     ).fetchall()
@@ -320,7 +320,7 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
                       JOIN artists a ON a.id=ra.artist_id
                      WHERE ra.release_id=r.id
                        AND a.visibility_status='public'
-                       AND (a.(verification_status='verified' OR metadata_origin='audio_tags') OR a.metadata_origin='audio_tags')
+                       AND (a.verification_status='verified' OR a.metadata_origin='audio_tags')
                      ORDER BY CASE WHEN ra.role='primary' THEN 0 ELSE 1 END,
                               ra.position, a.name COLLATE NOCASE
                      LIMIT 1
@@ -332,7 +332,7 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
                       JOIN artists a ON a.id=ta.artist_id
                      WHERE rt.release_id=r.id
                        AND a.visibility_status='public'
-                       AND (a.(verification_status='verified' OR metadata_origin='audio_tags') OR a.metadata_origin='audio_tags')
+                       AND (a.verification_status='verified' OR a.metadata_origin='audio_tags')
                      ORDER BY CASE WHEN ta.role='primary' THEN 0 ELSE 1 END,
                               ta.position, a.name COLLATE NOCASE
                      LIMIT 1
@@ -354,11 +354,11 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
                   JOIN tracks t ON t.id=rt.track_id
                  WHERE rt.release_id=r.id
                    AND t.visibility_status='public'
-                   AND (t.(verification_status='verified' OR metadata_origin='audio_tags') OR t.metadata_origin='audio_tags')
+                   AND (t.verification_status='verified' OR t.metadata_origin='audio_tags')
             ) AS track_count
           FROM releases r
          WHERE r.visibility_status='public'
-           AND (r.(verification_status='verified' OR metadata_origin='audio_tags') OR r.metadata_origin='audio_tags')
+           AND (r.verification_status='verified' OR r.metadata_origin='audio_tags')
          ORDER BY
            CASE WHEN r.release_date IS NULL OR TRIM(r.release_date)='' THEN 1 ELSE 0 END,
            r.release_date DESC,
@@ -441,7 +441,7 @@ def lookup_public_collection_artists(
                ) AS image_url
           FROM artists a
          WHERE a.visibility_status='public'
-           AND (a.(verification_status='verified' OR metadata_origin='audio_tags') OR a.metadata_origin='audio_tags')
+           AND (a.verification_status='verified' OR a.metadata_origin='audio_tags')
            AND ({})
          ORDER BY a.name COLLATE NOCASE, a.id
         """.format(" OR ".join(clauses)),
@@ -493,11 +493,11 @@ def lookup_public_collection_artists(
                        JOIN tracks t2 ON t2.id=rt2.track_id
                       WHERE rt2.release_id=r.id
                         AND t2.visibility_status='public'
-                        AND (t2.(verification_status='verified' OR metadata_origin='audio_tags') OR t2.metadata_origin='audio_tags')
+                        AND (t2.verification_status='verified' OR t2.metadata_origin='audio_tags')
                    ) AS track_count
               FROM releases r
              WHERE r.visibility_status='public'
-               AND (r.(verification_status='verified' OR metadata_origin='audio_tags') OR r.metadata_origin='audio_tags')
+               AND (r.verification_status='verified' OR r.metadata_origin='audio_tags')
                AND (
                     EXISTS (
                         SELECT 1 FROM release_artists ra
