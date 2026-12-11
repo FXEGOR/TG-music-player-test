@@ -117,8 +117,6 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.conn.execute("INSERT INTO artwork_assets VALUES (2,'https://img.example/unknown.jpg','unknown')")
         self.conn.execute("INSERT INTO artist_images VALUES (1,1,1,0)")
         self.conn.execute("INSERT INTO release_artworks VALUES (10,2,1,0)")
-        self.conn.execute("INSERT INTO artwork_assets VALUES (3,'https://img.example/release-licensed.jpg','licensed')")
-        self.conn.execute("INSERT INTO release_artworks VALUES (10,3,1,1)")
         self.conn.execute(
             """INSERT INTO releases
                (id,public_id,title,release_type,release_date,date_precision,
@@ -150,6 +148,8 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.assertIsNone(get_public_artist(self.conn, "missing"))
 
     def test_public_release_listing_returns_only_verified_public_metadata(self):
+        self.conn.execute("INSERT INTO artwork_assets VALUES (3,'https://img.example/release-licensed.jpg','licensed')")
+        self.conn.execute("INSERT INTO release_artworks VALUES (10,3,1,1)")
         items = list_public_releases(self.conn, limit=16)
         self.assertEqual([item["public_id"] for item in items], ["release-public"])
         item = items[0]
