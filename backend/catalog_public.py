@@ -103,13 +103,13 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
          WHERE t.visibility_status='public'
            AND t.verification_status='verified'
            AND (
-                fx_casefold(t.title) LIKE ? ESCAPE '\\'
+                fx_casefold(t.title) LIKE ? ESCAPE '\'
                 OR EXISTS (
                     SELECT 1
                       FROM track_artists ta
                       JOIN artists a ON a.id=ta.artist_id
                      WHERE ta.track_id=t.id
-                       AND fx_casefold(a.name) LIKE ? ESCAPE '\\'
+                       AND fx_casefold(a.name) LIKE ? ESCAPE '\'
                 )
                 OR EXISTS (
                     SELECT 1
@@ -118,11 +118,11 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
                      WHERE rt.track_id=t.id
                        AND r.visibility_status='public'
                        AND r.verification_status='verified'
-                       AND fx_casefold(r.title) LIKE ? ESCAPE '\\'
+                       AND fx_casefold(r.title) LIKE ? ESCAPE '\'
                 )
            )
          ORDER BY
-           CASE WHEN fx_casefold(t.title) LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END,
+           CASE WHEN fx_casefold(t.title) LIKE ? ESCAPE '\' THEN 0 ELSE 1 END,
            t.title COLLATE NOCASE,
            t.id
          LIMIT ?
