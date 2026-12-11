@@ -106,7 +106,7 @@ var FX_EN_TRANSLATIONS = {
     "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min.",
     "Добавить следующим":"Play next",
     "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
-    "Главное":"Home","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
+    "Главное":"Home","Музыка открывается здесь":"Music starts here","Новые релизы":"New releases","Альбомы и синглы":"Albums and singles","Здесь появятся новые релизы":"New releases will appear here","Альбомы и синглы исполнителей, за которыми вы решите следить.":"Albums and singles from artists you choose to follow.","Новые видео":"New videos","YouTube, VK и другие площадки":"YouTube, VK and other platforms","Обновления авторов будут здесь":"Creator updates will appear here","Новые видео и публикации каналов, которые вы добавите в отслеживание.":"New videos and posts from channels you follow.","Музыкальная лента":"Music feed","Подборки и новости FX":"FX picks and news","Лента пока готовит свою сцену":"The feed is getting ready","Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.":"Music news, playlists and editorial features will appear here.","Моя коллекция":"My Collection","Моё Медиа":"My Media","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
     "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
     "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links",
     "Результаты поиска":"Search results","Ищем новые поступления…":"Searching incoming tracks…","Поиск поступлений временно недоступен.":"Incoming search is temporarily unavailable.","В плейлисте:":"In playlists:","Поступление":"Incoming","В каталоге FX":"In FX Catalog"
@@ -365,7 +365,7 @@ var FX_COLLECTION_CLOUD_CHUNK_PREFIX = 'fx_collection_v2_';
 var fxCollectionCloudWriteSequence = 0;
 var fxCollectionCloudWriteTail = Promise.resolve();
 
-var activeTab = 'media', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = localStorage.getItem('fx_collection_grid') !== '0', idx = 0, repeatMode = 0;
+var activeTab = 'home', currentPl = 'all', browseList = [], currentList = [], noteFilter = 'all', noteGrid = localStorage.getItem('fx_collection_grid') !== '0', idx = 0, repeatMode = 0;
 var DUAL_QUEUE_STORAGE_KEY = 'fx_dual_queues_v1';
 var activeQueueSlot = 0;
 var queueSlots = loadDualQueueState();
@@ -1193,7 +1193,7 @@ function switchTab(tab) {
 
     activeTab = tab;
     document.getElementById('page-title').style.display = 'block';
-    var tabs = ['media', 'notes', 'settings'];
+    var tabs = ['home', 'notes', 'media', 'settings'];
     tabs.forEach(function(t) {
         var el = document.getElementById('tab-' + t);
         if (el) el.style.display = (t === tab) ? 'block' : 'none';
@@ -1209,9 +1209,9 @@ function switchTab(tab) {
     }
     if (tab === 'settings') renderProfile();
 
-    var titles = { media: 'Медиа', notes: 'Коллекция', settings: 'Настройки' };
+    var titles = { home: 'Главное', media: 'Медиа', notes: 'Коллекция', settings: 'Настройки' };
     document.getElementById('page-title').innerText = titles[tab] || 'FXMusic';
-    document.getElementById('header-btns').style.display = (tab === 'settings') ? 'none' : 'flex';
+    document.getElementById('header-btns').style.display = (tab === 'settings' || tab === 'home') ? 'none' : 'flex';
     document.getElementById('search-wrap').classList.remove('open');
     document.getElementById('search-input').value = '';
 
@@ -1391,9 +1391,11 @@ function openConfiguredStartTab(tab) {
     tab = normalizeStartTab(tab);
     if (tab === 'collection') switchTab('notes');
     else if (tab === 'account') switchTab('settings');
-    else {
+    else if (tab === 'playlists') {
         switchTab('media');
-        if (tab === 'playlists') selectMediaSection('playlists', fxLanguage === 'en' ? 'Playlists' : 'Плейлисты');
+        selectMediaSection('playlists', fxLanguage === 'en' ? 'Playlists' : 'Плейлисты');
+    } else {
+        switchTab('home');
     }
 }
 function setDefaultLinkSvc(svc) {
@@ -1423,7 +1425,7 @@ function fillNoteLink(svc) {
 
 function updateStartButtons(tab) {
     tab = normalizeStartTab(tab);
-    var ids = { home:'st-media', collection:'st-notes', playlists:'st-playlists', account:'st-account' };
+    var ids = { home:'st-home', collection:'st-notes', playlists:'st-playlists', account:'st-account' };
     Object.keys(ids).forEach(function(key) {
         var button = document.getElementById(ids[key]);
         if (button) button.classList.toggle('active', key === tab);
