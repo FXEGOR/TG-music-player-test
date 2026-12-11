@@ -693,6 +693,9 @@ def create_catalog_admin_blueprint(
             disambiguation = _text(data.get("disambiguation"), max_length=300)
             raw_artists = data.get("artist_ids", [])
             raw_tracks = data.get("tracks", [])
+            external_ids = data.get("external_ids", [])
+            if not isinstance(external_ids, list) or len(external_ids) > 20:
+                return _json_error("external_ids должен быть списком до 20 элементов")
             artwork_url = _text(data.get("artwork_url"), max_length=2000)
             if artwork_url:
                 artwork_url = _https_url(artwork_url)
@@ -735,6 +738,23 @@ def create_catalog_admin_blueprint(
                         "INSERT INTO release_artworks (release_id,artwork_id,is_primary,manually_set) VALUES (?,?,1,1)",
                         (release_id,artwork_id),
                     )
+                for item in external_ids:
+                    if not isinstance(item, dict):
+                        continue
+                    provider = _text(item.get("provider"), required=True, max_length=80)
+                    external_id = _text(item.get("external_id"), required=True, max_length=200)
+                    external_url = _text(item.get("external_url"), max_length=2000)
+                    if external_url:
+                        external_url = _https_url(external_url)
+                    match_status = _text(item.get("match_status") or "confirmed")
+                    if match_status not in {"suggested", "confirmed", "rejected"}:
+                        return _json_error("Некорректный статус внешнего ID релиза")
+                    conn.execute(
+                        """INSERT INTO release_external_ids
+                           (release_id,provider,external_id,external_url,match_status)
+                           VALUES (?,?,?,?,?)""",
+                        (release_id,provider,external_id,external_url,match_status),
+                    )
                 _record_edit(conn,"release",release_id,"title",None,title,str(g.telegram_user_id))
             return jsonify({"status":"ok","id":release_id,"public_id":public_id}),201
         except (ValueError, TypeError) as exc:
@@ -772,6 +792,13 @@ def create_catalog_admin_blueprint(
                                   rt.track_title_override
                            FROM release_tracks rt JOIN tracks t ON t.id=rt.track_id
                            WHERE rt.release_id=? ORDER BY rt.disc_number,rt.track_number,rt.id""",
+                        (row["id"],)
+                    ).fetchall()
+                ]
+                release["external_ids"]=[
+                    dict(item) for item in conn.execute(
+                        """SELECT provider,external_id,external_url,match_status
+                           FROM release_external_ids WHERE release_id=? ORDER BY provider COLLATE NOCASE""",
                         (row["id"],)
                     ).fetchall()
                 ]
@@ -821,6 +848,10 @@ def create_catalog_admin_blueprint(
 
             artist_update="artist_ids" in data
             track_update="tracks" in data
+            external_update="external_ids" in data
+            external_ids=data.get("external_ids") if external_update else []
+            if external_update and (not isinstance(external_ids,list) or len(external_ids)>20):
+                return _json_error("external_ids должен быть списком до 20 элементов")
             image_update="artwork_url" in data
             artwork_url=_text(data.get("artwork_url"),max_length=2000) if image_update else None
             if artwork_url:
@@ -875,6 +906,31 @@ def create_catalog_admin_blueprint(
                                (release_id,track_id,disc_number,track_number,track_title_override)
                                VALUES (?,?,?,?,?)""",
                             (row["id"],item["id"],item["disc_number"],item["track_number"],item["track_title_override"])
+                        )
+
+                if external_update:
+                    # Add/update submitted identifiers without deleting IDs
+                    # that are not displayed in the compact release editor.
+                    for item in external_ids:
+                        if not isinstance(item, dict):
+                            continue
+                        provider = _text(item.get("provider"), required=True, max_length=80)
+                        external_id = _text(item.get("external_id"), required=True, max_length=200)
+                        external_url = _text(item.get("external_url"), max_length=2000)
+                        if external_url:
+                            external_url = _https_url(external_url)
+                        match_status = _text(item.get("match_status") or "confirmed")
+                        if match_status not in {"suggested", "confirmed", "rejected"}:
+                            return _json_error("Некорректный статус внешнего ID релиза")
+                        conn.execute(
+                            """INSERT INTO release_external_ids
+                               (release_id,provider,external_id,external_url,match_status)
+                               VALUES (?,?,?,?,?)
+                               ON CONFLICT(provider,external_id) DO UPDATE SET
+                                   release_id=excluded.release_id,
+                                   external_url=excluded.external_url,
+                                   match_status=excluded.match_status""",
+                            (row["id"],provider,external_id,external_url,match_status),
                         )
 
                 if image_update:
