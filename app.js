@@ -2457,6 +2457,17 @@ function renderMediaList() {
         var meta = document.createElement('span');
         meta.textContent = trackMetaText(x);
         meta.style.cssText = 'font-size:11px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        if (x.catalogArtistPublicId) {
+            meta.style.cursor = 'pointer';
+            meta.style.textDecoration = 'underline';
+            meta.style.textDecorationStyle = 'dotted';
+            meta.setAttribute('role', 'link');
+            meta.setAttribute('aria-label', (fxLanguage === 'en' ? 'Open artist card: ' : 'Открыть карточку исполнителя: ') + x.artist);
+            meta.addEventListener('click', function(event) {
+                event.stopPropagation();
+                openFxCatalogArtist(x.catalogArtistPublicId);
+            });
+        }
         textWrap.appendChild(meta);
 
         var originText = '';
@@ -2840,6 +2851,32 @@ function backToMainMedia() {
 }
 
 function backFromMediaSubpage() {
+    if (fxCatalogPage) {
+        if (fxCatalogPageStack.length) {
+            fxCatalogPage = fxCatalogPageStack.pop();
+            currentPl = 'catalog-entity';
+            renderFxCatalogEntityPage();
+            return;
+        }
+        var previousSection = fxCatalogReturnSection || 'all';
+        fxCatalogPage = null;
+        fxCatalogPageStack = [];
+        fxCatalogReturnSection = null;
+        var openedPlaylist = userPlaylists.find(function(pl) {
+            return String(pl.id) === String(previousSection);
+        });
+        if (openedPlaylist) {
+            selectMediaSection(openedPlaylist.id, openedPlaylist.name || 'Плейлист');
+        } else if (previousSection === 'recent') {
+            selectMediaSection('recent', fxLanguage === 'en' ? 'Recently played' : 'Недавно прослушано');
+        } else if (previousSection === 'playlists') {
+            selectMediaSection('playlists', fxLanguage === 'en' ? 'Playlists' : 'Плейлисты');
+        } else {
+            selectMediaSection('all', fxLanguage === 'en' ? 'All tracks' : 'Все треки');
+        }
+        return;
+    }
+
     var openedPlaylist = userPlaylists.find(function(pl) {
         return String(pl.id) === String(currentPl);
     });
@@ -2851,6 +2888,11 @@ function backFromMediaSubpage() {
 }
 
 function selectMediaSection(id, name) {
+    if (id !== 'catalog-entity') {
+        fxCatalogPage = null;
+        fxCatalogPageStack = [];
+        fxCatalogReturnSection = null;
+    }
     currentPl = id;
     var box = document.getElementById('media-list'); 
     if(box) box.innerHTML = '';
@@ -2895,6 +2937,10 @@ function selectMediaSection(id, name) {
 }
 
 function refreshCurrentMediaView(rebuildPlaylistDetails) {
+    if (fxCatalogPage || currentPl === 'catalog-entity') {
+        renderFxCatalogEntityPage();
+        return;
+    }
     if (currentPl === 'all') {
         browseList = tracks.filter(function(x) { return x && x.type !== 'note'; });
         renderMediaList();
@@ -5380,6 +5426,11 @@ function openTrackActions(track, sourceList, sourceIndex, context) {
     document.getElementById('ta-cover').src = track.cover || defaultCover;
     document.getElementById('ta-title').textContent = cleanName(track.title);
     document.getElementById('ta-artist').textContent = track.artist || 'Исполнитель';
+    var artistAction = document.getElementById('ta-go-artist');
+    var releaseAction = document.getElementById('ta-go-release');
+    if (artistAction) artistAction.disabled = !track.catalogArtistPublicId;
+    if (releaseAction) releaseAction.disabled = !track.catalogReleasePublicId;
+
 
     var deleteLabel = document.getElementById('ta-delete-track-label');
     var deleteAction = deleteLabel ? deleteLabel.closest('button') : null;
@@ -5448,12 +5499,27 @@ var trackToAddToPlaylist = null;
 
 
 function taGoToArtist() {
-    if (!currentActionTrack) return;
-    var artist = currentActionTrack.artist || cleanName(currentActionTrack.title);
-    var query = encodeURIComponent(artist);
-    // Открываем поиск в ВК по умолчанию (можно потом сделать выбор сервиса)
-    window.open('https://vk.com/audio?q=' + query, '_blank');
+    var publicId = currentActionTrack && currentActionTrack.catalogArtistPublicId;
+    if (!publicId) {
+        alert(fxLanguage === 'en'
+            ? 'An FX artist card is not linked to this track yet.'
+            : 'Карточка исполнителя FX ещё не привязана к этому треку.');
+        return;
+    }
     closeTrackActions();
+    openFxCatalogArtist(publicId);
+}
+
+function taGoToRelease() {
+    var publicId = currentActionTrack && currentActionTrack.catalogReleasePublicId;
+    if (!publicId) {
+        alert(fxLanguage === 'en'
+            ? 'An FX release card is not linked to this track yet.'
+            : 'Карточка релиза FX ещё не привязана к этому треку.');
+        return;
+    }
+    closeTrackActions();
+    openFxCatalogRelease(publicId);
 }
 
 function taDeleteTrack() {
