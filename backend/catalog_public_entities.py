@@ -270,3 +270,100 @@ def get_public_release(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]
     ).fetchall()
     release["tracks"] = [dict(track) for track in tracks]
     return release
+
+
+def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any]]:
+    """List recent published releases for public discovery surfaces.
+
+    Only explicitly public, editorially verified releases are included. Cover
+    URLs are exposed only for HTTPS artwork marked licensed or public domain.
+    Track counts include only tracks that are also public and verified.
+    """
+    try:
+        result_limit = max(1, min(int(limit), 30))
+    except (TypeError, ValueError, OverflowError):
+        result_limit = 16
+
+    rows = catalog_conn.execute(
+        """
+        SELECT
+            r.public_id,
+            r.title,
+            r.release_type,
+            r.release_date,
+            COALESCE(
+                (
+                    SELECT a.name
+                      FROM release_artists ra
+                      JOIN artists a ON a.id=ra.artist_id
+                     WHERE ra.release_id=r.id
+                     ORDER BY CASE WHEN ra.role='primary' THEN 0 ELSE 1 END,
+                              ra.position, a.name COLLATE NOCASE
+                     LIMIT 1
+                ),
+                (
+                    SELECT a.name
+                      FROM release_tracks rt
+                      JOIN track_artists ta ON ta.track_id=rt.track_id
+                      JOIN artists a ON a.id=ta.artist_id
+                     WHERE rt.release_id=r.id
+                     ORDER BY CASE WHEN ta.role='primary' THEN 0 ELSE 1 END,
+                              ta.position, a.name COLLATE NOCASE
+                     LIMIT 1
+                )
+            ) AS artist_name,
+            COALESCE(
+                (
+                    SELECT a.public_id
+                      FROM release_artists ra
+                      JOIN artists a ON a.id=ra.artist_id
+                     WHERE ra.release_id=r.id
+                       AND a.visibility_status='public'
+                       AND a.verification_status='verified'
+                     ORDER BY CASE WHEN ra.role='primary' THEN 0 ELSE 1 END,
+                              ra.position, a.name COLLATE NOCASE
+                     LIMIT 1
+                ),
+                (
+                    SELECT a.public_id
+                      FROM release_tracks rt
+                      JOIN track_artists ta ON ta.track_id=rt.track_id
+                      JOIN artists a ON a.id=ta.artist_id
+                     WHERE rt.release_id=r.id
+                       AND a.visibility_status='public'
+                       AND a.verification_status='verified'
+                     ORDER BY CASE WHEN ta.role='primary' THEN 0 ELSE 1 END,
+                              ta.position, a.name COLLATE NOCASE
+                     LIMIT 1
+                )
+            ) AS artist_public_id,
+            (
+                SELECT aa.source_url
+                  FROM release_artworks ra
+                  JOIN artwork_assets aa ON aa.id=ra.artwork_id
+                 WHERE ra.release_id=r.id
+                   AND aa.rights_status IN ('licensed','public_domain')
+                   AND aa.source_url LIKE 'https://%'
+                 ORDER BY ra.is_primary DESC, ra.position, ra.artwork_id DESC
+                 LIMIT 1
+            ) AS artwork_url,
+            (
+                SELECT COUNT(*)
+                  FROM release_tracks rt
+                  JOIN tracks t ON t.id=rt.track_id
+                 WHERE rt.release_id=r.id
+                   AND t.visibility_status='public'
+                   AND t.verification_status='verified'
+            ) AS track_count
+          FROM releases r
+         WHERE r.visibility_status='public'
+           AND r.verification_status='verified'
+         ORDER BY
+           CASE WHEN r.release_date IS NULL OR TRIM(r.release_date)='' THEN 1 ELSE 0 END,
+           r.release_date DESC,
+           r.id DESC
+         LIMIT ?
+        """,
+        (result_limit,),
+    ).fetchall()
+    return [dict(row) for row in rows]
