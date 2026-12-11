@@ -149,6 +149,7 @@ def get_public_artist(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]:
                         JOIN artwork_assets aa ON aa.id=ra2.artwork_id
                         WHERE ra2.release_id=r.id
                           AND aa.rights_status IN ('licensed','public_domain')
+                          AND aa.source_url LIKE 'https://%'
                         ORDER BY ra2.is_primary DESC, ra2.position, ra2.artwork_id DESC
                         LIMIT 1
                       ) AS artwork_url
