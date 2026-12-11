@@ -425,6 +425,11 @@ def create_catalog_admin_blueprint(
             status_value = _text(data.get("verification_status") or "draft")
             if status_value not in TRACK_STATUSES:
                 return _json_error("Неизвестный статус проверки")
+            visibility_status = _text(data.get("visibility_status") or "private")
+            if visibility_status not in {"private", "public"}:
+                return _json_error("Неизвестный режим видимости")
+            if visibility_status == "public" and status_value != "verified":
+                return _json_error("Публично опубликовать можно только проверенный трек")
             artists_update = "artists" in data
             raw_artists = data.get("artists") if artists_update else None
             if artists_update and not isinstance(raw_artists, list):
@@ -453,9 +458,11 @@ def create_catalog_admin_blueprint(
                         return _json_error("Один из жанров не найден")
                 cursor = conn.execute(
                     """INSERT INTO tracks
-                       (public_id, title, version_label, version_type, duration_ms, notes, verification_status)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (public_id, title, version_label, version_type, duration_ms, notes, status_value),
+                       (public_id, title, version_label, version_type, duration_ms, notes,
+                        verification_status, visibility_status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (public_id, title, version_label, version_type, duration_ms, notes,
+                     status_value, visibility_status),
                 )
                 track_id = int(cursor.lastrowid)
                 if artists_update:
@@ -570,6 +577,20 @@ def create_catalog_admin_blueprint(
                     if value not in TRACK_STATUSES:
                         return _json_error("Неизвестный статус проверки")
                     updates["verification_status"] = value
+                if "visibility_status" in data:
+                    value = _text(data["visibility_status"])
+                    if value not in {"private", "public"}:
+                        return _json_error("Неизвестный режим видимости")
+                    updates["visibility_status"] = value
+
+                effective_verification = updates.get("verification_status", row["verification_status"])
+                effective_visibility = updates.get("visibility_status", row["visibility_status"])
+                if effective_visibility == "public" and effective_verification != "verified":
+                    if updates.get("visibility_status") == "public":
+                        return _json_error("Публично опубликовать можно только проверенный трек")
+                    # An item that is moved back into review is removed from public
+                    # search automatically, with the visibility change recorded.
+                    updates["visibility_status"] = "private"
 
                 for field, new_value in updates.items():
                     _record_edit(conn, "track", track_id, field, row[field], new_value, str(g.telegram_user_id))
