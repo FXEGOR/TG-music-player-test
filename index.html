@@ -59,6 +59,14 @@
         .home-empty-copy { min-width: 0; }
         .home-empty-title { font-size: 13px; font-weight: 650; }
         .home-empty-description { margin-top: 3px; color: var(--text-sub); font-size: 11px; line-height: 1.4; }
+        .home-release-scroll { display:flex; gap:12px; overflow-x:auto; padding:1px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; }
+        .home-release-scroll::-webkit-scrollbar { display:none; }
+        .home-release-card { flex:0 0 142px; width:142px; min-width:0; padding:8px; border:1px solid var(--border); border-radius:13px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; scroll-snap-align:start; }
+        .home-release-card img { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:9px; background:var(--bg-body); margin-bottom:8px; }
+        .home-release-card-title { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:700; }
+        .home-release-card-artist { display:block; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:11px; }
+        .home-release-card-meta { display:block; margin-top:5px; color:var(--text-sub); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .home-release-empty { flex:1 0 100%; }
         @media (max-width: 360px) { .home-intro { padding: 15px; } .home-intro h3 { font-size: 19px; } .home-shortcut { padding: 9px 8px; font-size: 11px; } .home-section-caption { display: none; } }
 
         /* Медиа и Заметки */
@@ -398,11 +406,13 @@
                 <h3 class="home-title" id="home-releases-title">Новые релизы</h3>
                 <span class="home-section-caption">Альбомы и синглы</span>
             </div>
-            <div class="home-empty-state">
-                <div class="home-empty-icon">♫</div>
-                <div class="home-empty-copy">
-                    <div class="home-empty-title">Здесь появятся новые релизы</div>
-                    <div class="home-empty-description">Альбомы и синглы исполнителей, за которыми вы решите следить.</div>
+            <div class="home-release-scroll" id="home-release-list" aria-live="polite">
+                <div class="home-empty-state">
+                    <div class="home-empty-icon">♫</div>
+                    <div class="home-empty-copy">
+                        <div class="home-empty-title">Загружаем релизы…</div>
+                        <div class="home-empty-description">Проверяем опубликованные карточки FX.</div>
+                    </div>
                 </div>
             </div>
         </section>
