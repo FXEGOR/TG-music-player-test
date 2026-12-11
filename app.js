@@ -1293,7 +1293,9 @@ function loadHomeReleases(forceRefresh) {
         );
     }
 
-    fetch(SYNC_URL.replace(/\\/$/, '') + '/api/catalog/releases?limit=16', {
+    var serverBase = SYNC_URL.charAt(SYNC_URL.length - 1) === '/'
+        ? SYNC_URL.slice(0, -1) : SYNC_URL;
+    fetch(serverBase + '/api/catalog/releases?limit=16', {
         method: 'GET',
         cache: 'no-store'
     }).then(function(response) {
@@ -1348,7 +1350,11 @@ function switchTab(tab) {
         if (navEl) navEl.classList.toggle('active', t === tab);
     });
 
-    if (tab === 'home') loadHomeReleases(false);
+    if (tab === 'home') {
+        var mainHeader = document.querySelector('.header');
+        if (mainHeader) mainHeader.style.display = 'flex';
+        loadHomeReleases(false);
+    }
 
     if (tab === 'media') {
         backToMainMedia();
