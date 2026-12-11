@@ -486,6 +486,25 @@ function isTrackPlaying(track) {
     return !!(current && trackIdentity(current) === trackIdentity(track));
 }
 
+function updateFullPlayerArtistLink(track) {
+    var artist = document.getElementById('big-artist');
+    if (!artist) return;
+    var publicId = track && track.catalogArtistPublicId ? String(track.catalogArtistPublicId) : '';
+    artist.onclick = null;
+    artist.style.cursor = publicId ? 'pointer' : '';
+    artist.style.textDecoration = publicId ? 'underline dotted' : '';
+    artist.setAttribute('role', publicId ? 'link' : 'text');
+    artist.setAttribute('aria-label', publicId
+        ? (fxLanguage === 'en' ? 'Open artist card' : 'Открыть карточку исполнителя')
+        : (fxLanguage === 'en' ? 'Artist' : 'Исполнитель'));
+    if (publicId) {
+        artist.onclick = function(event) {
+            if (event) event.stopPropagation();
+            openFxCatalogArtist(publicId);
+        };
+    }
+}
+
 function updateFullPlayerPrimaryAction(track) {
     var button = document.getElementById('fp-track-primary-action');
     if (!button) return;
@@ -572,6 +591,7 @@ function restoreLocalQueuePlayerUI() {
     if (miniArtist) miniArtist.textContent = restoredArtist;
     if (bigTitle) bigTitle.textContent = title;
     if (bigArtist) bigArtist.textContent = track.type === 'tg_video' ? restoredArtist : (track.artist || '');
+    updateFullPlayerArtistLink(track);
     updateMediaSessionMetadata(track);
 }
 
@@ -3190,6 +3210,7 @@ function playQueueTrack(i, options) {
     updateMediaSessionMetadata(x);
     document.getElementById('big-title').textContent = tc;
     document.getElementById('big-artist').textContent = x.type === 'tg_video' ? videoLabel : (x.artist || '');
+    updateFullPlayerArtistLink(x);
     var fullPlayerEl = document.getElementById('full-player');
     if (fullPlayerEl && fullPlayerEl.classList.contains('open')) resolveTelegramLargeCover(x);
     var mp = document.getElementById('mini-progress');
