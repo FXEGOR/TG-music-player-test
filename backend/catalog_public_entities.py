@@ -81,7 +81,21 @@ def _public_track_rows(conn, where_sql: str, params: tuple) -> List[Dict[str, An
                    AND aa.rights_status IN ('licensed','public_domain')
                  ORDER BY ta.is_primary DESC, ta.position, ta.artwork_id DESC
                  LIMIT 1
-            ) AS artwork_url
+            ) AS artwork_url,
+            (
+                SELECT r.public_id FROM release_tracks rt
+                JOIN releases r ON r.id=rt.release_id
+                WHERE rt.track_id=t.id AND r.visibility_status='public'
+                  AND r.verification_status='verified'
+                ORDER BY r.release_date DESC, r.id DESC LIMIT 1
+            ) AS release_public_id,
+            (
+                SELECT r.title FROM release_tracks rt
+                JOIN releases r ON r.id=rt.release_id
+                WHERE rt.track_id=t.id AND r.visibility_status='public'
+                  AND r.verification_status='verified'
+                ORDER BY r.release_date DESC, r.id DESC LIMIT 1
+            ) AS release_title
           FROM tracks t
          WHERE t.visibility_status='public'
            AND t.verification_status='verified'
