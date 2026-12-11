@@ -4883,7 +4883,9 @@ function loadTgMedia(forceRefresh) {
                         cover_small: it.cover_small || it.cover || defaultCover,
                         cover_large: it.cover_large || null,
                         cover_source: it.cover_source || '',
-                        catalogTrackId: it.catalog_track_public_id || null
+                        catalogTrackId: it.catalog_track_public_id || null,
+                        catalogArtistPublicId: it.catalog_artist_public_id || null,
+                        catalogReleasePublicId: it.catalog_release_public_id || null
                     };
                 });
                 tgMediaLastLoadedAt = Date.now();
