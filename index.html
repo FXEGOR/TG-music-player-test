@@ -67,6 +67,13 @@
         .home-release-card-artist { display:block; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:11px; }
         .home-release-card-meta { display:block; margin-top:5px; color:var(--text-sub); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .home-release-empty { flex:1 0 100%; }
+        .home-artist-scroll { display:flex; gap:13px; overflow-x:auto; padding:2px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; }
+        .home-artist-scroll::-webkit-scrollbar { display:none; }
+        .home-artist-card { flex:0 0 82px; width:82px; display:flex; flex-direction:column; align-items:center; gap:7px; padding:0; border:0; background:transparent; color:var(--text-main); text-align:center; cursor:pointer; scroll-snap-align:start; }
+        .home-artist-card img { width:68px; height:68px; border-radius:50%; object-fit:cover; background:var(--bg-card); border:2px solid var(--border); }
+        .home-artist-card.is-linked img { border-color:var(--accent); }
+        .home-artist-card-name { width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; font-weight:650; }
+        .home-artist-card-type { margin-top:-5px; color:var(--text-sub); font-size:9px; }
         @media (max-width: 360px) { .home-intro { padding: 15px; } .home-intro h3 { font-size: 19px; } .home-shortcut { padding: 9px 8px; font-size: 11px; } .home-section-caption { display: none; } }
 
         /* Медиа и Заметки */
@@ -396,13 +403,35 @@
 
         <!-- ГЛАВНОЕ -->
     <main id="tab-home" class="home-page" style="display:none;" aria-label="Главное">
-        <section class="home-intro">
-            <div class="home-intro-kicker">FX · DISCOVERY</div>
-            <h3>Музыка открывается здесь</h3>
-            <p>Новые релизы, публикации любимых авторов и музыкальные новости — в одном месте.</p>
-            <div class="home-shortcuts">
-                <button type="button" class="home-shortcut" onclick="switchTab('notes')">Моя коллекция <span>→</span></button>
-                <button type="button" class="home-shortcut" onclick="switchTab('media')">Моё Медиа <span>→</span></button>
+        <section class="home-section" aria-labelledby="home-followed-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-followed-title">Мои исполнители</h3>
+                <span class="home-section-caption">Из личной Коллекции</span>
+            </div>
+            <div class="home-artist-scroll" id="home-followed-artist-list" aria-live="polite">
+                <div class="home-empty-state home-release-empty">
+                    <div class="home-empty-icon">♫</div>
+                    <div class="home-empty-copy">
+                        <div class="home-empty-title">Загружаем исполнителей…</div>
+                        <div class="home-empty-description">Берём их из твоей Коллекции.</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="home-section" aria-labelledby="home-followed-releases-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-followed-releases-title">Новое у моих исполнителей</h3>
+                <span class="home-section-caption">Релизы из каталога FX</span>
+            </div>
+            <div class="home-release-scroll" id="home-followed-release-list" aria-live="polite">
+                <div class="home-empty-state home-release-empty">
+                    <div class="home-empty-icon">♫</div>
+                    <div class="home-empty-copy">
+                        <div class="home-empty-title">Проверяем обновления…</div>
+                        <div class="home-empty-description">Ищем опубликованные релизы твоих исполнителей.</div>
+                    </div>
+                </div>
             </div>
         </section>
 

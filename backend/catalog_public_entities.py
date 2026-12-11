@@ -367,3 +367,162 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
         (result_limit,),
     ).fetchall()
     return [dict(row) for row in rows]
+
+
+def lookup_public_collection_artists(
+    catalog_conn,
+    *,
+    names: Optional[List[str]] = None,
+    public_ids: Optional[List[str]] = None,
+    releases_per_artist: int = 3,
+) -> List[Dict[str, Any]]:
+    """Resolve a user's Collection artist labels to public FX artists.
+
+    Only explicitly public and editorially verified artists/releases are
+    returned. This lookup never reads user, Telegram-media or audio-source rows.
+    """
+    clean_names: List[str] = []
+    seen_names = set()
+    for value in names or []:
+        label = str(value or "").strip()[:160]
+        key = label.casefold()
+        if label and key not in seen_names and len(clean_names) < 240:
+            seen_names.add(key)
+            clean_names.append(label)
+
+    clean_ids: List[str] = []
+    seen_ids = set()
+    for value in public_ids or []:
+        public_id = str(value or "").strip()[:100]
+        if public_id and public_id not in seen_ids and len(clean_ids) < 240:
+            seen_ids.add(public_id)
+            clean_ids.append(public_id)
+
+    if not clean_names and not clean_ids:
+        return []
+
+    try:
+        release_limit = max(1, min(int(releases_per_artist), 5))
+    except (TypeError, ValueError, OverflowError):
+        release_limit = 3
+
+    catalog_conn.create_function(
+        "fx_casefold", 1, lambda value: str(value or "").casefold()
+    )
+    clauses = []
+    params: List[Any] = []
+    if clean_ids:
+        clauses.append("a.public_id IN ({})".format(",".join("?" for _ in clean_ids)))
+        params.extend(clean_ids)
+    if clean_names:
+        placeholders = ",".join("?" for _ in clean_names)
+        clauses.append(
+            "(fx_casefold(a.name) IN ({}) OR EXISTS ("
+            "SELECT 1 FROM artist_aliases aa WHERE aa.artist_id=a.id "
+            "AND fx_casefold(aa.alias) IN ({})))".format(placeholders, placeholders)
+        )
+        folded_names = [name.casefold() for name in clean_names]
+        params.extend(folded_names)
+        params.extend(folded_names)
+
+    rows = catalog_conn.execute(
+        """
+        SELECT a.id, a.public_id, a.name, a.artist_type,
+               (
+                 SELECT aa.source_url
+                   FROM artist_images ai
+                   JOIN artwork_assets aa ON aa.id=ai.artwork_id
+                  WHERE ai.artist_id=a.id
+                    AND aa.rights_status IN ('licensed','public_domain')
+                    AND aa.source_url LIKE 'https://%'
+                  ORDER BY ai.is_primary DESC, ai.position, ai.artwork_id DESC
+                  LIMIT 1
+               ) AS image_url
+          FROM artists a
+         WHERE a.visibility_status='public'
+           AND a.verification_status='verified'
+           AND ({})
+         ORDER BY a.name COLLATE NOCASE, a.id
+        """.format(" OR ".join(clauses)),
+        params,
+    ).fetchall()
+
+    results: List[Dict[str, Any]] = []
+    for row in rows:
+        artist_id = int(row["id"])
+        artist = {
+            "public_id": row["public_id"],
+            "name": row["name"],
+            "artist_type": row["artist_type"],
+            "image_url": row["image_url"],
+            "matched_names": [],
+            "latest_releases": [],
+        }
+
+        alias_rows = catalog_conn.execute(
+            "SELECT alias FROM artist_aliases WHERE artist_id=?",
+            (artist_id,),
+        ).fetchall()
+        known_names = {str(row["name"] or "").casefold()}
+        known_names.update(str(alias["alias"] or "").casefold() for alias in alias_rows)
+        artist["matched_names"] = [
+            name for name in clean_names if name.casefold() in known_names
+        ]
+        if artist["public_id"] in clean_ids:
+            artist["matched_public_ids"] = [artist["public_id"]]
+        else:
+            artist["matched_public_ids"] = []
+
+        release_rows = catalog_conn.execute(
+            """
+            SELECT r.public_id, r.title, r.release_type, r.release_date,
+                   (
+                     SELECT aa.source_url
+                       FROM release_artworks ra
+                       JOIN artwork_assets aa ON aa.id=ra.artwork_id
+                      WHERE ra.release_id=r.id
+                        AND aa.rights_status IN ('licensed','public_domain')
+                        AND aa.source_url LIKE 'https://%'
+                      ORDER BY ra.is_primary DESC, ra.position, ra.artwork_id DESC
+                      LIMIT 1
+                   ) AS artwork_url,
+                   (
+                     SELECT COUNT(*)
+                       FROM release_tracks rt2
+                       JOIN tracks t2 ON t2.id=rt2.track_id
+                      WHERE rt2.release_id=r.id
+                        AND t2.visibility_status='public'
+                        AND t2.verification_status='verified'
+                   ) AS track_count
+              FROM releases r
+             WHERE r.visibility_status='public'
+               AND r.verification_status='verified'
+               AND (
+                    EXISTS (
+                        SELECT 1 FROM release_artists ra
+                         WHERE ra.release_id=r.id AND ra.artist_id=?
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM release_tracks rt
+                        JOIN track_artists ta ON ta.track_id=rt.track_id
+                         WHERE rt.release_id=r.id AND ta.artist_id=?
+                    )
+               )
+             ORDER BY
+               CASE WHEN r.release_date IS NULL OR TRIM(r.release_date)='' THEN 1 ELSE 0 END,
+               r.release_date DESC, r.id DESC
+             LIMIT ?
+            """,
+            (artist_id, artist_id, release_limit),
+        ).fetchall()
+        artist["latest_releases"] = [
+            {
+                **dict(release),
+                "artist_name": row["name"],
+                "artist_public_id": row["public_id"],
+            }
+            for release in release_rows
+        ]
+        results.append(artist)
+
+    return results
