@@ -73,7 +73,7 @@ var FX_EN_TRANSLATIONS = {
     "Удалить текущий трек":"Remove current track","Поиск":"Search","Создать плейлист":"Create playlist",
     "Настроение плейлиста":"Playlist mood","Заметка или описание плейлиста (необязательно)":"Playlist note or description (optional)",
     "Карточки":"Cards","Плейлисты":"Playlists","Альбом":"Album","Сингл":"Single","Коллекция":"Collection",
-    "Главная":"Home","Артист":"Artist","Сейчас играет":"Now playing","0 треков":"0 tracks",
+    "Главная":"Home","Артист":"Artist","Сейчас играет":"Now playing","0 треков":"0 tracks","✓ Уже в Коллекции":"✓ In Collection","Связать с моей карточкой":"Link my Collection card","＋ Добавить в Коллекцию":"＋ Add to Collection",
     "Заметок: 0 • Плейлистов: 0":"Cards: 0 • Playlists: 0","Версия интерфейса: v=2.2":"Interface version: v=2.2",
     "ИНФОРМАЦИЯ О РЕЛИЗЕ":"RELEASE INFO","Жанр":"Genre","ОЦЕНКА":"RATING","СТАТУС":"STATUS",
     "В планах":"Planned","СЛУШАТЬ НА:":"LISTEN ON:","ВАША РЕЦЕНЗИЯ:":"YOUR REVIEW:",
@@ -2873,6 +2873,188 @@ function fxCatalogSection(parent, title) {
     return section;
 }
 
+function fxCatalogReleaseCollectionKind(release) {
+    return String(release && release.release_type || '').toLowerCase() === 'single'
+        ? 'single' : 'album';
+}
+
+function fxCatalogReleaseSources(release) {
+    var links = Array.isArray(release && release.external_links) ? release.external_links : [];
+    var entries = [];
+    var seen = Object.create(null);
+    links.forEach(function(link) {
+        var url = String(link && link.url || '').trim();
+        if (!/^https:\/\/\S+$/i.test(url) || seen[url.toLowerCase()]) return;
+        seen[url.toLowerCase()] = true;
+        var info = getCollectionSourceInfo(url, link.provider || '');
+        entries.push({
+            url: url,
+            provider: info ? info.id : String(link.provider || '')
+        });
+    });
+    return entries.slice(0, 4);
+}
+
+function fxFindCollectionReleaseEntry(release) {
+    if (!release || !release.public_id) return null;
+    var publicId = String(release.public_id);
+    var exact = savedTracks.find(function(item) {
+        return item && item.type === 'note' &&
+            String(item.catalogReleasePublicId || '') === publicId;
+    });
+    if (exact) return { item: exact, linked: true, sourceMatch: false };
+
+    var kind = fxCatalogReleaseCollectionKind(release);
+    var title = cleanName(release.title).trim().toLocaleLowerCase();
+    if (!title) return null;
+    var sourceUrls = fxCatalogReleaseSources(release).map(function(source) {
+        return source.url.toLowerCase();
+    });
+    if (!sourceUrls.length) return null;
+
+    var sourceMatch = savedTracks.find(function(item) {
+        if (!item || item.type !== 'note' || item.collectionType !== kind) return false;
+        if (cleanName(item.title).trim().toLocaleLowerCase() !== title) return false;
+        return getCollectionSourceEntries(item).some(function(source) {
+            return sourceUrls.indexOf(String(source.url || '').toLowerCase()) !== -1;
+        });
+    });
+    return sourceMatch ? { item: sourceMatch, linked: false, sourceMatch: true } : null;
+}
+
+function fxSaveCatalogReleaseToCollection(release) {
+    if (!release || !release.public_id) return null;
+
+    var match = fxFindCollectionReleaseEntry(release);
+    var artists = Array.isArray(release.artists) ? release.artists.filter(function(item) {
+        return item && item.name;
+    }) : [];
+    var artistNames = artists.map(function(item) { return String(item.name); }).join(', ');
+    var artistPublicIds = artists.map(function(item) {
+        return String(item.public_id || '').trim();
+    }).filter(Boolean);
+    var sources = fxCatalogReleaseSources(release);
+    var now = Date.now();
+
+    if (match && match.item) {
+        var existing = match.item;
+        existing.catalogReleasePublicId = String(release.public_id);
+        existing.catalogArtistPublicId = existing.catalogArtistPublicId ||
+            (artistPublicIds[0] || null);
+        existing.catalogArtistPublicIds = Array.from(new Set(
+            (Array.isArray(existing.catalogArtistPublicIds) ? existing.catalogArtistPublicIds : [])
+                .concat(artistPublicIds)
+        ));
+        if (!existing.artist && artistNames) existing.artist = artistNames;
+        if (!existing.cover && release.artwork_url) existing.cover = release.artwork_url;
+
+        var merged = getCollectionSourceEntries(existing).concat(sources);
+        var mergedSources = [];
+        var mergedSeen = Object.create(null);
+        merged.forEach(function(source) {
+            var url = String(source && source.url || '').trim();
+            var key = url.toLowerCase();
+            if (!url || mergedSeen[key] || mergedSources.length >= 4) return;
+            mergedSeen[key] = true;
+            var info = getCollectionSourceInfo(url, source.provider || '');
+            mergedSources.push({ url: url, provider: info ? info.id : String(source.provider || '') });
+        });
+        if (mergedSources.length) {
+            existing.sources = mergedSources;
+            existing.url = mergedSources[0].url;
+            existing.sourceProvider = mergedSources[0].provider;
+        }
+        existing.releaseDate = existing.releaseDate || release.release_date || '';
+        existing.releaseType = existing.releaseType || release.release_type || '';
+        existing.recordLabel = existing.recordLabel || release.label || '';
+        existing.updatedAt = now;
+        saveCloudTracks();
+        scheduleServerBackup();
+        tracks = tgMediaTracks.concat(myMusic, savedTracks);
+        return { item: existing, linked: true, added: false };
+    }
+
+    var collectionType = fxCatalogReleaseCollectionKind(release);
+    var item = {
+        id: now,
+        type: 'note',
+        collectionType: collectionType,
+        title: String(release.title || 'Без названия'),
+        status: 'plan',
+        score: '',
+        artist: artistNames,
+        pl: 'notes',
+        url: sources.length ? sources[0].url : '',
+        sources: sources,
+        cover: String(release.artwork_url || ''),
+        review: '',
+        sourceProvider: sources.length ? sources[0].provider : '',
+        visibility: 'private',
+        catalogReleasePublicId: String(release.public_id),
+        catalogArtistPublicId: artistPublicIds[0] || null,
+        catalogArtistPublicIds: artistPublicIds,
+        releaseDate: String(release.release_date || ''),
+        releaseType: String(release.release_type || ''),
+        recordLabel: String(release.label || ''),
+        createdAt: now,
+        updatedAt: now
+    };
+    savedTracks.unshift(item);
+    saveCloudTracks();
+    scheduleServerBackup();
+    tracks = tgMediaTracks.concat(myMusic, savedTracks);
+    return { item: item, linked: false, added: true };
+}
+
+function fxRenderReleaseCollectionAction(parent, release) {
+    var wrap = document.createElement('div');
+    wrap.className = 'fx-catalog-collection-action-wrap';
+
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'fx-catalog-collection-action';
+
+    var hint = document.createElement('div');
+    hint.className = 'fx-catalog-collection-hint';
+    hint.setAttribute('role', 'status');
+
+    function updateState(entry) {
+        if (entry && entry.item) {
+            button.disabled = !!entry.linked;
+            button.classList.toggle('added', !!entry.linked);
+            if (entry.linked) {
+                button.textContent = fxLanguage === 'en' ? '✓ In Collection' : '✓ Уже в Коллекции';
+                var state = statusMap[entry.item.status || 'plan'];
+                hint.textContent = fxLanguage === 'en'
+                    ? 'Your personal status: ' + (state ? state.label : 'Planned') + '.'
+                    : 'Ваш статус: ' + (state ? state.label : '📋 В планах') + '.';
+            } else {
+                button.textContent = fxLanguage === 'en' ? 'Link my Collection card' : 'Связать с моей карточкой';
+                hint.textContent = fxLanguage === 'en'
+                    ? 'This release is already in your Collection. Linking will preserve your status, rating and review.'
+                    : 'Этот релиз уже есть в Коллекции. Связь сохранит ваш статус, оценку и рецензию.';
+            }
+            return;
+        }
+        button.disabled = false;
+        button.classList.remove('added');
+        button.textContent = fxLanguage === 'en' ? '＋ Add to Collection' : '＋ Добавить в Коллекцию';
+        hint.textContent = fxLanguage === 'en'
+            ? 'It will be added as Planned. You can rate it later.'
+            : 'Добавится со статусом «В планах». Оценку можно поставить позже.';
+    }
+
+    updateState(fxFindCollectionReleaseEntry(release));
+    button.addEventListener('click', function() {
+        var result = fxSaveCatalogReleaseToCollection(release);
+        if (!result || !result.item) return;
+        updateState({ item: result.item, linked: true, sourceMatch: false });
+    });
+
+    wrap.append(button, hint);
+    parent.appendChild(wrap);
+}
+
 function renderFxCatalogEntityPage() {
     var box = document.getElementById('media-list');
     if (!box || !fxCatalogPage) return;
@@ -2927,6 +3109,10 @@ function renderFxCatalogEntityPage() {
         page.appendChild(description);
     }
     fxCatalogRenderLinks(page, data.external_links);
+
+    if (fxCatalogPage.type === 'release') {
+        fxRenderReleaseCollectionAction(page, data);
+    }
 
     if (fxCatalogPage.type === 'artist') {
         if (Array.isArray(data.aliases) && data.aliases.length) {
