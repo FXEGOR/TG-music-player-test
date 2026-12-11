@@ -52,6 +52,63 @@ class EmbeddedArtworkTests(unittest.TestCase):
         with patch.object(media_artwork, "MutagenFile", None):
             self.assertIsNone(media_artwork.extract_embedded_cover(b"fake audio"))
 
+    def test_extracts_common_audio_tags_and_technical_metadata(self):
+        audio = SimpleNamespace(
+            tags={
+                "title": ["Вечный двигатель"],
+                "artist": ["Oxxxymiron"],
+                "albumartist": ["Oxxxymiron"],
+                "album": ["Красота и уродство"],
+                "date": ["2021-12-01"],
+                "genre": ["Хип-хоп", "Rap"],
+                "tracknumber": ["03/14"],
+                "discnumber": ["1/2"],
+                "isrc": ["QZXXX2100001"],
+                "organization": ["Booking Machine"],
+            },
+            info=SimpleNamespace(length=183.456, bitrate=320000, sample_rate=44100),
+        )
+
+        with patch.object(media_artwork, "MutagenFile", return_value=audio):
+            result = media_artwork.extract_audio_metadata(b"fake audio bytes")
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["title"], "Вечный двигатель")
+        self.assertEqual(result["artist"], "Oxxxymiron")
+        self.assertEqual(result["album_artist"], "Oxxxymiron")
+        self.assertEqual(result["primary_artist"], "Oxxxymiron")
+        self.assertEqual(result["album"], "Красота и уродство")
+        self.assertEqual(result["year"], 2021)
+        self.assertEqual(result["genres"], ["Хип-хоп", "Rap"])
+        self.assertEqual(result["track_number"], 3)
+        self.assertEqual(result["track_total"], 14)
+        self.assertEqual(result["disc_number"], 1)
+        self.assertEqual(result["disc_total"], 2)
+        self.assertEqual(result["isrc"], "QZXXX2100001")
+        self.assertEqual(result["duration_ms"], 183456)
+        self.assertEqual(result["bitrate_kbps"], 320)
+        self.assertEqual(result["sample_rate_hz"], 44100)
+        self.assertEqual(result["file_size_bytes"], len(b"fake audio bytes"))
+
+    def test_uses_artist_when_album_artist_is_missing(self):
+        audio = SimpleNamespace(
+            tags={"title": ["Track"], "artist": ["Artist"]},
+            info=SimpleNamespace(length=0, bitrate=0, sample_rate=0),
+        )
+        with patch.object(media_artwork, "MutagenFile", return_value=audio):
+            result = media_artwork.extract_audio_metadata(b"audio")
+        self.assertEqual(result["primary_artist"], "Artist")
+        self.assertIsNone(result["album"])
+
+    def test_ignores_empty_or_untagged_files(self):
+        audio = SimpleNamespace(tags={}, info=SimpleNamespace(length=0))
+        with patch.object(media_artwork, "MutagenFile", return_value=audio):
+            self.assertIsNone(media_artwork.extract_audio_metadata(b"audio"))
+
+    def test_gracefully_skips_metadata_when_mutagen_is_missing(self):
+        with patch.object(media_artwork, "MutagenFile", None):
+            self.assertIsNone(media_artwork.extract_audio_metadata(b"audio"))
+
     def test_supports_flac_picture_objects(self):
         cover = b"\x89PNG\r\n\x1a\npicture"
         picture = SimpleNamespace(data=cover, mime="image/png", type=3)
