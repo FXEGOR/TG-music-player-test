@@ -23,6 +23,10 @@ jobs:
         run: python -m compileall -q app.py backend
       - name: Check frontend JavaScript syntax
         run: node --check app.js
+      - name: Check Catalog Admin JavaScript syntax
+        run: |
+          python -c "import re; from pathlib import Path; text=Path('catalog-admin.html').read_text(encoding='utf-8'); scripts=re.findall(r'<script(?:\\s[^>]*)?>(.*?)</script>', text, re.S); Path('/tmp/catalog-admin-inline.js').write_text(scripts[-1], encoding='utf-8')"
+          node --check /tmp/catalog-admin-inline.js
       - name: Test catalog duplicate suggestions
         run: python -m unittest discover -s tests -p 'test_catalog_intake.py' -v
       - name: Test embedded artwork extraction
@@ -37,3 +41,5 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_db_migrations.py' -v
       - name: Test public artist and release cards
         run: python -m unittest discover -s tests -p 'test_catalog_public_entities.py' -v
+      - name: Test artist and release admin flow
+        run: python -m unittest discover -s tests -p 'test_catalog_admin_entities.py' -v
