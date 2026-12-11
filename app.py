@@ -876,6 +876,16 @@ def catalog_indexer_admin_status():
             "tagged_rows_sampled": len(metadata_rows),
             "candidate_artists_sampled": artist_count,
             "candidate_releases_sampled": len(release_groups),
+            "release_candidates": [
+                {
+                    "artist": item.get("artist"),
+                    "title": item.get("title"),
+                    "year": item.get("year"),
+                    "track_count": item.get("track_count"),
+                    "confidence": item.get("confidence"),
+                }
+                for item in release_groups[:40]
+            ],
         })
     except Exception:
         logger.exception("Catalog indexer status failed")
