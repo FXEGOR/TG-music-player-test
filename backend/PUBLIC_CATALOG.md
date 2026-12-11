@@ -24,7 +24,7 @@ Search matches track title, linked artist names and published release titles. Se
 
 The response contains public catalog identifiers and selected metadata only. It never selects or returns Telegram file IDs, personal media owner IDs, stream URLs, private notes or audio-source rows.
 
-Artwork URLs are returned only when the linked artwork asset is marked `licensed` or `public_domain`. Unknown, personal or user-supplied artwork is not exposed by the public search endpoint.
+Artwork URLs are returned only when the linked artwork asset is marked `licensed` or `public_domain`. Catalog Admin has a separate artwork-rights selector; it defaults to `unknown`, so unknown, personal or merely user-supplied artwork is not exposed by the public search endpoint.
 
 ## Important separation
 
