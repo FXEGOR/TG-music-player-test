@@ -35,3 +35,5 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_public.py' -v
       - name: Test catalog schema migrations
         run: python -m unittest discover -s tests -p 'test_catalog_db_migrations.py' -v
+      - name: Test public artist and release cards
+        run: python -m unittest discover -s tests -p 'test_catalog_public_entities.py' -v
