@@ -41,6 +41,8 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
             t.version_label,
             t.version_type,
             t.duration_ms,
+            t.metadata_origin,
+            t.verification_status,
             (
                 SELECT group_concat(artist_name, ', ')
                   FROM (
@@ -66,7 +68,7 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
                   JOIN artists a ON a.id=ta.artist_id
                  WHERE ta.track_id=t.id AND ta.role='primary'
                    AND a.visibility_status='public'
-                   AND a.verification_status='verified'
+                   AND (a.verification_status='verified' OR a.metadata_origin='audio_tags')
                  ORDER BY ta.position, a.name COLLATE NOCASE
                  LIMIT 1
             ) AS primary_artist_public_id,
@@ -76,7 +78,7 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
                   JOIN releases r ON r.id=rt.release_id
                  WHERE rt.track_id=t.id
                    AND r.visibility_status='public'
-                   AND r.verification_status='verified'
+                   AND (r.verification_status='verified' OR r.metadata_origin='audio_tags')
                  ORDER BY r.release_date DESC, r.id DESC
                  LIMIT 1
             ) AS release_title,
@@ -86,7 +88,7 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
                   JOIN releases r ON r.id=rt.release_id
                  WHERE rt.track_id=t.id
                    AND r.visibility_status='public'
-                   AND r.verification_status='verified'
+                   AND (r.verification_status='verified' OR r.metadata_origin='audio_tags')
                  ORDER BY r.release_date DESC, r.id DESC
                  LIMIT 1
             ) AS release_public_id,
@@ -101,7 +103,7 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
             ) AS artwork_url
           FROM tracks t
          WHERE t.visibility_status='public'
-           AND t.verification_status='verified'
+           AND (t.verification_status='verified' OR t.metadata_origin='audio_tags')
            AND (
                 fx_casefold(t.title) LIKE ? ESCAPE '\'
                 OR EXISTS (
@@ -117,7 +119,7 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
                       JOIN releases r ON r.id=rt.release_id
                      WHERE rt.track_id=t.id
                        AND r.visibility_status='public'
-                       AND r.verification_status='verified'
+                       AND (r.verification_status='verified' OR r.metadata_origin='audio_tags')
                        AND fx_casefold(r.title) LIKE ? ESCAPE '\'
                 )
            )
