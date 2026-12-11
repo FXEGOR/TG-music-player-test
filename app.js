@@ -1196,7 +1196,7 @@ function getHomeCollectionArtists() {
         if (!key || seen[key]) return false;
         seen[key] = true;
         return true;
-    }).slice(0, 24);
+    }).slice(0, 240);
 }
 
 function renderHomeFollowedArtists(items) {
@@ -1256,27 +1256,14 @@ function renderHomeFollowedArtists(items) {
     });
 }
 
-function renderHomeFollowedReleases(items) {
+function renderHomeFollowedReleases(items, options) {
     var box = document.getElementById('home-followed-release-list');
     if (!box) return;
     box.replaceChildren();
-    if (!Array.isArray(items) || !items.length) {
-        var state = document.createElement('div');
-        state.className = 'home-empty-state home-release-empty';
-        state.innerHTML = '<div class="home-empty-icon">♫</div><div class="home-empty-copy"><div class="home-empty-title"></div><div class="home-empty-description"></div></div>';
-        state.querySelector('.home-empty-title').textContent = fxLanguage === 'en'
-            ? 'No public updates for these artists yet'
-            : 'Пока нет опубликованных обновлений';
-        state.querySelector('.home-empty-description').textContent = fxLanguage === 'en'
-            ? 'New verified releases will appear here when they are published in FX.'
-            : 'Новые проверенные релизы появятся здесь после публикации в FX.';
-        box.appendChild(state);
-        return;
-    }
-
+    var opts = options || {};
     var seen = Object.create(null);
     var flat = [];
-    items.forEach(function(artist) {
+    (Array.isArray(items) ? items : []).forEach(function(artist) {
         (artist.latest_releases || []).forEach(function(release) {
             if (!release || !release.public_id || seen[release.public_id]) return;
             seen[release.public_id] = true;
@@ -1286,6 +1273,56 @@ function renderHomeFollowedReleases(items) {
     flat.sort(function(a,b) {
         return String(b.release_date || '').localeCompare(String(a.release_date || ''));
     });
+
+    if (opts.error || opts.noArtists || !items.length || !flat.length) {
+        var title = '';
+        var description = '';
+        if (opts.error === 'auth_required') {
+            title = fxLanguage === 'en' ? 'Open FX inside Telegram' : 'Открой FX внутри Telegram';
+            description = fxLanguage === 'en'
+                ? 'Sign in through the Telegram Mini App to load your personal updates.'
+                : 'Открой мини-приложение через Telegram, чтобы загрузить персональные обновления.';
+        } else if (opts.error) {
+            title = fxLanguage === 'en' ? 'Could not load artist updates' : 'Не удалось загрузить обновления';
+            description = fxLanguage === 'en'
+                ? 'The FX catalog could not be reached. Try again.'
+                : 'Не удалось связаться с каталогом FX. Попробуй ещё раз.';
+        } else if (opts.noArtists) {
+            title = fxLanguage === 'en' ? 'Add artists to your Collection' : 'Добавь исполнителей в Коллекцию';
+            description = fxLanguage === 'en'
+                ? 'Their public releases will appear here.'
+                : 'Их новые релизы будут появляться здесь.';
+        } else if (!items.length) {
+            title = fxLanguage === 'en' ? 'No linked public artist cards yet' : 'Публичные карточки пока не связаны';
+            description = fxLanguage === 'en'
+                ? 'Your Collection stays intact. FX will show updates when an exact public artist match is available.'
+                : 'Коллекция остаётся без изменений. Обновления появятся, когда FX найдёт точное совпадение исполнителя.';
+        } else {
+            title = fxLanguage === 'en' ? 'No published releases yet' : 'Пока нет опубликованных релизов';
+            description = fxLanguage === 'en'
+                ? 'New verified releases from these artists will appear here.'
+                : 'Здесь появятся новые проверенные релизы этих исполнителей.';
+        }
+
+        var state = document.createElement('div');
+        state.className = 'home-empty-state home-release-empty';
+        state.innerHTML = '<div class="home-empty-icon">♫</div><div class="home-empty-copy"><div class="home-empty-title"></div><div class="home-empty-description"></div></div>';
+        state.querySelector('.home-empty-title').textContent = title;
+        state.querySelector('.home-empty-description').textContent = description;
+        box.appendChild(state);
+
+        if (opts.error && opts.error !== 'auth_required') {
+            var retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'home-shortcut';
+            retry.style.flex = '0 0 auto';
+            retry.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
+            retry.addEventListener('click', function() { loadHomeFollowedArtists(true); });
+            box.appendChild(retry);
+        }
+        return;
+    }
+
     renderHomeReleases(flat.slice(0, 16), 'home-followed-release-list');
 }
 
@@ -1302,7 +1339,7 @@ function loadHomeFollowedArtists(forceRefresh) {
         fxHomeFollowedArtists.releases = [];
         fxHomeFollowedArtists.signature = signature;
         fxHomeFollowedArtists.loadedAt = now;
-        renderHomeFollowedReleases([]);
+        renderHomeFollowedReleases([], { noArtists: true });
         return;
     }
     if (fxHomeFollowedArtists.loading) return;
@@ -1313,7 +1350,7 @@ function loadHomeFollowedArtists(forceRefresh) {
         return;
     }
     if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
-        renderHomeFollowedReleases([]);
+        renderHomeFollowedReleases([], { error: 'auth_required' });
         return;
     }
 
@@ -1383,7 +1420,7 @@ function loadHomeFollowedArtists(forceRefresh) {
         }));
     }).catch(function(error) {
         fxHomeFollowedArtists.error = String(error && error.message ? error.message : error);
-        renderHomeFollowedReleases([]);
+        renderHomeFollowedReleases([], { error: fxHomeFollowedArtists.error });
     }).finally(function() {
         fxHomeFollowedArtists.loading = false;
     });
