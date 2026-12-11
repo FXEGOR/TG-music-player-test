@@ -34,6 +34,7 @@ from backend.catalog_admin import create_catalog_admin_blueprint, parse_admin_id
 from backend.catalog_db import connect_catalog_db
 from backend.user_media import delete_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
+from backend.catalog_indexer import enqueue_media_for_indexing, get_indexer_status
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
@@ -493,6 +494,20 @@ app.register_blueprint(create_catalog_admin_blueprint(
 
 def _catalog_admin_is_allowed(telegram_id: str) -> bool:
     return str(telegram_id) in parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", ""))
+
+
+@app.get("/api/catalog/admin/indexer/status")
+@require_telegram_user
+def get_catalog_indexer_status():
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к управлению каталогом"}), 403
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            counts = get_indexer_status(catalog_conn)
+        return jsonify({"status": "ok", "queue": counts})
+    except Exception:
+        logger.exception("Catalog indexer status failed")
+        return jsonify({"status": "error", "message": "Не удалось прочитать очередь индексации"}), 500
 
 
 @app.get("/api/catalog/search")
@@ -2919,6 +2934,15 @@ def tg_webhook():
     if not inserted:
         reply_to_uploader("⏭️ Эта аудиозапись уже есть в твоей личной медиатеке. Новую копию не добавлял.")
         return jsonify({"ok": True, "duplicate_media": True})
+
+    if media_type == "tg_audio":
+        try:
+            with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                enqueue_media_for_indexing(catalog_conn, media_id, owner_user_id)
+        except Exception as exc:
+            # Backfill scans can recover this queue insert; accepting the upload
+            # must not depend on catalog availability.
+            logger.warning("Could not enqueue audio metadata indexing for media %s (%s)", media_id, type(exc).__name__)
 
     icon = "🎬" if media_type == "tg_video" else "🎵"
     if duplicate and duplicate.get("match_type") == "possible":
