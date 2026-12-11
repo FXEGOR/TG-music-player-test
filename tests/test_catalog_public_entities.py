@@ -14,7 +14,8 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
             CREATE TABLE artists (
                 id INTEGER PRIMARY KEY, public_id TEXT, name TEXT, artist_type TEXT,
                 disambiguation TEXT, description TEXT, country_code TEXT, begin_date TEXT,
-                end_date TEXT, verification_status TEXT, visibility_status TEXT
+                end_date TEXT, verification_status TEXT, visibility_status TEXT,
+                metadata_origin TEXT NOT NULL DEFAULT 'manual'
             );
             CREATE TABLE artist_aliases (
                 id INTEGER PRIMARY KEY, artist_id INTEGER, alias TEXT, locale TEXT, alias_type TEXT
@@ -27,7 +28,7 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
                 id INTEGER PRIMARY KEY, public_id TEXT, title TEXT, release_type TEXT,
                 release_date TEXT, date_precision TEXT, country_code TEXT, label TEXT,
                 catalog_number TEXT, disambiguation TEXT, verification_status TEXT,
-                visibility_status TEXT
+                visibility_status TEXT, metadata_origin TEXT NOT NULL DEFAULT 'manual'
             );
             CREATE TABLE release_external_ids (
                 id INTEGER PRIMARY KEY, release_id INTEGER, provider TEXT, external_id TEXT,
@@ -39,7 +40,7 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
             CREATE TABLE tracks (
                 id INTEGER PRIMARY KEY, public_id TEXT, title TEXT, version_label TEXT,
                 version_type TEXT, duration_ms INTEGER, verification_status TEXT,
-                visibility_status TEXT
+                visibility_status TEXT, metadata_origin TEXT NOT NULL DEFAULT 'manual'
             );
             CREATE TABLE track_artists (
                 track_id INTEGER, artist_id INTEGER, role TEXT, position INTEGER
@@ -142,6 +143,46 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.assertEqual([x["public_id"] for x in artist["releases"]], ["release-public"])
         self.assertEqual([x["public_id"] for x in artist["tracks"]], ["track-public"])
         self.assertNotIn("PRIVATE_TELEGRAM_FILE_ID", repr(artist))
+
+    def test_audio_tag_entities_are_visible_as_auto_collected_public_cards(self):
+        self.conn.execute(
+            """INSERT INTO artists
+               (id,public_id,name,artist_type,verification_status,visibility_status,metadata_origin)
+               VALUES (3,'artist-auto','Авто Исполнитель','person','needs_review','public','audio_tags')"""
+        )
+        self.conn.execute(
+            """INSERT INTO releases
+               (id,public_id,title,release_type,release_date,date_precision,
+                verification_status,visibility_status,metadata_origin)
+               VALUES (13,'release-auto','Авто альбом','album','2026','year',
+                       'needs_review','public','audio_tags')"""
+        )
+        self.conn.execute(
+            """INSERT INTO tracks
+               (id,public_id,title,version_type,duration_ms,verification_status,visibility_status,metadata_origin)
+               VALUES (22,'track-auto','Авто песня','original',181000,
+                       'needs_review','public','audio_tags')"""
+        )
+        self.conn.execute("INSERT INTO track_artists VALUES (22,3,'primary',0)")
+        self.conn.execute("INSERT INTO release_artists VALUES (13,3,'primary',0)")
+        self.conn.execute("INSERT INTO release_tracks VALUES (102,13,22,1,1,NULL)")
+
+        artist = get_public_artist(self.conn, "artist-auto")
+        self.assertEqual(artist["metadata_origin"], "audio_tags")
+        self.assertEqual([item["public_id"] for item in artist["releases"]], ["release-auto"])
+        self.assertEqual([item["public_id"] for item in artist["tracks"]], ["track-auto"])
+
+        release = get_public_release(self.conn, "release-auto")
+        self.assertEqual(release["metadata_origin"], "audio_tags")
+        self.assertEqual(release["verification_status"], "needs_review")
+        self.assertEqual([item["public_id"] for item in release["tracks"]], ["track-auto"])
+        listed = list_public_releases(self.conn, limit=16)
+        self.assertIn("release-auto", [item["public_id"] for item in listed])
+
+        matched = lookup_public_collection_artists(
+            self.conn, names=["Авто Исполнитель"]
+        )
+        self.assertEqual([item["public_id"] for item in matched], ["artist-auto"])
 
     def test_private_or_unknown_artist_is_not_public(self):
         self.assertIsNone(get_public_artist(self.conn, "artist-private"))

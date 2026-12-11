@@ -25,10 +25,10 @@ class CatalogDatabaseTests(unittest.TestCase):
                     ).fetchone()
                 )
                 migration = connection.execute(
-                    "SELECT version, name, checksum FROM catalog_schema_migrations"
+                    "SELECT version, name, checksum FROM catalog_schema_migrations ORDER BY version DESC LIMIT 1"
                 ).fetchone()
-                self.assertEqual(migration["version"], 1)
-                self.assertEqual(migration["name"], "catalog-core-v1")
+                self.assertEqual(migration["version"], 3)
+                self.assertEqual(migration["name"], "catalog-audio-tag-indexer-v3")
                 self.assertTrue(migration["checksum"])
 
     def test_initializer_is_idempotent(self):
