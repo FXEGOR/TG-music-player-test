@@ -510,10 +510,12 @@ def process_index_batch(
                 _finish_job(catalog_conn, job["id"], "done")
                 stats["done"] += 1
         except (sqlite3.Error, ValueError, TypeError) as exc:
-            result = _retry_job(catalog_conn, job, "catalog_error:" + type(exc).__name__)
+            detail = _clean_text(exc, max_length=150)
+            result = _retry_job(catalog_conn, job, "catalog_error:{}:{}".format(type(exc).__name__, detail))
             stats[result] += 1
         except Exception as exc:
-            result = _retry_job(catalog_conn, job, "index_error:" + type(exc).__name__)
+            detail = _clean_text(exc, max_length=150)
+            result = _retry_job(catalog_conn, job, "index_error:{}:{}".format(type(exc).__name__, detail))
             stats[result] += 1
 
     return stats
