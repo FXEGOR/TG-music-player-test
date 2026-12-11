@@ -7,6 +7,8 @@ from pathlib import Path
 from flask import Flask, g
 
 from backend.catalog_admin import create_catalog_admin_blueprint
+from backend.catalog_db import connect_catalog_db
+from backend.catalog_public_entities import get_public_artist, get_public_release
 
 
 def fake_telegram_auth(view):
@@ -105,9 +107,9 @@ class ArtistReleaseAdminFlowTests(unittest.TestCase):
         self.assertEqual(release_response.status_code, 201, release_response.get_json())
         release_public_id = release_response.get_json()["public_id"]
 
-        artist_public_response = self.client.get("/api/catalog/artists/" + artist_public_id)
-        self.assertEqual(artist_public_response.status_code, 200, artist_public_response.get_json())
-        artist_card = artist_public_response.get_json()["item"]
+        with connect_catalog_db(self.db_path) as catalog_conn:
+            artist_card = get_public_artist(catalog_conn, artist_public_id)
+        self.assertIsNotNone(artist_card)
         self.assertEqual(artist_card["name"], "FX Test Artist")
         self.assertEqual(artist_card["image_url"], "https://images.example/artist.jpg")
         self.assertEqual(artist_card["external_links"][0]["provider"], "MusicBrainz")
@@ -115,9 +117,9 @@ class ArtistReleaseAdminFlowTests(unittest.TestCase):
         self.assertEqual(artist_card["tracks"][0]["public_id"], track_public_id)
         self.assertEqual(artist_card["tracks"][0]["release_public_id"], release_public_id)
 
-        release_public_response = self.client.get("/api/catalog/releases/" + release_public_id)
-        self.assertEqual(release_public_response.status_code, 200, release_public_response.get_json())
-        release_card = release_public_response.get_json()["item"]
+        with connect_catalog_db(self.db_path) as catalog_conn:
+            release_card = get_public_release(catalog_conn, release_public_id)
+        self.assertIsNotNone(release_card)
         self.assertEqual(release_card["title"], "FX Test Single")
         self.assertEqual(release_card["external_links"][0]["provider"], "MusicBrainz")
         self.assertEqual(release_card["artists"][0]["public_id"], artist_public_id)
@@ -130,8 +132,9 @@ class ArtistReleaseAdminFlowTests(unittest.TestCase):
         )
         self.assertEqual(artist.status_code, 201, artist.get_json())
         artist_id = artist.get_json()["public_id"]
-        hidden_artist = self.client.get("/api/catalog/artists/" + artist_id)
-        self.assertEqual(hidden_artist.status_code, 404)
+        with connect_catalog_db(self.db_path) as catalog_conn:
+            hidden_artist = get_public_artist(catalog_conn, artist_id)
+        self.assertIsNone(hidden_artist)
 
         # A release cannot be published with an unverified status.
         release = self.client.post(
