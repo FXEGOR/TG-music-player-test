@@ -106,7 +106,7 @@ var FX_EN_TRANSLATIONS = {
     "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min.",
     "Добавить следующим":"Play next",
     "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
-    "Главное":"Home","Музыка открывается здесь":"Music starts here","Новые релизы":"New releases","Альбомы и синглы":"Albums and singles","Здесь появятся новые релизы":"New releases will appear here","Альбомы и синглы исполнителей, за которыми вы решите следить.":"Albums and singles from artists you choose to follow.","Новые видео":"New videos","YouTube, VK и другие площадки":"YouTube, VK and other platforms","Обновления авторов будут здесь":"Creator updates will appear here","Новые видео и публикации каналов, которые вы добавите в отслеживание.":"New videos and posts from channels you follow.","Музыкальная лента":"Music feed","Подборки и новости FX":"FX picks and news","Лента пока готовит свою сцену":"The feed is getting ready","Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.":"Music news, playlists and editorial features will appear here.","Моя коллекция":"My Collection","Моё Медиа":"My Media","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
+    "Главное":"Home","Музыка открывается здесь":"Music starts here","Загружаем релизы…":"Loading releases…","Проверяем опубликованные карточки FX.":"Checking published FX cards.","Пока нет опубликованных релизов":"No published releases yet","Здесь появятся проверенные и опубликованные карточки релизов FX.":"Published and verified FX release cards will appear here.","Каталог пока недоступен":"Catalog is not available yet","Не настроен адрес сервера FX.":"FX server URL is not configured.","Не удалось загрузить релизы":"Could not load releases","Повторить":"Try again","Без названия":"Untitled release","Исполнитель не указан":"Unknown artist","Новые релизы":"New releases","Альбомы и синглы":"Albums and singles","Здесь появятся новые релизы":"New releases will appear here","Альбомы и синглы исполнителей, за которыми вы решите следить.":"Albums and singles from artists you choose to follow.","Новые видео":"New videos","YouTube, VK и другие площадки":"YouTube, VK and other platforms","Обновления авторов будут здесь":"Creator updates will appear here","Новые видео и публикации каналов, которые вы добавите в отслеживание.":"New videos and posts from channels you follow.","Музыкальная лента":"Music feed","Подборки и новости FX":"FX picks and news","Лента пока готовит свою сцену":"The feed is getting ready","Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.":"Music news, playlists and editorial features will appear here.","Моя коллекция":"My Collection","Моё Медиа":"My Media","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
     "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
     "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links",
     "Результаты поиска":"Search results","Ищем новые поступления…":"Searching incoming tracks…","Поиск поступлений временно недоступен.":"Incoming search is temporarily unavailable.","В плейлисте:":"In playlists:","Поступление":"Incoming","В каталоге FX":"In FX Catalog"
@@ -136,6 +136,8 @@ var fxPublicCatalogSearch = { query: '', items: [], loading: false, loaded: fals
 var fxCatalogPage = null;
 var fxCatalogPageStack = [];
 var fxCatalogReturnSection = null;
+var fxCatalogReturnTab = null;
+var fxHomeReleases = { items: [], loadedAt: 0, loading: false, error: '' };
 
 function applyLanguage(lang) {
     lang = lang === 'ru' ? 'ru' : 'en';
@@ -1180,6 +1182,153 @@ function scrollAppToTop() {
     document.body.scrollTop = 0;
 }
 
+function renderHomeReleaseState(title, description, retry) {
+    var box = document.getElementById('home-release-list');
+    if (!box) return;
+    box.replaceChildren();
+    var state = document.createElement('div');
+    state.className = 'home-empty-state home-release-empty';
+    var icon = document.createElement('div');
+    icon.className = 'home-empty-icon';
+    icon.textContent = '♫';
+    var copy = document.createElement('div');
+    copy.className = 'home-empty-copy';
+    var heading = document.createElement('div');
+    heading.className = 'home-empty-title';
+    heading.textContent = title;
+    var detail = document.createElement('div');
+    detail.className = 'home-empty-description';
+    detail.textContent = description;
+    copy.append(heading, detail);
+    state.append(icon, copy);
+    box.appendChild(state);
+    if (retry) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'home-shortcut';
+        button.style.flex = '0 0 auto';
+        button.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
+        button.addEventListener('click', function() { loadHomeReleases(true); });
+        box.appendChild(button);
+    }
+}
+
+function renderHomeReleases(items) {
+    var box = document.getElementById('home-release-list');
+    if (!box) return;
+    box.replaceChildren();
+    if (!Array.isArray(items) || !items.length) {
+        renderHomeReleaseState(
+            fxLanguage === 'en' ? 'No published releases yet' : 'Пока нет опубликованных релизов',
+            fxLanguage === 'en'
+                ? 'Published and verified FX release cards will appear here.'
+                : 'Здесь появятся проверенные и опубликованные карточки релизов FX.'
+        );
+        return;
+    }
+
+    items.forEach(function(item) {
+        if (!item || !item.public_id) return;
+        var card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'home-release-card';
+        card.setAttribute('aria-label', [item.title, item.artist_name].filter(Boolean).join(' — '));
+
+        var cover = document.createElement('img');
+        cover.loading = 'lazy';
+        cover.alt = '';
+        cover.src = item.artwork_url || defaultCover;
+        cover.onerror = function() { this.onerror = null; this.src = defaultCover; };
+
+        var title = document.createElement('span');
+        title.className = 'home-release-card-title';
+        title.textContent = item.title || (fxLanguage === 'en' ? 'Untitled release' : 'Без названия');
+
+        var artist = document.createElement('span');
+        artist.className = 'home-release-card-artist';
+        artist.textContent = item.artist_name || (fxLanguage === 'en' ? 'Unknown artist' : 'Исполнитель не указан');
+
+        var typeLabels = {
+            album: fxLanguage === 'en' ? 'Album' : 'Альбом',
+            ep: 'EP',
+            single: fxLanguage === 'en' ? 'Single' : 'Сингл',
+            compilation: fxLanguage === 'en' ? 'Compilation' : 'Сборник',
+            mixtape: fxLanguage === 'en' ? 'Mixtape' : 'Микстейп',
+            soundtrack: fxLanguage === 'en' ? 'Soundtrack' : 'Саундтрек',
+            other: fxLanguage === 'en' ? 'Release' : 'Релиз'
+        };
+        var meta = document.createElement('span');
+        meta.className = 'home-release-card-meta';
+        meta.textContent = [typeLabels[item.release_type] || item.release_type || '',
+            item.release_date || '', (Number(item.track_count) || 0) + (fxLanguage === 'en' ? ' tracks' : ' треков')]
+            .filter(Boolean).join(' · ');
+
+        card.append(cover, title, artist, meta);
+        card.addEventListener('click', function() { openHomeCatalogRelease(item.public_id); });
+        box.appendChild(card);
+    });
+}
+
+function loadHomeReleases(forceRefresh) {
+    var now = Date.now();
+    if (fxHomeReleases.loading) return;
+    if (!forceRefresh && fxHomeReleases.loadedAt && now - fxHomeReleases.loadedAt < 60000) {
+        renderHomeReleases(fxHomeReleases.items);
+        return;
+    }
+    if (!SYNC_URL) {
+        renderHomeReleaseState(
+            fxLanguage === 'en' ? 'Catalog connection unavailable' : 'Каталог пока недоступен',
+            fxLanguage === 'en' ? 'Server URL is not configured.' : 'Не настроен адрес сервера FX.',
+            true
+        );
+        return;
+    }
+
+    fxHomeReleases.loading = true;
+    if (!fxHomeReleases.loadedAt) {
+        renderHomeReleaseState(
+            fxLanguage === 'en' ? 'Loading releases…' : 'Загружаем релизы…',
+            fxLanguage === 'en' ? 'Checking published FX cards.' : 'Проверяем опубликованные карточки FX.'
+        );
+    }
+
+    var serverBase = SYNC_URL.charAt(SYNC_URL.length - 1) === '/'
+        ? SYNC_URL.slice(0, -1) : SYNC_URL;
+    fetch(serverBase + '/api/catalog/releases?limit=16', {
+        method: 'GET',
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(result) {
+            if (!response.ok || !result || result.status !== 'ok' || !Array.isArray(result.items)) {
+                throw new Error((result && result.message) || ('HTTP ' + response.status));
+            }
+            return result.items;
+        });
+    }).then(function(items) {
+        fxHomeReleases.items = items;
+        fxHomeReleases.loadedAt = Date.now();
+        fxHomeReleases.error = '';
+        renderHomeReleases(items);
+    }).catch(function(error) {
+        fxHomeReleases.error = String(error && error.message ? error.message : error);
+        renderHomeReleaseState(
+            fxLanguage === 'en' ? 'Could not load releases' : 'Не удалось загрузить релизы',
+            fxHomeReleases.error,
+            true
+        );
+    }).finally(function() {
+        fxHomeReleases.loading = false;
+    });
+}
+
+function openHomeCatalogRelease(publicId) {
+    if (!publicId) return;
+    switchTab('media');
+    fxCatalogReturnTab = 'home';
+    openFxCatalogRelease(publicId);
+}
+
 function switchTab(tab) {
     var now = Date.now();
     if (fxLastNavPress === tab && now - fxLastNavPressAt <= 420) {
@@ -1200,6 +1349,12 @@ function switchTab(tab) {
         var navEl = document.getElementById('nav-' + t);
         if (navEl) navEl.classList.toggle('active', t === tab);
     });
+
+    if (tab === 'home') {
+        var mainHeader = document.querySelector('.header');
+        if (mainHeader) mainHeader.style.display = 'flex';
+        loadHomeReleases(false);
+    }
 
     if (tab === 'media') {
         backToMainMedia();
@@ -2909,9 +3064,15 @@ function backFromMediaSubpage() {
             return;
         }
         var previousSection = fxCatalogReturnSection || 'all';
+        var previousTab = fxCatalogReturnTab;
+        fxCatalogReturnTab = null;
         fxCatalogPage = null;
         fxCatalogPageStack = [];
         fxCatalogReturnSection = null;
+        if (previousTab === 'home') {
+            switchTab('home');
+            return;
+        }
         var openedPlaylist = userPlaylists.find(function(pl) {
             return String(pl.id) === String(previousSection);
         });
@@ -2939,6 +3100,7 @@ function backFromMediaSubpage() {
 
 function selectMediaSection(id, name) {
     if (id !== 'catalog-entity') {
+        fxCatalogReturnTab = null;
         fxCatalogPage = null;
         fxCatalogPageStack = [];
         fxCatalogReturnSection = null;
