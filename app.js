@@ -497,6 +497,41 @@ function updateFullPlayerPrimaryAction(track) {
     button.style.color = isIncoming ? 'var(--accent)' : 'var(--text-sub)';
 }
 
+function getLivePlaybackStateForTrack(track) {
+    var session = fxPlaybackSession;
+    if (!track || !session || session.slot !== activeQueueSlot ||
+        session.trackKey !== trackIdentity(track)) return 'paused';
+
+    if (window._fxPlaybackKind === 'tg_video') {
+        var video = document.getElementById('tg-video');
+        if (video && !video.paused && !video.ended) {
+            return video.readyState >= 2 ? 'playing' : 'buffering';
+        }
+        return 'paused';
+    }
+
+    if (window._fxPlaybackKind === 'yt') {
+        try {
+            var playerState = vkPlayerObj && typeof vkPlayerObj.getState === 'function'
+                ? vkPlayerObj.getState() : null;
+            if (playerState === 1 || playerState === 'playing') return 'playing';
+            if (playerState === 3 || playerState === 'buffering') return 'buffering';
+        } catch (e) {}
+        return 'paused';
+    }
+
+    if (audio && !audio.paused && !audio.ended) {
+        var current = audio.currentSrc || audio.src || '';
+        var expected = session.url || '';
+        try { if (current) current = new URL(current, document.baseURI).href; } catch (e) {}
+        try { if (expected) expected = new URL(expected, document.baseURI).href; } catch (e) {}
+        if (!expected || !current || expected === current) {
+            return audio.readyState >= 2 ? 'playing' : 'buffering';
+        }
+    }
+    return 'paused';
+}
+
 function restoreLocalQueuePlayerUI() {
     syncActiveQueueAliases();
     updateFullPlayerSourceLabel();
@@ -507,8 +542,17 @@ function restoreLocalQueuePlayerUI() {
     }
     var track = currentList[idx];
     if (!track) return;
-    queueSlots[activeQueueSlot].isPlaying = false;
-    queueSlots[activeQueueSlot].playbackState = 'paused';
+    var liveState = getLivePlaybackStateForTrack(track);
+    if (liveState === 'playing' || liveState === 'buffering') {
+        // Refreshing Telegram media while the Mini App is resumed must not
+        // overwrite the live media element state with a stale paused UI.
+        setPlaybackState(liveState, fxPlaybackSession);
+    } else {
+        queueSlots[activeQueueSlot].isPlaying = false;
+        queueSlots[activeQueueSlot].playbackState = 'paused';
+        updateMediaSessionPlaybackState('paused');
+        syncBtns('▶');
+    }
     var mini = document.getElementById('mini-player');
     if (mini) mini.classList.add('visible');
     applyTrackCovers(track);
@@ -526,8 +570,6 @@ function restoreLocalQueuePlayerUI() {
     if (bigTitle) bigTitle.textContent = title;
     if (bigArtist) bigArtist.textContent = track.type === 'tg_video' ? restoredArtist : (track.artist || '');
     updateMediaSessionMetadata(track);
-    updateMediaSessionPlaybackState('paused');
-    syncBtns('▶');
 }
 
 function refreshQueuedTelegramLinks() {
@@ -2204,16 +2246,18 @@ function fxBuildGlobalSearchResults(query) {
         }
         if (track.type === 'fx_incoming') {
             var incomingId = track.incomingMediaId || track.id;
-            var hasCurrentPersonalSource = existing.type === 'tg_audio' &&
-                tgMediaTracks.some(function(personalTrack) {
-                    return personalTrack.id != null && String(personalTrack.id) === String(incomingId);
-                });
-            if (existing.type === 'tg_audio' && !hasCurrentPersonalSource) {
-                // A stale playlist-only reference should use the admin-bound
-                // incoming stream URL, not a deleted personal-library URL.
-                existing.type = 'fx_incoming';
+            var hasCurrentPersonalSource = tgMediaTracks.some(function(personalTrack) {
+                return personalTrack.id != null && String(personalTrack.id) === String(incomingId);
+            });
+            if (existing.type === 'fx_catalog' ||
+                (existing.type === 'tg_audio' && !hasCurrentPersonalSource)) {
+                // Prefer a concrete audio source over a metadata-only catalog
+                // placeholder, while preserving the canonical FX metadata.
+                existing.type = hasCurrentPersonalSource ? 'tg_audio' : 'fx_incoming';
                 existing.id = Number(incomingId);
-                existing.url = null;
+                existing.url = hasCurrentPersonalSource
+                    ? (tgMediaTracks.find(function(item) { return String(item.id) === String(incomingId); }) || {}).url || null
+                    : null;
                 existing.file_id = null;
             }
             existing.incomingMediaId = incomingId;
@@ -2245,12 +2289,19 @@ function fxBuildGlobalSearchResults(query) {
 
 function isTrackInPersonalMedia(track) {
     if (!track) return false;
-    return (Array.isArray(tracks) ? tracks : []).some(function(item) {
-        if (!item || item.type === 'note') return false;
-        if (trackIdentity(item) === trackIdentity(track)) return true;
-        return !!(item.catalogTrackId && track.catalogTrackId &&
-            String(item.catalogTrackId) === String(track.catalogTrackId));
+    var sameSource = (Array.isArray(tracks) ? tracks : []).some(function(item) {
+        return item && item.type !== 'note' && trackIdentity(item) === trackIdentity(track);
     });
+    if (sameSource) return true;
+    // A metadata-only catalog card is considered saved when the queried item
+    // is also that card. It must not block adding a real audio source later.
+    if (track.type === 'fx_catalog' && track.catalogTrackId) {
+        return (Array.isArray(tracks) ? tracks : []).some(function(item) {
+            return item && item.type === 'fx_catalog' &&
+                String(item.catalogTrackId || '') === String(track.catalogTrackId);
+        });
+    }
+    return false;
 }
 
 function addTrackToPersonalMedia(track) {
@@ -2271,7 +2322,24 @@ function addTrackToPersonalMedia(track) {
         delete copy.file_id;
     }
 
-    savedTracks.push(copy);
+    // If the user previously saved only the public catalog metadata, promote
+    // that entry to the exact audio source instead of creating a second row.
+    var metadataIndex = copy.catalogTrackId ? savedTracks.findIndex(function(item) {
+        return item && item.type === 'fx_catalog' &&
+            String(item.catalogTrackId || '') === String(copy.catalogTrackId);
+    }) : -1;
+    if (metadataIndex >= 0) {
+        var metadata = savedTracks[metadataIndex];
+        copy.title = copy.title || metadata.title;
+        copy.artist = copy.artist || metadata.artist;
+        copy.cover = copy.cover || metadata.cover;
+        copy.cover_small = copy.cover_small || metadata.cover_small;
+        copy.cover_large = copy.cover_large || metadata.cover_large;
+        savedTracks.splice(metadataIndex, 1, copy);
+    } else {
+        savedTracks.push(copy);
+    }
+
     tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
     saveCloudTracks();
     scheduleServerBackup();
