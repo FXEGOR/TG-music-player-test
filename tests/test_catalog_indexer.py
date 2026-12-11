@@ -93,7 +93,7 @@ class CatalogIndexerTests(unittest.TestCase):
 
         self.assertEqual(result, {
             "processed": 2, "done": 2, "skipped": 0, "retry": 0, "failed": 0
-        })
+        }, msg=self.catalog.execute("SELECT last_error FROM catalog_index_jobs WHERE status='pending'").fetchall())
         self.assertEqual(self.catalog.execute("SELECT COUNT(*) FROM artists").fetchone()[0], 1)
         self.assertEqual(self.catalog.execute("SELECT COUNT(*) FROM releases").fetchone()[0], 1)
         self.assertEqual(self.catalog.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 1)
@@ -136,6 +136,7 @@ class CatalogIndexerTests(unittest.TestCase):
 
     def test_missing_tags_skip_cleanly_without_creating_catalog_entities(self):
         self.add_media(3, title="voice.mp3", artist="Telegram")
+        catalog_indexer.enqueue_media_for_indexing(self.catalog, 3, "1001")
         with patch.object(catalog_indexer, "extract_audio_metadata", return_value=None):
             result = catalog_indexer.process_index_batch(
                 self.catalog, self.legacy, lambda media_id, owner: b"audio", limit=1
