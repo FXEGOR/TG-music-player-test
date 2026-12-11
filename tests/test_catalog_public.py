@@ -13,19 +13,22 @@ class PublicCatalogSearchTests(unittest.TestCase):
             """
             CREATE TABLE artists (
                 id INTEGER PRIMARY KEY, public_id TEXT, name TEXT,
-                verification_status TEXT, visibility_status TEXT
+                verification_status TEXT, visibility_status TEXT,
+                metadata_origin TEXT NOT NULL DEFAULT 'manual'
             );
             CREATE TABLE tracks (
                 id INTEGER PRIMARY KEY, public_id TEXT, title TEXT,
                 version_label TEXT, version_type TEXT, duration_ms INTEGER,
-                verification_status TEXT, visibility_status TEXT
+                verification_status TEXT, visibility_status TEXT,
+                metadata_origin TEXT NOT NULL DEFAULT 'manual'
             );
             CREATE TABLE track_artists (
                 track_id INTEGER, artist_id INTEGER, role TEXT, position INTEGER
             );
             CREATE TABLE releases (
                 id INTEGER PRIMARY KEY, public_id TEXT, title TEXT,
-                release_date TEXT, verification_status TEXT, visibility_status TEXT
+                release_date TEXT, verification_status TEXT, visibility_status TEXT,
+                metadata_origin TEXT NOT NULL DEFAULT 'manual'
             );
             CREATE TABLE release_tracks (track_id INTEGER, release_id INTEGER);
             CREATE TABLE artwork_assets (
@@ -42,10 +45,10 @@ class PublicCatalogSearchTests(unittest.TestCase):
             """
         )
         self.conn.execute(
-            "INSERT INTO artists VALUES (1,'artist-public','Станция Метро','verified','public')"
+            "INSERT INTO artists VALUES (1,'artist-public','Станция Метро','verified','public','manual')"
         )
         self.conn.execute(
-            "INSERT INTO artists VALUES (2,'artist-private','Закрытый проект','verified','private')"
+            "INSERT INTO artists VALUES (2,'artist-private','Закрытый проект','verified','private','manual')"
         )
         self.conn.execute(
             """INSERT INTO tracks
@@ -69,7 +72,7 @@ class PublicCatalogSearchTests(unittest.TestCase):
             "INSERT INTO track_artists VALUES (11,2,'primary',0)"
         )
         self.conn.execute(
-            "INSERT INTO releases VALUES (20,'release-public','Первый релиз','2026-01-01','verified','public')"
+            "INSERT INTO releases VALUES (20,'release-public','Первый релиз','2026-01-01','verified','public','manual')"
         )
         self.conn.execute("INSERT INTO release_tracks VALUES (10,20)")
         self.conn.execute(
@@ -80,6 +83,24 @@ class PublicCatalogSearchTests(unittest.TestCase):
         )
         self.conn.execute("INSERT INTO track_artworks VALUES (10,30,1,0,NULL)")
         self.conn.execute("INSERT INTO track_artworks VALUES (10,31,0,1,NULL)")
+        self.conn.execute(
+            "INSERT INTO artists VALUES (3,'artist-auto','Авто Исполнитель','needs_review','public','audio_tags')"
+        )
+        self.conn.execute(
+            """INSERT INTO tracks
+               (id,public_id,title,version_label,version_type,duration_ms,
+                verification_status,visibility_status,metadata_origin)
+               VALUES (13,'track-auto','Авто песня',NULL,'original',181000,
+                       'needs_review','public','audio_tags')"""
+        )
+        self.conn.execute("INSERT INTO track_artists VALUES (13,3,'primary',0)")
+        self.conn.execute(
+            """INSERT INTO releases
+               (id,public_id,title,release_date,verification_status,visibility_status,metadata_origin)
+               VALUES (21,'release-auto','Авто альбом','2026-02-01',
+                       'needs_review','public','audio_tags')"""
+        )
+        self.conn.execute("INSERT INTO release_tracks VALUES (13,21)")
         # A private Telegram source must never leak through public catalog search.
         self.conn.execute(
             "INSERT INTO audio_sources VALUES (40,10,'secret-telegram-file-id','personal','FX Personal Media')"
@@ -103,6 +124,15 @@ class PublicCatalogSearchTests(unittest.TestCase):
             [x["public_id"] for x in search_public_tracks(self.conn, "ПЕРВЫЙ РЕЛИЗ")],
             ["track-public"],
         )
+
+    def test_auto_indexed_tag_cards_are_visible_but_marked_as_automatic(self):
+        results = search_public_tracks(self.conn, "Авто альбом")
+        self.assertEqual([item["public_id"] for item in results], ["track-auto"])
+        self.assertEqual(results[0]["artist_names"], "Авто Исполнитель")
+        self.assertEqual(results[0]["primary_artist_public_id"], "artist-auto")
+        self.assertEqual(results[0]["release_public_id"], "release-auto")
+        self.assertEqual(results[0]["metadata_origin"], "audio_tags")
+        self.assertEqual(results[0]["verification_status"], "needs_review")
 
     def test_public_result_contains_only_permitted_metadata(self):
         result = search_public_tracks(self.conn, "Ласточки")[0]
