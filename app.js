@@ -1192,7 +1192,7 @@ function getHomeCollectionArtists() {
     });
     var seen = Object.create(null);
     return candidates.filter(function(item) {
-        var key = String(item.catalogArtistPublicId || item.title || '').trim().toLocaleLowerCase();
+        var key = String(item.title || item.catalogArtistPublicId || '').trim().toLocaleLowerCase();
         if (!key || seen[key]) return false;
         seen[key] = true;
         return true;
@@ -1350,17 +1350,21 @@ function loadHomeFollowedArtists(forceRefresh) {
         });
 
         var changed = false;
+        var selectedPublicArtists = Object.create(null);
         collectionArtists.forEach(function(item) {
             var id = String(item.catalogArtistPublicId || '').trim();
             var matches = id ? (byId[id] ? [byId[id]] : []) :
                 (byName[String(item.title || '').trim().toLocaleLowerCase()] || []);
+            // Do not guess when one Collection name matches multiple public artists.
             if (matches.length === 1) {
-                if (item.catalogArtistPublicId !== matches[0].public_id) {
-                    item.catalogArtistPublicId = matches[0].public_id;
+                var match = matches[0];
+                selectedPublicArtists[String(match.public_id)] = match;
+                if (item.catalogArtistPublicId !== match.public_id) {
+                    item.catalogArtistPublicId = match.public_id;
                     changed = true;
                 }
-                if (!item.cover && matches[0].image_url) {
-                    item.cover = matches[0].image_url;
+                if (!item.cover && match.image_url) {
+                    item.cover = match.image_url;
                     changed = true;
                 }
             }
@@ -1374,7 +1378,9 @@ function loadHomeFollowedArtists(forceRefresh) {
             ids: collectionArtists.map(function(item) { return String(item.catalogArtistPublicId || '').trim(); })
         });
         renderHomeFollowedArtists(collectionArtists);
-        renderHomeFollowedReleases(publicArtists);
+        renderHomeFollowedReleases(Object.keys(selectedPublicArtists).map(function(id) {
+            return selectedPublicArtists[id];
+        }));
     }).catch(function(error) {
         fxHomeFollowedArtists.error = String(error && error.message ? error.message : error);
         renderHomeFollowedReleases([]);
