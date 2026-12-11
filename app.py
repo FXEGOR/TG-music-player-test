@@ -37,7 +37,7 @@ from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
-from backend.catalog_public_entities import get_public_artist, get_public_release
+from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -539,6 +539,29 @@ def get_public_catalog_artist(public_id: str):
     except Exception:
         logger.exception("Public artist card request failed")
         return jsonify({"status": "error", "message": "Не удалось открыть карточку исполнителя"}), 500
+
+
+@app.get("/api/catalog/releases")
+def list_public_catalog_releases():
+    """List recent published release cards for the Home discovery page."""
+    try:
+        limit = max(1, min(int(request.args.get("limit", 16)), 30))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Некорректный лимит"}), 400
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            items = list_public_releases(catalog_conn, limit=limit)
+        response = jsonify({
+            "status": "ok",
+            "total": len(items),
+            "items": items,
+        })
+        response.headers["Cache-Control"] = "public, max-age=60"
+        return response
+    except Exception:
+        logger.exception("Public catalog release list failed")
+        return jsonify({"status": "error", "message": "Не удалось загрузить релизы"}), 500
 
 
 @app.get("/api/catalog/releases/<public_id>")
