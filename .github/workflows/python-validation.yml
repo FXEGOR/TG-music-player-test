@@ -33,6 +33,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_intake.py' -v
       - name: Test embedded artwork extraction
         run: python -m unittest discover -s tests -p 'test_media_artwork.py' -v
+      - name: Test catalog audio metadata indexer
+        run: python -m unittest discover -s tests -p 'test_catalog_indexer.py' -v
       - name: Test Telegram media intake
         run: python -m unittest discover -s tests -p 'test_telegram_intake.py' -v
       - name: Test catalog media search
