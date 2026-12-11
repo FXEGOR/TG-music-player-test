@@ -32,7 +32,8 @@ def _artwork_url(conn, table: str, owner_column: str, owner_id: int) -> Optional
              LIMIT 1""",
         (owner_id,),
     ).fetchone()
-    return str(rows["source_url"]) if rows and rows["source_url"] else None
+    value = str(rows["source_url"] or "").strip() if rows else ""
+    return value if value.startswith("https://") else None
 
 
 def _public_track_rows(conn, where_sql: str, params: tuple) -> List[Dict[str, Any]]:
@@ -79,6 +80,7 @@ def _public_track_rows(conn, where_sql: str, params: tuple) -> List[Dict[str, An
                   JOIN artwork_assets aa ON aa.id=ta.artwork_id
                  WHERE ta.track_id=t.id
                    AND aa.rights_status IN ('licensed','public_domain')
+                   AND aa.source_url LIKE 'https://%'
                  ORDER BY ta.is_primary DESC, ta.position, ta.artwork_id DESC
                  LIMIT 1
             ) AS artwork_url,
@@ -253,6 +255,7 @@ def get_public_release(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]
                     JOIN artwork_assets aa ON aa.id=ta.artwork_id
                     WHERE ta.track_id=t.id
                       AND aa.rights_status IN ('licensed','public_domain')
+                      AND aa.source_url LIKE 'https://%'
                     ORDER BY ta.is_primary DESC, ta.position, ta.artwork_id DESC
                     LIMIT 1
                   ) AS artwork_url
