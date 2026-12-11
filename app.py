@@ -931,16 +931,15 @@ def catalog_indexer_admin_backfill():
         return jsonify({"status": "error", "message": "Не удалось подготовить медиатеку к индексации"}), 500
 
 
-@app.post("/api/catalog/admin/indexer/process")
-@require_telegram_user
-def catalog_indexer_admin_process():
-    if not _catalog_admin_is_allowed(g.telegram_user_id):
-        return jsonify({"status": "error", "message": "Нет доступа к индексации"}), 403
-    payload = request.get_json(silent=True) or {}
+def process_catalog_index_batch(actor_telegram_id: str, limit: int = 1) -> Dict[str, Any]:
+    """Process a small batch using the configured bot and an authorized catalog admin."""
+    if not _catalog_admin_is_allowed(str(actor_telegram_id)):
+        raise PermissionError("CATALOG_ADMIN_REQUIRED")
     try:
-        limit = max(1, min(int(payload.get("limit") or 1), 2))
+        batch_limit = max(1, min(int(limit), 2))
     except (TypeError, ValueError, OverflowError):
-        return jsonify({"status": "error", "message": "Некорректный размер порции"}), 400
+        batch_limit = 1
+    limit = batch_limit
 
     processed = 0
     skipped = 0
@@ -985,7 +984,7 @@ def catalog_indexer_admin_process():
                 results.append({"media_id": media_id, "status": "skipped", "reason": "FILE_TOO_LARGE"})
                 continue
 
-            audio_bytes = _download_personal_audio_for_artwork(media_id, g.telegram_user_id)
+            audio_bytes = _download_personal_audio_for_artwork(media_id, actor_telegram_id)
             if not audio_bytes:
                 raise RuntimeError("TELEGRAM_DOWNLOAD_UNAVAILABLE")
 
@@ -1032,14 +1031,32 @@ def catalog_indexer_admin_process():
             counts = catalog_indexer_status(catalog_conn)
     except Exception:
         counts = {}
-    return jsonify({
+    return {
         "status": "ok",
         "processed": processed,
         "skipped": skipped,
         "failed": failed,
         "results": results,
         "counts": counts,
-    })
+    }
+
+
+@app.post("/api/catalog/admin/indexer/process")
+@require_telegram_user
+def catalog_indexer_admin_process():
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "message": "Нет доступа к индексации"}), 403
+    payload = request.get_json(silent=True) or {}
+    try:
+        limit = max(1, min(int(payload.get("limit") or 1), 2))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Некорректный размер порции"}), 400
+    try:
+        result = process_catalog_index_batch(g.telegram_user_id, limit)
+        return jsonify({"status": "ok", **result})
+    except Exception:
+        logger.exception("Catalog indexer batch failed")
+        return jsonify({"status": "error", "message": "Не удалось выполнить пакет индексации"}), 500
 
 
 @app.get("/api/catalog/admin/incoming-media")
