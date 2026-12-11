@@ -44,12 +44,14 @@ class CatalogIndexQueueTests(unittest.TestCase):
     def test_enqueue_is_idempotent_and_page_is_bounded_by_input(self):
         self.assertTrue(enqueue_catalog_media(self.conn, 10))
         self.assertFalse(enqueue_catalog_media(self.conn, 10))
+        self.conn.commit()
         result = enqueue_catalog_media_page(self.conn, [11, 12, 0, None, "bad"])
         self.assertEqual(result, {"examined": 5, "queued": 2})
         self.assertEqual(catalog_indexer_status(self.conn)["pending"], 3)
 
     def test_claim_complete_and_store_metadata_without_owner_fields(self):
         enqueue_catalog_media(self.conn, 25)
+        self.conn.commit()
         job = claim_next_catalog_index_job(self.conn)
         self.assertEqual(job["media_id"], 25)
         metadata = {"title": "Track", "artist": "Artist", "index_confidence": 0.75}
@@ -63,10 +65,12 @@ class CatalogIndexQueueTests(unittest.TestCase):
 
     def test_failure_is_retried_and_untagged_file_can_be_skipped(self):
         enqueue_catalog_media(self.conn, 30)
+        self.conn.commit()
         job = claim_next_catalog_index_job(self.conn)
         status = fail_catalog_index_job(self.conn, 30, job["attempts"], "PROXY_ERROR")
         self.assertEqual(status, "pending")
         enqueue_catalog_media(self.conn, 31)
+        self.conn.commit()
         # 30 has a delayed next_attempt; the next due item is 31.
         next_job = claim_next_catalog_index_job(self.conn)
         self.assertEqual(next_job["media_id"], 31)
