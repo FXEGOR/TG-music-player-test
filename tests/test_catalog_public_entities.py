@@ -2,7 +2,7 @@
 import sqlite3
 import unittest
 
-from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases
+from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
 
 
 class PublicCatalogEntitiesTests(unittest.TestCase):
@@ -161,6 +161,39 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.assertNotIn("telegram_file_id", item)
         self.assertNotIn("audio_sources", item)
         self.assertNotIn("rights_status", item)
+
+    def test_collection_artist_lookup_matches_public_names_and_aliases_only(self):
+        self.conn.execute(
+            "INSERT INTO artwork_assets VALUES (3,'https://img.example/release-cover.jpg','licensed')"
+        )
+        self.conn.execute("INSERT INTO release_artworks VALUES (10,3,1,1)")
+
+        items = lookup_public_collection_artists(
+            self.conn,
+            names=["Станция Метро", "СМ", "Private Artist", "Missing Artist"],
+            public_ids=["artist-public", "artist-private"],
+        )
+
+        self.assertEqual([item["public_id"] for item in items], ["artist-public"])
+        artist = items[0]
+        self.assertEqual(artist["matched_names"], ["Станция Метро", "СМ"])
+        self.assertEqual(artist["matched_public_ids"], ["artist-public"])
+        self.assertEqual(artist["image_url"], "https://img.example/licensed.jpg")
+        self.assertEqual(len(artist["latest_releases"]), 1)
+
+        release = artist["latest_releases"][0]
+        self.assertEqual(release["public_id"], "release-public")
+        self.assertEqual(release["artist_name"], "Станция Метро")
+        self.assertEqual(release["artwork_url"], "https://img.example/release-cover.jpg")
+        self.assertEqual(release["track_count"], 1)
+        self.assertNotIn("telegram_file_id", repr(artist))
+        self.assertNotIn("audio_sources", repr(artist))
+
+    def test_collection_artist_lookup_ignores_private_artists(self):
+        items = lookup_public_collection_artists(
+            self.conn, public_ids=["artist-private"], releases_per_artist=99
+        )
+        self.assertEqual(items, [])
 
     def test_public_release_contains_ordered_public_tracks_and_artist_link(self):
         release = get_public_release(self.conn, "release-public")
