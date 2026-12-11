@@ -3675,7 +3675,7 @@ function requestFxPublicCatalogSearch(rawQuery, forceRefresh) {
     fxPublicCatalogSearch.loaded = false;
     fxPublicCatalogSearch.error = '';
 
-    fetch(SYNC_URL.replace(/\\/$/, '') + '/api/catalog/search?q=' + encodeURIComponent(query), {
+    fetch(SYNC_URL.replace(/\/$/, '') + '/api/catalog/search?q=' + encodeURIComponent(query), {
         method: 'GET',
         cache: 'no-store'
     }).then(function(response) {
