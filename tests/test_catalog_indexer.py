@@ -93,7 +93,7 @@ class CatalogIndexerTests(unittest.TestCase):
 
         self.assertEqual(result, {
             "processed": 2, "done": 2, "skipped": 0, "retry": 0, "failed": 0
-        }, msg=self.catalog.execute("SELECT last_error FROM catalog_index_jobs WHERE status='pending'").fetchall())
+        }, msg=[dict(row) for row in self.catalog.execute("SELECT status,last_error FROM catalog_index_jobs").fetchall()])
         self.assertEqual(self.catalog.execute("SELECT COUNT(*) FROM artists").fetchone()[0], 1)
         self.assertEqual(self.catalog.execute("SELECT COUNT(*) FROM releases").fetchone()[0], 1)
         self.assertEqual(self.catalog.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 1)
