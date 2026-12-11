@@ -86,7 +86,8 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
     tags = getattr(audio, "tags", None)
     title = _first(tags, "title", "TIT2", "\xa9nam")
     artist = _first(tags, "artist", "TPE1", "\xa9ART")
-    album_artist = _first(tags, "albumartist", "album artist", "TPE2", "aART") or artist
+    album_artist_tag = _first(tags, "albumartist", "album artist", "TPE2", "aART")
+    album_artist = album_artist_tag or artist
     album = _first(tags, "album", "TALB", "\xa9alb")
     date = _first(tags, "date", "originaldate", "year", "TDRC", "TYER", "\xa9day")
     genre = _first(tags, "genre", "TCON", "\xa9gen")
@@ -105,9 +106,10 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
 
     artist_known = normalize_tag_text(artist) not in _UNKNOWN
     album_artist_known = normalize_tag_text(album_artist) not in _UNKNOWN
+    album_artist_tag_present = normalize_tag_text(album_artist_tag) not in _UNKNOWN
     album_known = bool(normalize_tag_text(album))
 
-    completeness = sum((bool(title), artist_known, album_artist_known, album_known))
+    completeness = sum((bool(title), artist_known, album_artist_tag_present, album_known))
     return {
         "title": title[:300],
         "artist": artist[:300] if artist_known else "",
@@ -121,7 +123,7 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
         "duration_ms": duration_ms,
         "filename": str(filename or "")[:500],
         "has_artist_tag": artist_known,
-        "has_album_artist_tag": album_artist_known,
+        "has_album_artist_tag": album_artist_tag_present,
         "has_album_tag": album_known,
         "index_confidence": round(completeness / 4, 2),
     }
