@@ -25,6 +25,8 @@ TRACK_VERSION_TYPES = {
 TRACK_STATUSES = {"draft", "needs_review", "verified", "rejected"}
 ARTWORK_RIGHTS_STATUSES = {"unknown", "personal", "licensed", "public_domain", "user_supplied", "not_cleared"}
 ARTIST_TYPES = {"person", "group", "project", "orchestra", "other", "unknown"}
+RELEASE_TYPES = {"album", "ep", "single", "compilation", "mixtape", "soundtrack", "other"}
+RELEASE_DATE_PRECISIONS = {"year", "month", "day", "unknown"}
 
 
 def parse_admin_ids(raw: object) -> set[str]:
@@ -161,6 +163,59 @@ def _resolve_track_artists(conn, raw_artists, actor_id: str):
     if resolved and not primary_assigned:
         resolved[0]["role"] = "primary"
     return resolved
+
+
+def _release_artist_ids(conn, raw_artist_ids):
+    if not isinstance(raw_artist_ids, list):
+        raise ValueError("artists должен быть списком ID исполнителей")
+    if len(raw_artist_ids) > 20:
+        raise ValueError("У релиза может быть не более 20 исполнителей")
+    result = []
+    seen = set()
+    for raw_id in raw_artist_ids:
+        artist_id = int(raw_id)
+        if artist_id <= 0 or artist_id in seen:
+            continue
+        if not conn.execute("SELECT 1 FROM artists WHERE id=?", (artist_id,)).fetchone():
+            raise ValueError("Один из исполнителей релиза не найден")
+        seen.add(artist_id)
+        result.append(artist_id)
+    return result
+
+
+def _release_track_rows(conn, raw_tracks):
+    if not isinstance(raw_tracks, list):
+        raise ValueError("tracks должен быть списком композиций")
+    if len(raw_tracks) > 500:
+        raise ValueError("В релизе не может быть больше 500 треков")
+    result = []
+    seen = set()
+    for index, item in enumerate(raw_tracks, start=1):
+        if not isinstance(item, dict):
+            raise ValueError("Некорректная запись трека в релизе")
+        public_id = _text(item.get("public_id"), required=True, max_length=80)
+        track = conn.execute(
+            "SELECT id, title FROM tracks WHERE public_id=?", (public_id,)
+        ).fetchone()
+        if not track:
+            raise ValueError("Трек {} не найден в каталоге".format(public_id))
+        disc_number = int(item.get("disc_number") or 1)
+        track_number = int(item.get("track_number") or index)
+        if disc_number < 1 or track_number < 1:
+            raise ValueError("Номер диска и трека должен быть положительным")
+        position = (disc_number, track_number)
+        if position in seen:
+            raise ValueError("В релизе повторяется позиция диска/трека")
+        seen.add(position)
+        result.append({
+            "id": int(track["id"]),
+            "public_id": public_id,
+            "title": track["title"],
+            "disc_number": disc_number,
+            "track_number": track_number,
+            "track_title_override": _text(item.get("title_override"), max_length=300),
+        })
+    return result
 
 
 def create_catalog_admin_blueprint(
@@ -330,7 +385,8 @@ def create_catalog_admin_blueprint(
         try:
             with connect() as conn:
                 rows = conn.execute(
-                    """SELECT id, public_id, name, artist_type, verification_status
+                    """SELECT id, public_id, name, artist_type, verification_status,
+                              visibility_status
                        FROM artists WHERE (?='' OR name LIKE ? COLLATE NOCASE
                          OR sort_name LIKE ? COLLATE NOCASE)
                        ORDER BY name COLLATE NOCASE LIMIT 100""",
@@ -351,23 +407,568 @@ def create_catalog_admin_blueprint(
             if artist_type not in ARTIST_TYPES:
                 return _json_error("Неизвестный тип исполнителя")
             description = _text(data.get("description"), max_length=5000)
+            verification_status = _text(data.get("verification_status") or "needs_review")
+            if verification_status not in TRACK_STATUSES:
+                return _json_error("Неизвестный статус проверки исполнителя")
+            visibility_status = _text(data.get("visibility_status") or "private")
+            if visibility_status not in {"private", "public"}:
+                return _json_error("Неизвестная видимость карточки исполнителя")
+            if visibility_status == "public" and verification_status != "verified":
+                return _json_error("Публично опубликовать можно только проверенного исполнителя")
+            image_url = _text(data.get("image_url"), max_length=2000)
+            if image_url:
+                image_url = _https_url(image_url)
+            image_rights = _text(data.get("image_rights_status") or "unknown")
+            if image_rights not in ARTWORK_RIGHTS_STATUSES:
+                return _json_error("Неизвестный статус прав на изображение")
+            external_ids = data.get("external_ids", [])
+            if not isinstance(external_ids, list) or len(external_ids) > 20:
+                return _json_error("external_ids должен быть списком до 20 элементов")
             public_id = str(uuid.uuid4())
             with connect() as conn:
                 cursor = conn.execute(
-                    """INSERT INTO artists (public_id, name, artist_type, description, verification_status)
-                       VALUES (?, ?, ?, ?, 'needs_review')""",
-                    (public_id, name, artist_type, description),
+                    """INSERT INTO artists
+                       (public_id, name, artist_type, description, verification_status, visibility_status)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (public_id, name, artist_type, description, verification_status, visibility_status),
                 )
                 artist_id = int(cursor.lastrowid)
                 _record_edit(conn, "artist", artist_id, "name", None, name, str(g.telegram_user_id))
                 if description:
                     _record_edit(conn, "artist", artist_id, "description", None, description, str(g.telegram_user_id))
+                if image_url:
+                    artwork_id = int(conn.execute(
+                        "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, ?)",
+                        (str(uuid.uuid4()), image_url, image_rights),
+                    ).lastrowid)
+                    conn.execute(
+                        "INSERT INTO artist_images (artist_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
+                        (artist_id, artwork_id),
+                    )
+                for item in external_ids:
+                    if not isinstance(item, dict):
+                        continue
+                    provider = _text(item.get("provider"), required=True, max_length=80)
+                    external_id = _text(item.get("external_id"), required=True, max_length=200)
+                    external_url = _text(item.get("external_url"), max_length=2000)
+                    if external_url:
+                        external_url = _https_url(external_url)
+                    match_status = _text(item.get("match_status") or "confirmed")
+                    if match_status not in {"suggested", "confirmed", "rejected"}:
+                        return _json_error("Некорректный статус внешней ссылки")
+                    conn.execute(
+                        """INSERT INTO artist_external_ids
+                           (artist_id, provider, external_id, external_url, match_status)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (artist_id, provider, external_id, external_url, match_status),
+                    )
             return jsonify({"status": "ok", "id": artist_id, "public_id": public_id}), 201
         except (ValueError, TypeError) as exc:
             return _json_error(str(exc))
         except Exception:
             current_app.logger.exception("Catalog artist creation failed")
             return _json_error("Не удалось создать исполнителя", 500)
+
+    @bp.get("/api/catalog/admin/artists/<public_id>")
+    @admin_required
+    def get_artist(public_id: str):
+        try:
+            with connect() as conn:
+                row = conn.execute("SELECT * FROM artists WHERE public_id=?", (public_id,)).fetchone()
+                if not row:
+                    return _json_error("Исполнитель не найден", 404)
+                artist = dict(row)
+                image = conn.execute(
+                    """SELECT aa.source_url, aa.rights_status FROM artist_images ai
+                       JOIN artwork_assets aa ON aa.id=ai.artwork_id
+                       WHERE ai.artist_id=? AND ai.is_primary=1 LIMIT 1""",
+                    (row["id"],),
+                ).fetchone()
+                artist["image_url"] = image["source_url"] if image else ""
+                artist["image_rights_status"] = image["rights_status"] if image else "unknown"
+                artist["external_ids"] = [
+                    dict(item) for item in conn.execute(
+                        """SELECT provider, external_id, external_url, match_status
+                           FROM artist_external_ids WHERE artist_id=? ORDER BY provider COLLATE NOCASE""",
+                        (row["id"],),
+                    ).fetchall()
+                ]
+            return jsonify({"status": "ok", "item": artist})
+        except Exception:
+            current_app.logger.exception("Catalog artist detail failed")
+            return _json_error("Не удалось прочитать исполнителя", 500)
+
+    @bp.put("/api/catalog/admin/artists/<public_id>")
+    @admin_required
+    def update_artist(public_id: str):
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return _json_error("Ожидается JSON-объект")
+        try:
+            updates = {}
+            if "name" in data:
+                updates["name"] = _text(data["name"], required=True, max_length=200)
+            if "artist_type" in data:
+                value = _text(data["artist_type"] or "unknown")
+                if value not in ARTIST_TYPES:
+                    return _json_error("Неизвестный тип исполнителя")
+                updates["artist_type"] = value
+            if "description" in data:
+                updates["description"] = _text(data["description"], max_length=5000)
+            if "country_code" in data:
+                updates["country_code"] = _text(data["country_code"], max_length=2)
+            if "begin_date" in data:
+                updates["begin_date"] = _text(data["begin_date"], max_length=10)
+            if "end_date" in data:
+                updates["end_date"] = _text(data["end_date"], max_length=10)
+            if "verification_status" in data:
+                value = _text(data["verification_status"])
+                if value not in TRACK_STATUSES:
+                    return _json_error("Неизвестный статус проверки исполнителя")
+                updates["verification_status"] = value
+            if "visibility_status" in data:
+                value = _text(data["visibility_status"])
+                if value not in {"private", "public"}:
+                    return _json_error("Неизвестная видимость карточки исполнителя")
+                updates["visibility_status"] = value
+
+            image_update = "image_url" in data
+            image_url = _text(data.get("image_url"), max_length=2000) if image_update else None
+            if image_url:
+                image_url = _https_url(image_url)
+            image_rights = _text(data.get("image_rights_status") or "unknown")
+            if image_rights not in ARTWORK_RIGHTS_STATUSES:
+                return _json_error("Неизвестный статус прав на изображение")
+            external_update = "external_ids" in data
+            external_ids = data.get("external_ids") if external_update else None
+            if external_update and not isinstance(external_ids, list):
+                return _json_error("external_ids должен быть списком")
+            if external_update and len(external_ids) > 20:
+                return _json_error("Слишком много внешних идентификаторов")
+
+            with connect() as conn:
+                row = conn.execute("SELECT * FROM artists WHERE public_id=?", (public_id,)).fetchone()
+                if not row:
+                    return _json_error("Исполнитель не найден", 404)
+                effective_verification = updates.get("verification_status", row["verification_status"])
+                effective_visibility = updates.get("visibility_status", row["visibility_status"])
+                if effective_visibility == "public" and effective_verification != "verified":
+                    if updates.get("visibility_status") == "public":
+                        return _json_error("Публично опубликовать можно только проверенного исполнителя")
+                    updates["visibility_status"] = "private"
+
+                for field, value in updates.items():
+                    _record_edit(conn, "artist", int(row["id"]), field, row[field], value, str(g.telegram_user_id))
+                if updates:
+                    assignments = ", ".join("{}=?".format(field) for field in updates)
+                    conn.execute(
+                        "UPDATE artists SET {}, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?".format(assignments),
+                        (*updates.values(), int(row["id"])),
+                    )
+
+                if image_update:
+                    current = conn.execute(
+                        """SELECT aa.id, aa.source_url, aa.rights_status FROM artist_images ai
+                           JOIN artwork_assets aa ON aa.id=ai.artwork_id
+                           WHERE ai.artist_id=? AND ai.is_primary=1 LIMIT 1""",
+                        (row["id"],),
+                    ).fetchone()
+                    if image_url:
+                        if current:
+                            artwork_id = int(current["id"])
+                            conn.execute(
+                                "UPDATE artwork_assets SET source_url=?, rights_status=? WHERE id=?",
+                                (image_url, image_rights, artwork_id),
+                            )
+                            conn.execute(
+                                "UPDATE artist_images SET manually_set=1 WHERE artist_id=? AND artwork_id=?",
+                                (row["id"], artwork_id),
+                            )
+                        else:
+                            artwork_id = int(conn.execute(
+                                "INSERT INTO artwork_assets (public_id, source_url, rights_status) VALUES (?, ?, ?)",
+                                (str(uuid.uuid4()), image_url, image_rights),
+                            ).lastrowid)
+                            conn.execute(
+                                "INSERT INTO artist_images (artist_id, artwork_id, is_primary, manually_set) VALUES (?, ?, 1, 1)",
+                                (row["id"], artwork_id),
+                            )
+                    elif current:
+                        artwork_id = int(current["id"])
+                        conn.execute("DELETE FROM artist_images WHERE artist_id=? AND artwork_id=?", (row["id"], artwork_id))
+                        conn.execute(
+                            """DELETE FROM artwork_assets WHERE id=?
+                               AND NOT EXISTS (SELECT 1 FROM track_artworks WHERE artwork_id=?)
+                               AND NOT EXISTS (SELECT 1 FROM release_artworks WHERE artwork_id=?)
+                               AND NOT EXISTS (SELECT 1 FROM artist_images WHERE artwork_id=?)""",
+                            (artwork_id, artwork_id, artwork_id, artwork_id),
+                        )
+
+                if external_update:
+                    # Add/update submitted identifiers without deleting other
+                    # confirmed links that the compact admin form does not show.
+                    for item in external_ids:
+                        if not isinstance(item, dict):
+                            continue
+                        provider = _text(item.get("provider"), required=True, max_length=80)
+                        external_id = _text(item.get("external_id"), required=True, max_length=200)
+                        external_url = _text(item.get("external_url"), max_length=2000)
+                        if external_url:
+                            external_url = _https_url(external_url)
+                        match_status = _text(item.get("match_status") or "confirmed")
+                        if match_status not in {"suggested", "confirmed", "rejected"}:
+                            return _json_error("Некорректный статус внешней ссылки")
+                        conn.execute(
+                            """INSERT INTO artist_external_ids
+                               (artist_id, provider, external_id, external_url, match_status)
+                               VALUES (?, ?, ?, ?, ?)
+                               ON CONFLICT(provider, external_id) DO UPDATE SET
+                                   artist_id=excluded.artist_id,
+                                   external_url=excluded.external_url,
+                                   match_status=excluded.match_status""",
+                            (row["id"], provider, external_id, external_url, match_status),
+                        )
+            return jsonify({"status": "ok", "public_id": public_id})
+        except (ValueError, TypeError) as exc:
+            return _json_error(str(exc))
+        except Exception:
+            current_app.logger.exception("Catalog artist update failed")
+            return _json_error("Не удалось сохранить исполнителя", 500)
+
+    @bp.get("/api/catalog/admin/releases")
+    @admin_required
+    def list_releases():
+        query = (request.args.get("q") or "").strip()[:120]
+        like = f"%{query}%"
+        try:
+            with connect() as conn:
+                rows = conn.execute(
+                    """SELECT r.id, r.public_id, r.title, r.release_type, r.release_date,
+                              r.verification_status, r.visibility_status,
+                              (SELECT group_concat(name, ', ') FROM (
+                                  SELECT a.name AS name FROM release_artists ra
+                                  JOIN artists a ON a.id=ra.artist_id
+                                  WHERE ra.release_id=r.id ORDER BY ra.position, a.name COLLATE NOCASE
+                              )) AS artist_names,
+                              (SELECT COUNT(*) FROM release_tracks rt WHERE rt.release_id=r.id) AS track_count
+                         FROM releases r
+                        WHERE (?='' OR r.title LIKE ? COLLATE NOCASE
+                          OR EXISTS (SELECT 1 FROM release_artists ra JOIN artists a ON a.id=ra.artist_id
+                                     WHERE ra.release_id=r.id AND a.name LIKE ? COLLATE NOCASE))
+                        ORDER BY COALESCE(r.release_date,'') DESC, r.title COLLATE NOCASE
+                        LIMIT 100""",
+                    (query, like, like),
+                ).fetchall()
+            return jsonify({"status": "ok", "items": [dict(row) for row in rows]})
+        except Exception:
+            current_app.logger.exception("Catalog release list failed")
+            return _json_error("Не удалось прочитать релизы", 500)
+
+    @bp.post("/api/catalog/admin/releases")
+    @admin_required
+    def create_release():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return _json_error("Ожидается JSON-объект")
+        try:
+            title = _text(data.get("title"), required=True, max_length=300)
+            release_type = _text(data.get("release_type") or "other")
+            if release_type not in RELEASE_TYPES:
+                return _json_error("Неизвестный тип релиза")
+            release_date = _text(data.get("release_date"), max_length=10)
+            date_precision = _text(data.get("date_precision") or ("day" if release_date and len(release_date)==10 else "year" if release_date and len(release_date)==4 else "unknown"))
+            if date_precision not in RELEASE_DATE_PRECISIONS:
+                return _json_error("Некорректная точность даты релиза")
+            verification_status = _text(data.get("verification_status") or "draft")
+            if verification_status not in TRACK_STATUSES:
+                return _json_error("Неизвестный статус проверки релиза")
+            visibility_status = _text(data.get("visibility_status") or "private")
+            if visibility_status not in {"private", "public"}:
+                return _json_error("Неизвестная видимость релиза")
+            if visibility_status == "public" and verification_status != "verified":
+                return _json_error("Публично опубликовать можно только проверенный релиз")
+            country_code = _text(data.get("country_code"), max_length=2)
+            label = _text(data.get("label"), max_length=200)
+            catalog_number = _text(data.get("catalog_number"), max_length=100)
+            disambiguation = _text(data.get("disambiguation"), max_length=300)
+            raw_artists = data.get("artist_ids", [])
+            raw_tracks = data.get("tracks", [])
+            external_ids = data.get("external_ids", [])
+            if not isinstance(external_ids, list) or len(external_ids) > 20:
+                return _json_error("external_ids должен быть списком до 20 элементов")
+            artwork_url = _text(data.get("artwork_url"), max_length=2000)
+            if artwork_url:
+                artwork_url = _https_url(artwork_url)
+            artwork_rights = _text(data.get("artwork_rights_status") or "unknown")
+            if artwork_rights not in ARTWORK_RIGHTS_STATUSES:
+                return _json_error("Неизвестный статус прав на обложку")
+            public_id = str(uuid.uuid4())
+
+            with connect() as conn:
+                artist_ids = _release_artist_ids(conn, raw_artists)
+                release_tracks = _release_track_rows(conn, raw_tracks)
+                cursor = conn.execute(
+                    """INSERT INTO releases
+                       (public_id,title,release_type,release_date,date_precision,country_code,
+                        label,catalog_number,disambiguation,verification_status,visibility_status)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (public_id,title,release_type,release_date,date_precision,country_code,
+                     label,catalog_number,disambiguation,verification_status,visibility_status),
+                )
+                release_id = int(cursor.lastrowid)
+                for position, artist_id in enumerate(artist_ids):
+                    role = "primary" if position == 0 else "featured"
+                    conn.execute(
+                        "INSERT INTO release_artists (release_id,artist_id,role,position) VALUES (?,?,?,?)",
+                        (release_id,artist_id,role,position),
+                    )
+                for item in release_tracks:
+                    conn.execute(
+                        """INSERT INTO release_tracks
+                           (release_id,track_id,disc_number,track_number,track_title_override)
+                           VALUES (?,?,?,?,?)""",
+                        (release_id,item["id"],item["disc_number"],item["track_number"],item["track_title_override"]),
+                    )
+                if artwork_url:
+                    artwork_id = int(conn.execute(
+                        "INSERT INTO artwork_assets (public_id,source_url,rights_status) VALUES (?,?,?)",
+                        (str(uuid.uuid4()),artwork_url,artwork_rights),
+                    ).lastrowid)
+                    conn.execute(
+                        "INSERT INTO release_artworks (release_id,artwork_id,is_primary,manually_set) VALUES (?,?,1,1)",
+                        (release_id,artwork_id),
+                    )
+                for item in external_ids:
+                    if not isinstance(item, dict):
+                        continue
+                    provider = _text(item.get("provider"), required=True, max_length=80)
+                    external_id = _text(item.get("external_id"), required=True, max_length=200)
+                    external_url = _text(item.get("external_url"), max_length=2000)
+                    if external_url:
+                        external_url = _https_url(external_url)
+                    match_status = _text(item.get("match_status") or "confirmed")
+                    if match_status not in {"suggested", "confirmed", "rejected"}:
+                        return _json_error("Некорректный статус внешнего ID релиза")
+                    conn.execute(
+                        """INSERT INTO release_external_ids
+                           (release_id,provider,external_id,external_url,match_status)
+                           VALUES (?,?,?,?,?)""",
+                        (release_id,provider,external_id,external_url,match_status),
+                    )
+                _record_edit(conn,"release",release_id,"title",None,title,str(g.telegram_user_id))
+            return jsonify({"status":"ok","id":release_id,"public_id":public_id}),201
+        except (ValueError, TypeError) as exc:
+            return _json_error(str(exc))
+        except Exception:
+            current_app.logger.exception("Catalog release creation failed")
+            return _json_error("Не удалось создать релиз",500)
+
+    @bp.get("/api/catalog/admin/releases/<public_id>")
+    @admin_required
+    def get_release(public_id: str):
+        try:
+            with connect() as conn:
+                row=conn.execute("SELECT * FROM releases WHERE public_id=?",(public_id,)).fetchone()
+                if not row:
+                    return _json_error("Релиз не найден",404)
+                release=dict(row)
+                release["artist_ids"]=[
+                    int(item["artist_id"]) for item in conn.execute(
+                        "SELECT artist_id FROM release_artists WHERE release_id=? ORDER BY position,role",
+                        (row["id"],)
+                    ).fetchall()
+                ]
+                release["artists"]=[
+                    dict(item) for item in conn.execute(
+                        """SELECT a.id,a.public_id,a.name,ra.role,ra.position
+                           FROM release_artists ra JOIN artists a ON a.id=ra.artist_id
+                           WHERE ra.release_id=? ORDER BY ra.position,ra.role""",
+                        (row["id"],)
+                    ).fetchall()
+                ]
+                release["tracks"]=[
+                    dict(item) for item in conn.execute(
+                        """SELECT t.public_id,t.title,rt.disc_number,rt.track_number,
+                                  rt.track_title_override
+                           FROM release_tracks rt JOIN tracks t ON t.id=rt.track_id
+                           WHERE rt.release_id=? ORDER BY rt.disc_number,rt.track_number,rt.id""",
+                        (row["id"],)
+                    ).fetchall()
+                ]
+                release["external_ids"]=[
+                    dict(item) for item in conn.execute(
+                        """SELECT provider,external_id,external_url,match_status
+                           FROM release_external_ids WHERE release_id=? ORDER BY provider COLLATE NOCASE""",
+                        (row["id"],)
+                    ).fetchall()
+                ]
+                image=conn.execute(
+                    """SELECT aa.source_url,aa.rights_status FROM release_artworks ra
+                       JOIN artwork_assets aa ON aa.id=ra.artwork_id
+                       WHERE ra.release_id=? AND ra.is_primary=1 LIMIT 1""",
+                    (row["id"],)
+                ).fetchone()
+                release["artwork_url"]=image["source_url"] if image else ""
+                release["artwork_rights_status"]=image["rights_status"] if image else "unknown"
+            return jsonify({"status":"ok","item":release})
+        except Exception:
+            current_app.logger.exception("Catalog release detail failed")
+            return _json_error("Не удалось прочитать релиз",500)
+
+    @bp.put("/api/catalog/admin/releases/<public_id>")
+    @admin_required
+    def update_release(public_id: str):
+        data=request.get_json(silent=True)
+        if not isinstance(data,dict):
+            return _json_error("Ожидается JSON-объект")
+        try:
+            allowed_fields={
+                "title":(300,True),"release_type":(40,True),"release_date":(10,False),
+                "date_precision":(20,True),"country_code":(2,False),"label":(200,False),
+                "catalog_number":(100,False),"disambiguation":(300,False),
+            }
+            updates={}
+            for field,(maximum,required) in allowed_fields.items():
+                if field in data:
+                    updates[field]=_text(data[field],required=required,max_length=maximum)
+            if "release_type" in updates and updates["release_type"] not in RELEASE_TYPES:
+                return _json_error("Неизвестный тип релиза")
+            if "date_precision" in updates and updates["date_precision"] not in RELEASE_DATE_PRECISIONS:
+                return _json_error("Некорректная точность даты релиза")
+            if "verification_status" in data:
+                value=_text(data["verification_status"])
+                if value not in TRACK_STATUSES:
+                    return _json_error("Неизвестный статус проверки релиза")
+                updates["verification_status"]=value
+            if "visibility_status" in data:
+                value=_text(data["visibility_status"])
+                if value not in {"private","public"}:
+                    return _json_error("Неизвестная видимость релиза")
+                updates["visibility_status"]=value
+
+            artist_update="artist_ids" in data
+            track_update="tracks" in data
+            external_update="external_ids" in data
+            external_ids=data.get("external_ids") if external_update else []
+            if external_update and (not isinstance(external_ids,list) or len(external_ids)>20):
+                return _json_error("external_ids должен быть списком до 20 элементов")
+            image_update="artwork_url" in data
+            artwork_url=_text(data.get("artwork_url"),max_length=2000) if image_update else None
+            if artwork_url:
+                artwork_url=_https_url(artwork_url)
+            artwork_rights=_text(data.get("artwork_rights_status") or "unknown")
+            if artwork_rights not in ARTWORK_RIGHTS_STATUSES:
+                return _json_error("Неизвестный статус прав на обложку")
+
+            with connect() as conn:
+                row=conn.execute("SELECT * FROM releases WHERE public_id=?",(public_id,)).fetchone()
+                if not row:
+                    return _json_error("Релиз не найден",404)
+                effective_verification=updates.get("verification_status",row["verification_status"])
+                effective_visibility=updates.get("visibility_status",row["visibility_status"])
+                if effective_visibility=="public" and effective_verification!="verified":
+                    if updates.get("visibility_status")=="public":
+                        return _json_error("Публично опубликовать можно только проверенный релиз")
+                    updates["visibility_status"]="private"
+
+                if artist_update:
+                    artist_ids=_release_artist_ids(conn,data["artist_ids"])
+                if track_update:
+                    release_tracks=_release_track_rows(conn,data["tracks"])
+
+                for field,value in updates.items():
+                    _record_edit(conn,"release",int(row["id"]),field,row[field],value,str(g.telegram_user_id))
+                if updates:
+                    assignments=", ".join("{}=?".format(field) for field in updates)
+                    conn.execute(
+                        "UPDATE releases SET {},updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?".format(assignments),
+                        (*updates.values(),int(row["id"]))
+                    )
+
+                if artist_update:
+                    old=[int(x["artist_id"]) for x in conn.execute(
+                        "SELECT artist_id FROM release_artists WHERE release_id=? ORDER BY position,role",(row["id"],)
+                    ).fetchall()]
+                    if old!=artist_ids:
+                        conn.execute("DELETE FROM release_artists WHERE release_id=?",(row["id"],))
+                        for position,artist_id in enumerate(artist_ids):
+                            role="primary" if position==0 else "featured"
+                            conn.execute(
+                                "INSERT INTO release_artists (release_id,artist_id,role,position) VALUES (?,?,?,?)",
+                                (row["id"],artist_id,role,position)
+                            )
+
+                if track_update:
+                    conn.execute("DELETE FROM release_tracks WHERE release_id=?",(row["id"],))
+                    for item in release_tracks:
+                        conn.execute(
+                            """INSERT INTO release_tracks
+                               (release_id,track_id,disc_number,track_number,track_title_override)
+                               VALUES (?,?,?,?,?)""",
+                            (row["id"],item["id"],item["disc_number"],item["track_number"],item["track_title_override"])
+                        )
+
+                if external_update:
+                    # Add/update submitted identifiers without deleting IDs
+                    # that are not displayed in the compact release editor.
+                    for item in external_ids:
+                        if not isinstance(item, dict):
+                            continue
+                        provider = _text(item.get("provider"), required=True, max_length=80)
+                        external_id = _text(item.get("external_id"), required=True, max_length=200)
+                        external_url = _text(item.get("external_url"), max_length=2000)
+                        if external_url:
+                            external_url = _https_url(external_url)
+                        match_status = _text(item.get("match_status") or "confirmed")
+                        if match_status not in {"suggested", "confirmed", "rejected"}:
+                            return _json_error("Некорректный статус внешнего ID релиза")
+                        conn.execute(
+                            """INSERT INTO release_external_ids
+                               (release_id,provider,external_id,external_url,match_status)
+                               VALUES (?,?,?,?,?)
+                               ON CONFLICT(provider,external_id) DO UPDATE SET
+                                   release_id=excluded.release_id,
+                                   external_url=excluded.external_url,
+                                   match_status=excluded.match_status""",
+                            (row["id"],provider,external_id,external_url,match_status),
+                        )
+
+                if image_update:
+                    current=conn.execute(
+                        """SELECT aa.id FROM release_artworks ra JOIN artwork_assets aa ON aa.id=ra.artwork_id
+                           WHERE ra.release_id=? AND ra.is_primary=1 LIMIT 1""",(row["id"],)
+                    ).fetchone()
+                    if artwork_url:
+                        if current:
+                            artwork_id=int(current["id"])
+                            conn.execute("UPDATE artwork_assets SET source_url=?,rights_status=? WHERE id=?",
+                                         (artwork_url,artwork_rights,artwork_id))
+                        else:
+                            artwork_id=int(conn.execute(
+                                "INSERT INTO artwork_assets (public_id,source_url,rights_status) VALUES (?,?,?)",
+                                (str(uuid.uuid4()),artwork_url,artwork_rights)
+                            ).lastrowid)
+                            conn.execute(
+                                "INSERT INTO release_artworks (release_id,artwork_id,is_primary,manually_set) VALUES (?,?,1,1)",
+                                (row["id"],artwork_id)
+                            )
+                    elif current:
+                        artwork_id=int(current["id"])
+                        conn.execute("DELETE FROM release_artworks WHERE release_id=? AND artwork_id=?",
+                                     (row["id"],artwork_id))
+                        conn.execute(
+                            """DELETE FROM artwork_assets WHERE id=?
+                               AND NOT EXISTS (SELECT 1 FROM track_artworks WHERE artwork_id=?)
+                               AND NOT EXISTS (SELECT 1 FROM artist_images WHERE artwork_id=?)
+                               AND NOT EXISTS (SELECT 1 FROM release_artworks WHERE artwork_id=?)""",
+                            (artwork_id,artwork_id,artwork_id,artwork_id)
+                        )
+            return jsonify({"status":"ok","public_id":public_id})
+        except (ValueError, TypeError) as exc:
+            return _json_error(str(exc))
+        except Exception:
+            current_app.logger.exception("Catalog release update failed")
+            return _json_error("Не удалось сохранить релиз",500)
 
     @bp.get("/api/catalog/admin/genres")
     @admin_required

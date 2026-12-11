@@ -37,6 +37,7 @@ from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
+from backend.catalog_public_entities import get_public_artist, get_public_release
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -522,6 +523,38 @@ def search_public_catalog():
     except Exception:
         logger.exception("Public catalog search failed")
         return jsonify({"status": "error", "message": "Не удалось выполнить поиск каталога"}), 500
+
+
+@app.get("/api/catalog/artists/<public_id>")
+def get_public_catalog_artist(public_id: str):
+    """Return a published artist card and its published catalog relations."""
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            item = get_public_artist(catalog_conn, public_id)
+        if item is None:
+            return jsonify({"status": "error", "message": "Карточка исполнителя не найдена"}), 404
+        response = jsonify({"status": "ok", "item": item})
+        response.headers["Cache-Control"] = "public, max-age=60"
+        return response
+    except Exception:
+        logger.exception("Public artist card request failed")
+        return jsonify({"status": "error", "message": "Не удалось открыть карточку исполнителя"}), 500
+
+
+@app.get("/api/catalog/releases/<public_id>")
+def get_public_catalog_release(public_id: str):
+    """Return a published release card and its published tracks."""
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            item = get_public_release(catalog_conn, public_id)
+        if item is None:
+            return jsonify({"status": "error", "message": "Карточка релиза не найдена"}), 404
+        response = jsonify({"status": "ok", "item": item})
+        response.headers["Cache-Control"] = "public, max-age=60"
+        return response
+    except Exception:
+        logger.exception("Public release card request failed")
+        return jsonify({"status": "error", "message": "Не удалось открыть карточку релиза"}), 500
 
 
 @app.get("/api/catalog/admin/tracks/<public_id>/preview-url")
@@ -2178,6 +2211,18 @@ def get_tg_media(user_id: str):
                                   ORDER BY CASE WHEN ta.role='primary' THEN 0 ELSE 1 END,
                                            ta.position, a.name COLLATE NOCASE
                              )) AS artist_names,
+                          (SELECT a.public_id
+                             FROM track_artists ta
+                             JOIN artists a ON a.id=ta.artist_id
+                            WHERE ta.track_id=t.id AND ta.role='primary'
+                              AND a.visibility_status='public' AND a.verification_status='verified'
+                            ORDER BY ta.position LIMIT 1) AS artist_public_id,
+                          (SELECT r.public_id
+                             FROM release_tracks rt
+                             JOIN releases r ON r.id=rt.release_id
+                            WHERE rt.track_id=t.id
+                              AND r.visibility_status='public' AND r.verification_status='verified'
+                            ORDER BY r.release_date DESC, r.id DESC LIMIT 1) AS release_public_id,
                           (SELECT aa.source_url
                              FROM track_artworks ta
                              JOIN artwork_assets aa ON aa.id=ta.artwork_id
@@ -2302,6 +2347,8 @@ def get_tg_media(user_id: str):
             "artist": display_artist,
             "duration": display_duration,
             "catalog_track_public_id": catalog_track_public_id,
+            "catalog_artist_public_id": (catalog_metadata or {}).get("artist_public_id"),
+            "catalog_release_public_id": (catalog_metadata or {}).get("release_public_id"),
             "file_id": row["file_id"],  # Legacy field; not used in stream URLs.
             "cover": cover_small,  # Backward-compatible small-cover field.
             "cover_small": cover_small,

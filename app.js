@@ -133,6 +133,9 @@ var playlistSelectedTrackIndexes = {};
 var fxIsCatalogAdmin = false;
 var fxCatalogMediaSearch = { query: '', items: [], loading: false, loaded: false, error: '', requestId: 0 };
 var fxPublicCatalogSearch = { query: '', items: [], loading: false, loaded: false, error: '', requestId: 0 };
+var fxCatalogPage = null;
+var fxCatalogPageStack = [];
+var fxCatalogReturnSection = null;
 
 function applyLanguage(lang) {
     lang = lang === 'ru' ? 'ru' : 'en';
@@ -483,6 +486,25 @@ function isTrackPlaying(track) {
     return !!(current && trackIdentity(current) === trackIdentity(track));
 }
 
+function updateFullPlayerArtistLink(track) {
+    var artist = document.getElementById('big-artist');
+    if (!artist) return;
+    var publicId = track && track.catalogArtistPublicId ? String(track.catalogArtistPublicId) : '';
+    artist.onclick = null;
+    artist.style.cursor = publicId ? 'pointer' : '';
+    artist.style.textDecoration = publicId ? 'underline dotted' : '';
+    artist.setAttribute('role', publicId ? 'link' : 'text');
+    artist.setAttribute('aria-label', publicId
+        ? (fxLanguage === 'en' ? 'Open artist card' : 'Открыть карточку исполнителя')
+        : (fxLanguage === 'en' ? 'Artist' : 'Исполнитель'));
+    if (publicId) {
+        artist.onclick = function(event) {
+            if (event) event.stopPropagation();
+            openFxCatalogArtist(publicId);
+        };
+    }
+}
+
 function updateFullPlayerPrimaryAction(track) {
     var button = document.getElementById('fp-track-primary-action');
     if (!button) return;
@@ -497,6 +519,41 @@ function updateFullPlayerPrimaryAction(track) {
     button.style.color = isIncoming ? 'var(--accent)' : 'var(--text-sub)';
 }
 
+function getLivePlaybackStateForTrack(track) {
+    var session = fxPlaybackSession;
+    if (!track || !session || session.slot !== activeQueueSlot ||
+        session.trackKey !== trackIdentity(track)) return 'paused';
+
+    if (window._fxPlaybackKind === 'tg_video') {
+        var video = document.getElementById('tg-video');
+        if (video && !video.paused && !video.ended) {
+            return video.readyState >= 2 ? 'playing' : 'buffering';
+        }
+        return 'paused';
+    }
+
+    if (window._fxPlaybackKind === 'yt') {
+        try {
+            var playerState = vkPlayerObj && typeof vkPlayerObj.getState === 'function'
+                ? vkPlayerObj.getState() : null;
+            if (playerState === 1 || playerState === 'playing') return 'playing';
+            if (playerState === 3 || playerState === 'buffering') return 'buffering';
+        } catch (e) {}
+        return 'paused';
+    }
+
+    if (audio && !audio.paused && !audio.ended) {
+        var current = audio.currentSrc || audio.src || '';
+        var expected = session.url || '';
+        try { if (current) current = new URL(current, document.baseURI).href; } catch (e) {}
+        try { if (expected) expected = new URL(expected, document.baseURI).href; } catch (e) {}
+        if (!expected || !current || expected === current) {
+            return audio.readyState >= 2 ? 'playing' : 'buffering';
+        }
+    }
+    return 'paused';
+}
+
 function restoreLocalQueuePlayerUI() {
     syncActiveQueueAliases();
     updateFullPlayerSourceLabel();
@@ -507,8 +564,17 @@ function restoreLocalQueuePlayerUI() {
     }
     var track = currentList[idx];
     if (!track) return;
-    queueSlots[activeQueueSlot].isPlaying = false;
-    queueSlots[activeQueueSlot].playbackState = 'paused';
+    var liveState = getLivePlaybackStateForTrack(track);
+    if (liveState === 'playing' || liveState === 'buffering') {
+        // Refreshing Telegram media while the Mini App is resumed must not
+        // overwrite the live media element state with a stale paused UI.
+        setPlaybackState(liveState, fxPlaybackSession);
+    } else {
+        queueSlots[activeQueueSlot].isPlaying = false;
+        queueSlots[activeQueueSlot].playbackState = 'paused';
+        updateMediaSessionPlaybackState('paused');
+        syncBtns('▶');
+    }
     var mini = document.getElementById('mini-player');
     if (mini) mini.classList.add('visible');
     applyTrackCovers(track);
@@ -525,9 +591,8 @@ function restoreLocalQueuePlayerUI() {
     if (miniArtist) miniArtist.textContent = restoredArtist;
     if (bigTitle) bigTitle.textContent = title;
     if (bigArtist) bigArtist.textContent = track.type === 'tg_video' ? restoredArtist : (track.artist || '');
+    updateFullPlayerArtistLink(track);
     updateMediaSessionMetadata(track);
-    updateMediaSessionPlaybackState('paused');
-    syncBtns('▶');
 }
 
 function refreshQueuedTelegramLinks() {
@@ -2204,16 +2269,18 @@ function fxBuildGlobalSearchResults(query) {
         }
         if (track.type === 'fx_incoming') {
             var incomingId = track.incomingMediaId || track.id;
-            var hasCurrentPersonalSource = existing.type === 'tg_audio' &&
-                tgMediaTracks.some(function(personalTrack) {
-                    return personalTrack.id != null && String(personalTrack.id) === String(incomingId);
-                });
-            if (existing.type === 'tg_audio' && !hasCurrentPersonalSource) {
-                // A stale playlist-only reference should use the admin-bound
-                // incoming stream URL, not a deleted personal-library URL.
-                existing.type = 'fx_incoming';
+            var hasCurrentPersonalSource = tgMediaTracks.some(function(personalTrack) {
+                return personalTrack.id != null && String(personalTrack.id) === String(incomingId);
+            });
+            if (existing.type === 'fx_catalog' ||
+                (existing.type === 'tg_audio' && !hasCurrentPersonalSource)) {
+                // Prefer a concrete audio source over a metadata-only catalog
+                // placeholder, while preserving the canonical FX metadata.
+                existing.type = hasCurrentPersonalSource ? 'tg_audio' : 'fx_incoming';
                 existing.id = Number(incomingId);
-                existing.url = null;
+                existing.url = hasCurrentPersonalSource
+                    ? (tgMediaTracks.find(function(item) { return String(item.id) === String(incomingId); }) || {}).url || null
+                    : null;
                 existing.file_id = null;
             }
             existing.incomingMediaId = incomingId;
@@ -2245,12 +2312,21 @@ function fxBuildGlobalSearchResults(query) {
 
 function isTrackInPersonalMedia(track) {
     if (!track) return false;
-    return (Array.isArray(tracks) ? tracks : []).some(function(item) {
-        if (!item || item.type === 'note') return false;
-        if (trackIdentity(item) === trackIdentity(track)) return true;
-        return !!(item.catalogTrackId && track.catalogTrackId &&
-            String(item.catalogTrackId) === String(track.catalogTrackId));
+    var sameSource = (Array.isArray(tracks) ? tracks : []).some(function(item) {
+        return item && item.type !== 'note' && trackIdentity(item) === trackIdentity(track);
     });
+    if (sameSource) return true;
+    // A metadata-only catalog card is considered saved when the queried item
+    // is also that card. It must not block adding a real audio source later.
+    if (track.type === 'fx_catalog' && track.catalogTrackId) {
+        // Any exact source already linked to this card counts as saved; for
+        // real incoming/audio tracks the metadata-only placeholder does not.
+        return (Array.isArray(tracks) ? tracks : []).some(function(item) {
+            return item && item.type !== 'note' &&
+                String(item.catalogTrackId || '') === String(track.catalogTrackId);
+        });
+    }
+    return false;
 }
 
 function addTrackToPersonalMedia(track) {
@@ -2271,7 +2347,24 @@ function addTrackToPersonalMedia(track) {
         delete copy.file_id;
     }
 
-    savedTracks.push(copy);
+    // If the user previously saved only the public catalog metadata, promote
+    // that entry to the exact audio source instead of creating a second row.
+    var metadataIndex = copy.catalogTrackId ? savedTracks.findIndex(function(item) {
+        return item && item.type === 'fx_catalog' &&
+            String(item.catalogTrackId || '') === String(copy.catalogTrackId);
+    }) : -1;
+    if (metadataIndex >= 0) {
+        var metadata = savedTracks[metadataIndex];
+        copy.title = copy.title || metadata.title;
+        copy.artist = copy.artist || metadata.artist;
+        copy.cover = copy.cover || metadata.cover;
+        copy.cover_small = copy.cover_small || metadata.cover_small;
+        copy.cover_large = copy.cover_large || metadata.cover_large;
+        savedTracks.splice(metadataIndex, 1, copy);
+    } else {
+        savedTracks.push(copy);
+    }
+
     tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
     saveCloudTracks();
     scheduleServerBackup();
@@ -2386,6 +2479,17 @@ function renderMediaList() {
         var meta = document.createElement('span');
         meta.textContent = trackMetaText(x);
         meta.style.cssText = 'font-size:11px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        if (x.catalogArtistPublicId) {
+            meta.style.cursor = 'pointer';
+            meta.style.textDecoration = 'underline';
+            meta.style.textDecorationStyle = 'dotted';
+            meta.setAttribute('role', 'link');
+            meta.setAttribute('aria-label', (fxLanguage === 'en' ? 'Open artist card: ' : 'Открыть карточку исполнителя: ') + x.artist);
+            meta.addEventListener('click', function(event) {
+                event.stopPropagation();
+                openFxCatalogArtist(x.catalogArtistPublicId);
+            });
+        }
         textWrap.appendChild(meta);
 
         var originText = '';
@@ -2468,12 +2572,359 @@ function renderMediaList() {
     applyLanguage(fxLanguage);
 }
 
+function fxCatalogShowSubpageHeader(title) {
+    var header = document.querySelector('.header');
+    if (header) header.style.display = 'none';
+    var playlists = document.getElementById('vmp-playlists');
+    if (playlists) playlists.style.display = 'none';
+    var mainHeader = document.getElementById('media-main-header');
+    if (mainHeader) mainHeader.style.display = 'none';
+    var backHeader = document.getElementById('media-back-header');
+    if (backHeader) backHeader.style.display = 'flex';
+    var backTitle = document.getElementById('media-back-title');
+    if (backTitle) backTitle.textContent = title || 'Каталог FX';
+}
+
+function fxCatalogCreateText(tagName, className, value) {
+    var node = document.createElement(tagName);
+    if (className) node.className = className;
+    node.textContent = value == null ? '' : String(value);
+    return node;
+}
+
+function fxCatalogPlayableSource(publicId) {
+    if (!publicId) return null;
+    return (Array.isArray(tracks) ? tracks : []).find(function(item) {
+        return item && item.type !== 'fx_catalog' && item.type !== 'note' &&
+            String(item.catalogTrackId || '') === String(publicId);
+    }) || null;
+}
+
+function fxCatalogTrackCard(track, position, releasePublicId) {
+    var publicId = String(track.public_id || '').trim();
+    var catalogTrack = {
+        id: 'catalog:' + publicId,
+        catalogTrackId: publicId,
+        type: 'fx_catalog',
+        title: track.title || 'Без названия',
+        artist: track.artist_names || track.primary_artist_name || '',
+        duration: Number(track.duration_ms) > 0 ? Number(track.duration_ms) / 1000 : null,
+        cover: track.artwork_url || defaultCover,
+        cover_small: track.artwork_url || defaultCover,
+        cover_large: track.artwork_url || null,
+        catalogArtistPublicId: track.primary_artist_public_id || null,
+        catalogReleasePublicId: track.release_public_id || releasePublicId || null,
+        releaseTitle: track.release_title || ''
+    };
+    var source = fxCatalogPlayableSource(publicId);
+    var row = document.createElement('div');
+    row.className = 'fx-catalog-row';
+    var image = document.createElement('img');
+    image.loading = 'lazy';
+    image.src = catalogTrack.cover;
+    image.onerror = function() { this.src = defaultCover; };
+    row.appendChild(image);
+
+    var main = document.createElement('div');
+    main.className = 'fx-catalog-row-main';
+    var title = fxCatalogCreateText('div', 'fx-catalog-row-title',
+        (position ? String(position) + '. ' : '') + catalogTrack.title);
+    var meta = document.createElement('div');
+    meta.className = 'fx-catalog-row-meta';
+    if (catalogTrack.artist) {
+        if (catalogTrack.catalogArtistPublicId) {
+            var artistLink = fxCatalogCreateText('button', 'fx-catalog-nav-action', catalogTrack.artist);
+            artistLink.type = 'button';
+            artistLink.addEventListener('click', function(event) {
+                event.stopPropagation();
+                openFxCatalogArtist(catalogTrack.catalogArtistPublicId);
+            });
+            meta.appendChild(artistLink);
+        } else {
+            meta.appendChild(document.createTextNode(catalogTrack.artist));
+        }
+    }
+    if (track.version_label) {
+        meta.appendChild(document.createTextNode((catalogTrack.artist ? ' · ' : '') + track.version_label));
+    }
+    if (catalogTrack.releaseTitle && catalogTrack.catalogReleasePublicId) {
+        var releaseLink = fxCatalogCreateText('button', 'fx-catalog-nav-action', catalogTrack.releaseTitle);
+        releaseLink.type = 'button';
+        releaseLink.addEventListener('click', function(event) {
+            event.stopPropagation();
+            openFxCatalogRelease(catalogTrack.catalogReleasePublicId);
+        });
+        meta.appendChild(document.createTextNode(' · '));
+        meta.appendChild(releaseLink);
+    }
+    main.append(title, meta);
+    row.appendChild(main);
+
+    var action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'fx-catalog-row-action' + (source ? ' added' : '');
+    action.textContent = source ? '▶' : '+';
+    action.setAttribute('aria-label', source ? 'Воспроизвести из медиатеки' : 'Добавить карточку в Медиа');
+    action.title = action.getAttribute('aria-label');
+    action.addEventListener('click', function(event) {
+        event.stopPropagation();
+        if (source) {
+            startQueueFromList([source], 0, activeQueueSlot, 'Каталог FX');
+            return;
+        }
+        addTrackToPersonalMedia(catalogTrack);
+        renderFxCatalogEntityPage();
+    });
+    row.appendChild(action);
+    if (source) {
+        row.addEventListener('click', function() {
+            startQueueFromList([source], 0, activeQueueSlot, 'Каталог FX');
+        });
+    } else {
+        row.addEventListener('click', function() {
+            addTrackToPersonalMedia(catalogTrack);
+            renderFxCatalogEntityPage();
+        });
+        row.style.cursor = 'pointer';
+    }
+    return row;
+}
+
+function fxCatalogRenderLinks(parent, links) {
+    var valid = Array.isArray(links) ? links.filter(function(link) {
+        return link && /^https:\/\//i.test(String(link.url || ''));
+    }) : [];
+    if (!valid.length) return;
+    var box = document.createElement('div');
+    box.className = 'fx-catalog-links';
+    valid.forEach(function(link) {
+        var anchor = document.createElement('a');
+        anchor.href = link.url;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.textContent = link.provider || 'Источник';
+        box.appendChild(anchor);
+    });
+    parent.appendChild(box);
+}
+
+function fxCatalogSection(parent, title) {
+    var section = document.createElement('section');
+    section.className = 'fx-catalog-section';
+    section.appendChild(fxCatalogCreateText('h3', '', title));
+    parent.appendChild(section);
+    return section;
+}
+
+function renderFxCatalogEntityPage() {
+    var box = document.getElementById('media-list');
+    if (!box || !fxCatalogPage) return;
+    if (fxDurationObserver) fxDurationObserver.disconnect();
+    box.replaceChildren();
+    fxCatalogShowSubpageHeader(
+        fxCatalogPage.data && fxCatalogPage.data.name
+            ? fxCatalogPage.data.name
+            : fxCatalogPage.data && fxCatalogPage.data.title
+                ? fxCatalogPage.data.title : 'Каталог FX'
+    );
+
+    if (fxCatalogPage.loading) {
+        box.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
+            fxLanguage === 'en' ? 'Loading catalog card…' : 'Загружаем карточку каталога…'));
+        return;
+    }
+    if (fxCatalogPage.error || !fxCatalogPage.data) {
+        box.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
+            fxCatalogPage.error || 'Карточка не найдена или больше не опубликована.'));
+        return;
+    }
+
+    var data = fxCatalogPage.data;
+    var page = document.createElement('div');
+    page.className = 'fx-catalog-page';
+
+    var hero = document.createElement('div');
+    hero.className = 'fx-catalog-hero';
+    var image = document.createElement('img');
+    image.src = data.image_url || data.artwork_url || defaultCover;
+    image.alt = data.name || data.title || 'FX Catalog';
+    image.onerror = function() { this.src = defaultCover; };
+    hero.appendChild(image);
+
+    var heading = fxCatalogCreateText('h2', '', data.name || data.title || 'Без названия');
+    hero.appendChild(heading);
+    var subtitle = fxCatalogCreateText('div', 'fx-catalog-subtitle',
+        fxCatalogPage.type === 'artist'
+            ? [data.artist_type, data.country_code, data.begin_date && data.end_date
+                ? data.begin_date + ' — ' + data.end_date : data.begin_date || data.end_date]
+                .filter(Boolean).join(' · ')
+            : [data.release_type, data.release_date, data.label].filter(Boolean).join(' · '));
+    hero.appendChild(subtitle);
+    if (data.disambiguation) {
+        hero.appendChild(fxCatalogCreateText('div', 'fx-catalog-subtitle', data.disambiguation));
+    }
+    page.appendChild(hero);
+
+    if (data.description) {
+        var description = fxCatalogCreateText('div', 'fx-catalog-description', data.description);
+        page.appendChild(description);
+    }
+    fxCatalogRenderLinks(page, data.external_links);
+
+    if (fxCatalogPage.type === 'artist') {
+        if (Array.isArray(data.aliases) && data.aliases.length) {
+            var aliases = fxCatalogSection(page, fxLanguage === 'en' ? 'Also known as' : 'Другие имена');
+            data.aliases.forEach(function(alias) {
+                aliases.appendChild(fxCatalogCreateText('span', 'fx-catalog-pill', alias.alias));
+            });
+        }
+        var releases = fxCatalogSection(page, fxLanguage === 'en' ? 'Releases' : 'Релизы');
+        if (Array.isArray(data.releases) && data.releases.length) {
+            data.releases.forEach(function(release) {
+                var row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'fx-catalog-row';
+                var cover = document.createElement('img');
+                cover.loading = 'lazy';
+                cover.src = release.artwork_url || defaultCover;
+                cover.onerror = function() { this.src = defaultCover; };
+                var main = document.createElement('div');
+                main.className = 'fx-catalog-row-main';
+                main.append(
+                    fxCatalogCreateText('div', 'fx-catalog-row-title', release.title),
+                    fxCatalogCreateText('div', 'fx-catalog-row-meta',
+                        [release.release_type, release.release_date, String(release.track_count || 0) + ' треков'].filter(Boolean).join(' · '))
+                );
+                row.append(cover, main);
+                row.addEventListener('click', function() { openFxCatalogRelease(release.public_id); });
+                releases.appendChild(row);
+            });
+        } else {
+            releases.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
+                fxLanguage === 'en' ? 'No public releases yet.' : 'Публичных релизов пока нет.'));
+        }
+
+        var tracksSection = fxCatalogSection(page, fxLanguage === 'en' ? 'Tracks' : 'Композиции');
+        if (Array.isArray(data.tracks) && data.tracks.length) {
+            data.tracks.forEach(function(track, index) {
+                tracksSection.appendChild(fxCatalogTrackCard(track, index + 1, track.release_public_id || null));
+            });
+        } else {
+            tracksSection.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
+                fxLanguage === 'en' ? 'No published tracks yet.' : 'Опубликованных треков пока нет.'));
+        }
+    } else {
+        var artists = fxCatalogSection(page, fxLanguage === 'en' ? 'Artists' : 'Исполнители');
+        if (Array.isArray(data.artists) && data.artists.length) {
+            data.artists.forEach(function(artist) {
+                var button = fxCatalogCreateText('button', 'fx-catalog-pill', artist.name);
+                button.type = 'button';
+                button.disabled = !artist.public_id;
+                if (artist.public_id) button.addEventListener('click', function() {
+                    openFxCatalogArtist(artist.public_id);
+                });
+                artists.appendChild(button);
+            });
+        } else {
+            artists.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
+                fxLanguage === 'en' ? 'Artist information is not linked yet.' : 'Исполнители пока не связаны с релизом.'));
+        }
+
+        var tracksSection = fxCatalogSection(page, fxLanguage === 'en' ? 'Track list' : 'Трек-лист');
+        if (Array.isArray(data.tracks) && data.tracks.length) {
+            data.tracks.forEach(function(track, index) {
+                tracksSection.appendChild(fxCatalogTrackCard(
+                    track, String(track.disc_number || 1) + '.' + String(track.track_number || index + 1),
+                    fxCatalogPage.id
+                ));
+            });
+        } else {
+            tracksSection.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
+                fxLanguage === 'en' ? 'No published tracks in this release.' : 'В релизе пока нет опубликованных треков.'));
+        }
+    }
+
+    box.appendChild(page);
+    applyLanguage(fxLanguage);
+}
+
+function openFxCatalogEntity(type, publicId) {
+    if (!publicId || !SYNC_URL) return;
+    if (fxCatalogPage) {
+        fxCatalogPageStack.push(fxCatalogPage);
+    } else {
+        fxCatalogReturnSection = currentPl;
+        fxCatalogPageStack = [];
+    }
+    fxCatalogPage = { type: type, id: String(publicId), loading: true, data: null, error: '' };
+    currentPl = 'catalog-entity';
+    fxCatalogShowSubpageHeader('Каталог FX');
+    renderFxCatalogEntityPage();
+    var path = type === 'artist' ? '/api/catalog/artists/' : '/api/catalog/releases/';
+    var page = fxCatalogPage;
+    fetch(SYNC_URL.replace(/\/$/, '') + path + encodeURIComponent(publicId), {
+        method: 'GET',
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(result) {
+            if (!response.ok || !result || result.status !== 'ok' || !result.item) {
+                throw new Error((result && result.message) || ('HTTP ' + response.status));
+            }
+            return result.item;
+        });
+    }).then(function(item) {
+        if (fxCatalogPage !== page) return;
+        page.loading = false;
+        page.data = item;
+        renderFxCatalogEntityPage();
+    }).catch(function(error) {
+        if (fxCatalogPage !== page) return;
+        page.loading = false;
+        page.error = String(error && error.message ? error.message : error);
+        renderFxCatalogEntityPage();
+    });
+}
+
+function openFxCatalogArtist(publicId) {
+    openFxCatalogEntity('artist', publicId);
+}
+
+function openFxCatalogRelease(publicId) {
+    openFxCatalogEntity('release', publicId);
+}
+
 // --- ВОЗВРАТ ИЗ ПОДСТРАНИЦЫ МЕДИА ---
 function backToMainMedia() {
     selectMediaSection('all', 'Все треки');
 }
 
 function backFromMediaSubpage() {
+    if (fxCatalogPage) {
+        if (fxCatalogPageStack.length) {
+            fxCatalogPage = fxCatalogPageStack.pop();
+            currentPl = 'catalog-entity';
+            renderFxCatalogEntityPage();
+            return;
+        }
+        var previousSection = fxCatalogReturnSection || 'all';
+        fxCatalogPage = null;
+        fxCatalogPageStack = [];
+        fxCatalogReturnSection = null;
+        var openedPlaylist = userPlaylists.find(function(pl) {
+            return String(pl.id) === String(previousSection);
+        });
+        if (openedPlaylist) {
+            selectMediaSection(openedPlaylist.id, openedPlaylist.name || 'Плейлист');
+        } else if (previousSection === 'recent') {
+            selectMediaSection('recent', fxLanguage === 'en' ? 'Recently played' : 'Недавно прослушано');
+        } else if (previousSection === 'playlists') {
+            selectMediaSection('playlists', fxLanguage === 'en' ? 'Playlists' : 'Плейлисты');
+        } else {
+            selectMediaSection('all', fxLanguage === 'en' ? 'All tracks' : 'Все треки');
+        }
+        return;
+    }
+
     var openedPlaylist = userPlaylists.find(function(pl) {
         return String(pl.id) === String(currentPl);
     });
@@ -2485,6 +2936,11 @@ function backFromMediaSubpage() {
 }
 
 function selectMediaSection(id, name) {
+    if (id !== 'catalog-entity') {
+        fxCatalogPage = null;
+        fxCatalogPageStack = [];
+        fxCatalogReturnSection = null;
+    }
     currentPl = id;
     var box = document.getElementById('media-list'); 
     if(box) box.innerHTML = '';
@@ -2529,6 +2985,10 @@ function selectMediaSection(id, name) {
 }
 
 function refreshCurrentMediaView(rebuildPlaylistDetails) {
+    if (fxCatalogPage || currentPl === 'catalog-entity') {
+        renderFxCatalogEntityPage();
+        return;
+    }
     if (currentPl === 'all') {
         browseList = tracks.filter(function(x) { return x && x.type !== 'note'; });
         renderMediaList();
@@ -2778,6 +3238,7 @@ function playQueueTrack(i, options) {
     updateMediaSessionMetadata(x);
     document.getElementById('big-title').textContent = tc;
     document.getElementById('big-artist').textContent = x.type === 'tg_video' ? videoLabel : (x.artist || '');
+    updateFullPlayerArtistLink(x);
     var fullPlayerEl = document.getElementById('full-player');
     if (fullPlayerEl && fullPlayerEl.classList.contains('open')) resolveTelegramLargeCover(x);
     var mp = document.getElementById('mini-progress');
@@ -4422,7 +4883,9 @@ function loadTgMedia(forceRefresh) {
                         cover_small: it.cover_small || it.cover || defaultCover,
                         cover_large: it.cover_large || null,
                         cover_source: it.cover_source || '',
-                        catalogTrackId: it.catalog_track_public_id || null
+                        catalogTrackId: it.catalog_track_public_id || null,
+                        catalogArtistPublicId: it.catalog_artist_public_id || null,
+                        catalogReleasePublicId: it.catalog_release_public_id || null
                     };
                 });
                 tgMediaLastLoadedAt = Date.now();
@@ -5014,6 +5477,11 @@ function openTrackActions(track, sourceList, sourceIndex, context) {
     document.getElementById('ta-cover').src = track.cover || defaultCover;
     document.getElementById('ta-title').textContent = cleanName(track.title);
     document.getElementById('ta-artist').textContent = track.artist || 'Исполнитель';
+    var artistAction = document.getElementById('ta-go-artist');
+    var releaseAction = document.getElementById('ta-go-release');
+    if (artistAction) artistAction.disabled = !track.catalogArtistPublicId;
+    if (releaseAction) releaseAction.disabled = !track.catalogReleasePublicId;
+
 
     var deleteLabel = document.getElementById('ta-delete-track-label');
     var deleteAction = deleteLabel ? deleteLabel.closest('button') : null;
@@ -5082,12 +5550,27 @@ var trackToAddToPlaylist = null;
 
 
 function taGoToArtist() {
-    if (!currentActionTrack) return;
-    var artist = currentActionTrack.artist || cleanName(currentActionTrack.title);
-    var query = encodeURIComponent(artist);
-    // Открываем поиск в ВК по умолчанию (можно потом сделать выбор сервиса)
-    window.open('https://vk.com/audio?q=' + query, '_blank');
+    var publicId = currentActionTrack && currentActionTrack.catalogArtistPublicId;
+    if (!publicId) {
+        alert(fxLanguage === 'en'
+            ? 'An FX artist card is not linked to this track yet.'
+            : 'Карточка исполнителя FX ещё не привязана к этому треку.');
+        return;
+    }
     closeTrackActions();
+    openFxCatalogArtist(publicId);
+}
+
+function taGoToRelease() {
+    var publicId = currentActionTrack && currentActionTrack.catalogReleasePublicId;
+    if (!publicId) {
+        alert(fxLanguage === 'en'
+            ? 'An FX release card is not linked to this track yet.'
+            : 'Карточка релиза FX ещё не привязана к этому треку.');
+        return;
+    }
+    closeTrackActions();
+    openFxCatalogRelease(publicId);
 }
 
 function taDeleteTrack() {
