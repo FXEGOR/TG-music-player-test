@@ -36,6 +36,7 @@ from backend.user_media import delete_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
+from backend.catalog_public import search_public_tracks
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -491,6 +492,36 @@ app.register_blueprint(create_catalog_admin_blueprint(
 
 def _catalog_admin_is_allowed(telegram_id: str) -> bool:
     return str(telegram_id) in parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", ""))
+
+
+@app.get("/api/catalog/search")
+def search_public_catalog():
+    """Search only explicitly public, verified catalog cards. No media sources are exposed."""
+    query = (request.args.get("q") or "").strip()[:120]
+    if len(query) < 2:
+        response = jsonify({"status": "ok", "total": 0, "items": []})
+        response.headers["Cache-Control"] = "public, max-age=30"
+        return response
+
+    try:
+        limit = max(1, min(int(request.args.get("limit", 40)), 60))
+    except (TypeError, ValueError):
+        return jsonify({"status": "error", "message": "Некорректный лимит"}), 400
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            items = search_public_tracks(catalog_conn, query, limit=limit)
+        response = jsonify({
+            "status": "ok",
+            "query": query,
+            "total": len(items),
+            "items": items,
+        })
+        response.headers["Cache-Control"] = "public, max-age=30"
+        return response
+    except Exception:
+        logger.exception("Public catalog search failed")
+        return jsonify({"status": "error", "message": "Не удалось выполнить поиск каталога"}), 500
 
 
 @app.get("/api/catalog/admin/tracks/<public_id>/preview-url")
