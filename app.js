@@ -5708,9 +5708,9 @@ function renderProfile() {
     var ownView = document.getElementById('account-profile-view');
     var settingsView = document.getElementById('account-settings-view');
     var publicView = document.getElementById('account-public-view');
-    if (ownView) ownView.style.display = 'block';
-    if (settingsView && settingsView.style.display === 'block') settingsView.style.display = 'none';
-    if (publicView) publicView.style.display = 'none';
+    var showingSettings = !!(settingsView && settingsView.style.display === 'block');
+    var showingPublicProfile = !!(publicView && publicView.style.display === 'block');
+    if (ownView) ownView.style.display = (showingSettings || showingPublicProfile) ? 'none' : 'block';
 
     var nameEl = document.getElementById('prof-name');
     var avatarEl = document.getElementById('prof-avatar');
@@ -6189,12 +6189,18 @@ function fxDeleteAccountPost(postId) {
 function fxSetPlaylistVisibility(playlistId, visibility) {
     var playlist = userPlaylists.find(function(item) { return String(item.id) === String(playlistId); });
     if (!playlist) return;
-    playlist.visibility = visibility === 'public' ? 'public' : 'private';
+    var previousVisibility = String(playlist.visibility || 'private');
+    var nextVisibility = visibility === 'public' ? 'public' : 'private';
+    if (previousVisibility === nextVisibility) return;
+    playlist.visibility = nextVisibility;
     persistPlaylistChanges();
     fxRenderAccountPlaylists();
     syncToBot({ silent: true }).then(function(ok) {
         if (!ok) {
-            fxShowAccountToast(fxLanguage === 'en' ? 'Could not verify the playlist privacy change.' : 'Не удалось проверить изменение приватности плейлиста.', true);
+            playlist.visibility = previousVisibility;
+            persistPlaylistChanges();
+            fxRenderAccountPlaylists();
+            fxShowAccountToast(fxLanguage === 'en' ? 'Privacy change was not saved; the previous setting was restored.' : 'Изменение приватности не сохранилось; возвращена предыдущая настройка.', true);
             return;
         }
         fxShowAccountToast(playlist.visibility === 'public'
@@ -6311,8 +6317,19 @@ function fxLoadPublicFxProfile(fxId) {
             fxRenderPublicPlaylistSummaries(profile.playlists);
             fxRenderPostList('fx-public-posts', profile.posts, false);
             var addFriend = document.getElementById('fx-public-add-friend');
-            var own = fxAccountSocialState.profile && fxAccountSocialState.profile.fx_id === profile.fx_id;
-            if (addFriend) addFriend.style.display = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData && !own) ? 'inline-flex' : 'none';
+            if (addFriend) addFriend.style.display = 'none';
+            if (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) {
+                var setFriendVisibility = function(ownProfile) {
+                    if (ownProfile) fxAccountSocialState.profile = ownProfile;
+                    var isOwn = ownProfile && ownProfile.fx_id === profile.fx_id;
+                    if (addFriend) addFriend.style.display = isOwn ? 'none' : 'inline-flex';
+                };
+                if (fxAccountSocialState.profile && fxAccountSocialState.profile.fx_id) {
+                    setFriendVisibility(fxAccountSocialState.profile);
+                } else {
+                    fxAccountApi('/api/account/profile').then(setFriendVisibility).catch(function() {});
+                }
+            }
             if (status) status.textContent = '';
         }).catch(function(error) {
             if (status) status.textContent = String(error && error.message ? error.message : error);
