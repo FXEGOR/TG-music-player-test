@@ -85,6 +85,49 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
                         "UPDATE tracks SET visibility_status='unlisted' WHERE id=1"
                     )
 
+    def test_v5_queues_existing_completed_metadata_results(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db_path = Path(folder) / "catalog-test.db"
+            connection = sqlite3.connect(str(db_path))
+
+            # Build a valid v4 database to model a deployment with an existing
+            # first-stage indexer queue before provider enrichment is installed.
+            for version, name, schema_path in MIGRATIONS[:4]:
+                schema_text = schema_path.read_text(encoding="utf-8")
+                checksum = hashlib.sha256(schema_text.encode("utf-8")).hexdigest()
+                connection.executescript(
+                    "BEGIN IMMEDIATE;\\n"
+                    + schema_text
+                    + "\\nINSERT INTO catalog_schema_migrations(version,name,checksum) "
+                      "VALUES ({}, '{}', '{}');\\nCOMMIT;".format(
+                          version, name, checksum
+                      )
+                )
+
+            connection.execute(
+                """INSERT INTO catalog_index_jobs(media_id, status, attempts)
+                   VALUES (901, 'completed', 1)"""
+            )
+            connection.execute(
+                """INSERT INTO catalog_index_results
+                   (media_id, metadata_json, confidence, entity_build_status)
+                   VALUES (901, '{"title":"Track","artist":"Artist"}', 1, 'created')"""
+            )
+            connection.commit()
+            connection.close()
+
+            initialize_catalog_db(db_path)
+
+            with connect_catalog_db(db_path) as migrated:
+                queued = migrated.execute(
+                    """SELECT status, attempts
+                         FROM catalog_metadata_enrichment_jobs
+                        WHERE media_id=901"""
+                ).fetchone()
+                self.assertIsNotNone(queued)
+                self.assertEqual(queued["status"], "pending")
+                self.assertEqual(queued["attempts"], 0)
+
     def test_migration_registry_has_immutable_sequential_versions(self):
         self.assertEqual([item[0] for item in MIGRATIONS], [1, 2, 3, 4, 5])
         self.assertEqual(MIGRATIONS[0][1], "catalog-core-v1")
