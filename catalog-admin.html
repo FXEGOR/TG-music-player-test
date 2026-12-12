@@ -33,7 +33,14 @@
     .incoming-actions .secondary { background:var(--bg); border:1px solid var(--border); color:var(--text); }
     .incoming-cover-missing { display:grid; place-items:center; width:68px; height:68px; border-radius:9px; background:var(--bg); color:var(--muted); font-size:22px; }
     @media(max-width:680px){.stats{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:minmax(0,1fr)}.list{max-height:34vh}.editor{min-height:340px}.top h1{font-size:18px}.catalog-player{grid-template-columns:minmax(0,1fr) auto;gap:6px}.catalog-player audio{grid-column:1/-1;grid-row:2}.incoming-card{grid-template-columns:54px minmax(0,1fr);gap:9px;padding:9px}.incoming-cover,.incoming-cover-missing{width:54px;height:54px}.incoming-match{align-items:flex-start}}
-  </style>
+  
+    .advanced-settings{margin:12px 0;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.02)}
+    .advanced-settings summary{cursor:pointer;color:var(--muted);font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .advanced-settings summary::-webkit-details-marker{display:none}
+    .advanced-settings summary:after{content:"＋";font-size:16px;color:var(--accent)}
+    .advanced-settings[open] summary:after{content:"−"}
+    .advanced-settings[open] summary{margin-bottom:10px}
+</style>
 </head>
 <body>
   <header class="top">
@@ -154,7 +161,9 @@
           <label for="release-title">Название релиза</label><input id="release-title" required maxlength="300">
           <label for="release-type">Тип релиза</label><select id="release-type"><option value="album">Альбом</option><option value="ep">EP</option><option value="single">Сингл</option><option value="compilation">Сборник</option><option value="mixtape">Микстейп</option><option value="soundtrack">Саундтрек</option><option value="other">Другое</option></select>
           <label for="release-date">Дата выпуска</label><input id="release-date" type="text" maxlength="10" placeholder="YYYY или YYYY-MM-DD">
-          <label for="release-date-precision">Точность даты</label><select id="release-date-precision"><option value="unknown">Неизвестно</option><option value="year">Год</option><option value="month">Месяц</option><option value="day">День</option></select>
+          <details class="advanced-settings">
+            <summary>Дополнительно · дата, лейбл, ссылки и публикация</summary>
+            <label for="release-date-precision">Точность даты</label><select id="release-date-precision"><option value="unknown">Неизвестно</option><option value="year">Год</option><option value="month">Месяц</option><option value="day">День</option></select>
           <label for="release-label">Лейбл</label><input id="release-label" maxlength="200">
           <label for="release-catalog-number">Каталожный номер</label><input id="release-catalog-number" maxlength="100">
           <label for="release-link-provider">Внешняя площадка (необязательно)</label><input id="release-link-provider" maxlength="80" placeholder="MusicBrainz, VK, Spotify…">
@@ -168,6 +177,8 @@
           <label for="release-artwork-rights">Права на обложку</label><select id="release-artwork-rights"><option value="unknown">Не проверено</option><option value="licensed">Есть разрешение / лицензия</option><option value="public_domain">Общественное достояние</option><option value="not_cleared">Нет разрешения</option></select>
           <label for="release-status-select">Статус проверки</label><select id="release-status-select"><option value="draft">Черновик</option><option value="needs_review">Нужна проверка</option><option value="verified">Проверен</option><option value="rejected">Отклонён</option></select>
           <label for="release-visibility-select">Видимость</label><select id="release-visibility-select"><option value="private">Личная карточка</option><option value="public">Публичная</option></select>
+          
+          </details>
           <div class="sub">Публичный релиз и его треки должны быть проверены и опубликованы. Аудиофайлы остаются отдельными источниками.</div>
           <div class="editor-actions"><button type="button" id="cancel-release">Отмена</button><button type="submit" class="primary">Сохранить релиз</button></div>
           <div id="release-status" class="status"></div>
@@ -621,13 +632,62 @@
     $('new-release').addEventListener('click',function(){clearReleaseForm();$('release-form').classList.remove('hidden');$('release-title').focus();});
     $('cancel-release').addEventListener('click',clearReleaseForm);
     $('release-track-search-btn').addEventListener('click',searchReleaseTracks);
+    $('release-date').addEventListener('change',function(){
+      var value=$('release-date').value.trim();
+      var precision=/^\\d{4}-\\d{2}-\\d{2}$/.test(value)?'day':(/^\\d{4}-\\d{2}$/.test(value)?'month':(/^\\d{4}$/.test(value)?'year':'unknown'));
+      $('release-date-precision').value=precision;
+    });
     $('release-track-search').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();searchReleaseTracks();}});
-    $('release-form').addEventListener('submit',function(e){e.preventDefault();var tracksPayload=selectedReleaseTracks.map(function(t,index){return {public_id:t.public_id,disc_number:Number(t.disc_number)||1,track_number:index+1};});var releaseExternalIds=[];if($('release-link-provider').value.trim()||$('release-link-id').value.trim()||$('release-link-url').value.trim())releaseExternalIds.push({provider:$('release-link-provider').value,external_id:$('release-link-id').value,external_url:$('release-link-url').value,match_status:'confirmed'});var payload={title:$('release-title').value,release_type:$('release-type').value,release_date:$('release-date').value||null,date_precision:$('release-date-precision').value,label:$('release-label').value,catalog_number:$('release-catalog-number').value,external_ids:releaseExternalIds,artist_ids:Array.from($('release-artists').selectedOptions).map(function(o){return Number(o.value);}),tracks:tracksPayload,artwork_url:$('release-artwork').value,artwork_rights_status:$('release-artwork-rights').value,verification_status:$('release-status-select').value,visibility_status:$('release-visibility-select').value};var id=$('release-public-id').value;var path=id?'/api/catalog/admin/releases/'+encodeURIComponent(id):'/api/catalog/admin/releases';status('release-status','Сохраняем…');request(path,{method:id?'PUT':'POST',body:JSON.stringify(payload)}).then(function(r){selectedRelease=r.public_id;status('release-status','Релиз сохранён');return Promise.all([loadStats(),loadReleases()]).then(function(){return selectRelease(r.public_id);});}).catch(function(err){status('release-status',err.message,true);});});
+    $('release-form').addEventListener('submit',function(e){e.preventDefault();var tracksPayload=selectedReleaseTracks.map(function(t,index){return {public_id:t.public_id,disc_number:Number(t.disc_number)||1,track_number:Number(t.track_number)||index+1};});var releaseExternalIds=[];if($('release-link-provider').value.trim()||$('release-link-id').value.trim()||$('release-link-url').value.trim())releaseExternalIds.push({provider:$('release-link-provider').value,external_id:$('release-link-id').value,external_url:$('release-link-url').value,match_status:'confirmed'});var payload={title:$('release-title').value,release_type:$('release-type').value,release_date:$('release-date').value||null,date_precision:$('release-date-precision').value,label:$('release-label').value,catalog_number:$('release-catalog-number').value,external_ids:releaseExternalIds,artist_ids:Array.from($('release-artists').selectedOptions).map(function(o){return Number(o.value);}),tracks:tracksPayload,artwork_url:$('release-artwork').value,artwork_rights_status:$('release-artwork-rights').value,verification_status:$('release-status-select').value,visibility_status:$('release-visibility-select').value};var id=$('release-public-id').value;var path=id?'/api/catalog/admin/releases/'+encodeURIComponent(id):'/api/catalog/admin/releases';status('release-status','Сохраняем…');request(path,{method:id?'PUT':'POST',body:JSON.stringify(payload)}).then(function(r){selectedRelease=r.public_id;status('release-status','Релиз сохранён');return Promise.all([loadStats(),loadReleases()]).then(function(){return selectRelease(r.public_id);});}).catch(function(err){status('release-status',err.message,true);});});
     $('genre-form').addEventListener('submit',function(e){e.preventDefault();request('/api/catalog/admin/genres',{method:'POST',body:JSON.stringify({name:$('genre-name').value,slug:$('genre-slug').value,parent_id:$('genre-parent').value||null})}).then(function(){ $('genre-form').reset();status('genre-status','Жанр добавлен');return Promise.all([loadGenres(),loadStats()]);}).catch(function(err){status('genre-status',err.message,true);});});
     function loadReleases(){var q=encodeURIComponent($('release-search').value||'');return request('/api/catalog/admin/releases?q='+q).then(function(r){var list=$('release-list');list.replaceChildren();(r.items||[]).forEach(function(item){var b=document.createElement('button');b.type='button';b.className='item'+(selectedRelease===item.public_id?' active':'');var strong=document.createElement('strong');escText(strong,item.title);var small=document.createElement('small');escText(small,[item.artist_names,item.release_type,item.release_date,item.track_count+' треков',item.verification_status,item.visibility_status].filter(Boolean).join(' · '));b.append(strong,small);b.addEventListener('click',function(){selectRelease(item.public_id);});list.appendChild(b);});$('release-list-status').textContent=(r.items||[]).length?'':'Релизы пока не созданы.';renderReleaseArtistOptions();}).catch(function(err){status('release-list-status',err.message,true);});}
-    function moveReleaseTrack(index,direction){var target=index+direction;if(target<0||target>=selectedReleaseTracks.length)return;var temp=selectedReleaseTracks[index];selectedReleaseTracks[index]=selectedReleaseTracks[target];selectedReleaseTracks[target]=temp;renderReleaseTracks();}
-    function renderReleaseTracks(){var box=$('release-selected-tracks');box.replaceChildren();selectedReleaseTracks.forEach(function(item,index){var row=document.createElement('div');row.className='item';row.style.display='flex';row.style.alignItems='center';row.style.gap='6px';var text=document.createElement('span');text.style.flex='1';text.textContent=(index+1)+'. '+item.title+(item.artist_names?' · '+item.artist_names:'');var up=document.createElement('button');up.type='button';up.textContent='↑';up.disabled=index===0;up.setAttribute('aria-label','Переместить выше');up.addEventListener('click',function(){moveReleaseTrack(index,-1);});var down=document.createElement('button');down.type='button';down.textContent='↓';down.disabled=index===selectedReleaseTracks.length-1;down.setAttribute('aria-label','Переместить ниже');down.addEventListener('click',function(){moveReleaseTrack(index,1);});var remove=document.createElement('button');remove.type='button';remove.textContent='Убрать';remove.addEventListener('click',function(){selectedReleaseTracks.splice(index,1);renderReleaseTracks();});row.append(text,up,down,remove);box.appendChild(row);});}
-    function addReleaseTrack(item){if(selectedReleaseTracks.some(function(x){return x.public_id===item.public_id;}))return;selectedReleaseTracks.push({public_id:item.public_id,title:item.title,artist_names:item.artist_names||'',disc_number:1,track_number:selectedReleaseTracks.length+1});renderReleaseTracks();}
+    function normalizeReleaseTrackPositions(){
+      var nextByDisc=Object.create(null);
+      selectedReleaseTracks.forEach(function(item){
+        var disc=Math.max(1,Number(item.disc_number)||1);
+        item.disc_number=disc;
+        nextByDisc[disc]=(nextByDisc[disc]||0)+1;
+        item.track_number=nextByDisc[disc];
+      });
+    }
+    function moveReleaseTrack(index,direction){
+      var target=index+direction;
+      if(target<0||target>=selectedReleaseTracks.length)return;
+      var currentDisc=Math.max(1,Number(selectedReleaseTracks[index].disc_number)||1);
+      var targetDisc=Math.max(1,Number(selectedReleaseTracks[target].disc_number)||1);
+      if(currentDisc!==targetDisc)return;
+      var temp=selectedReleaseTracks[index];
+      selectedReleaseTracks[index]=selectedReleaseTracks[target];
+      selectedReleaseTracks[target]=temp;
+      normalizeReleaseTrackPositions();
+      renderReleaseTracks();
+    }
+    function renderReleaseTracks(){
+      var box=$('release-selected-tracks');box.replaceChildren();
+      var multipleDiscs=selectedReleaseTracks.some(function(item){return Number(item.disc_number)>1;});
+      selectedReleaseTracks.forEach(function(item,index){
+        var row=document.createElement('div');row.className='item';row.style.display='flex';row.style.alignItems='center';row.style.gap='6px';
+        var text=document.createElement('span');text.style.flex='1';
+        var disc=Math.max(1,Number(item.disc_number)||1);
+        var number=Math.max(1,Number(item.track_number)||index+1);
+        var position=multipleDiscs?('Диск '+disc+' · '+number):String(number)+'.';
+        text.textContent=position+' '+item.title+(item.artist_names?' · '+item.artist_names:'');
+        var up=document.createElement('button');up.type='button';up.textContent='↑';up.disabled=index===0||Number(selectedReleaseTracks[index-1].disc_number||1)!==disc;up.setAttribute('aria-label','Переместить выше');
+        up.addEventListener('click',function(){moveReleaseTrack(index,-1);});
+        var down=document.createElement('button');down.type='button';down.textContent='↓';down.disabled=index===selectedReleaseTracks.length-1||Number(selectedReleaseTracks[index+1].disc_number||1)!==disc;down.setAttribute('aria-label','Переместить ниже');
+        down.addEventListener('click',function(){moveReleaseTrack(index,1);});
+        var remove=document.createElement('button');remove.type='button';remove.textContent='Убрать';
+        remove.addEventListener('click',function(){selectedReleaseTracks.splice(index,1);normalizeReleaseTrackPositions();renderReleaseTracks();});
+        row.append(text,up,down,remove);box.appendChild(row);
+      });
+    }
+    function addReleaseTrack(item){
+      if(selectedReleaseTracks.some(function(x){return x.public_id===item.public_id;}))return;
+      var nextNumber=selectedReleaseTracks.filter(function(x){return Number(x.disc_number||1)===1;})
+        .reduce(function(max,x){return Math.max(max,Number(x.track_number)||0);},0)+1;
+      selectedReleaseTracks.push({public_id:item.public_id,title:item.title,artist_names:item.artist_names||'',disc_number:1,track_number:nextNumber});
+      renderReleaseTracks();
+    }
     function searchReleaseTracks(){var q=encodeURIComponent($('release-track-search').value.trim());if(!q){$('release-track-results').replaceChildren();return;}request('/api/catalog/admin/tracks?q='+q+'&limit=30&offset=0').then(function(r){var box=$('release-track-results');box.replaceChildren();(r.items||[]).forEach(function(item){var b=document.createElement('button');b.type='button';b.className='item';b.textContent=item.title+(item.artist_names?' · '+item.artist_names:'');b.addEventListener('click',function(){addReleaseTrack(item);});box.appendChild(b);});}).catch(function(err){status('release-status',err.message,true);});}
     function clearReleaseForm(){selectedRelease=null;selectedReleaseTracks=[];$('release-public-id').value='';$('release-editor-title').textContent='Новый релиз';$('release-form').reset();$('release-status-select').value='draft';$('release-visibility-select').value='private';$('release-artwork-rights').value='unknown';$('release-link-provider').value='';$('release-link-id').value='';$('release-link-url').value='';renderReleaseArtistOptions([]);renderReleaseTracks();$('release-track-results').replaceChildren();$('release-form').classList.add('hidden');loadReleases();}
     function selectRelease(publicId){return request('/api/catalog/admin/releases/'+encodeURIComponent(publicId)).then(function(r){var item=r.item;selectedRelease=publicId;$('release-public-id').value=item.public_id;$('release-editor-title').textContent='Редактирование релиза';$('release-title').value=item.title||'';$('release-type').value=item.release_type||'other';$('release-date').value=item.release_date||'';$('release-date-precision').value=item.date_precision||'unknown';$('release-label').value=item.label||'';$('release-catalog-number').value=item.catalog_number||'';var releaseLink=(item.external_ids||[]).find(function(x){return x.match_status==='confirmed';})||(item.external_ids||[])[0]||{};$('release-link-provider').value=releaseLink.provider||'';$('release-link-id').value=releaseLink.external_id||'';$('release-link-url').value=releaseLink.external_url||'';$('release-artwork').value=item.artwork_url||'';$('release-artwork-rights').value=item.artwork_rights_status||'unknown';$('release-status-select').value=item.verification_status||'needs_review';$('release-visibility-select').value=item.visibility_status||'private';renderReleaseArtistOptions(item.artist_ids||[]);selectedReleaseTracks=(item.tracks||[]).map(function(t){return {public_id:t.public_id,title:t.track_title_override||t.title,artist_names:'',disc_number:t.disc_number,track_number:t.track_number};});selectedReleaseTracks.sort(function(a,b){return a.disc_number-b.disc_number||a.track_number-b.track_number;});renderReleaseTracks();$('release-form').classList.remove('hidden');return loadReleases();}).catch(function(err){status('release-status',err.message,true);});}
