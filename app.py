@@ -841,7 +841,7 @@ def list_youtube_collection_videos():
                 channels_by_id[channel_id] = channel
             else:
                 uncached_channel_ids.append(channel_id)
-            if feed:
+            if feed is not None:
                 feeds_by_id[channel_id] = feed
             else:
                 uncached_feed_ids.append(channel_id)
