@@ -3,6 +3,7 @@ import unittest
 from scripts.catalog_github_indexer import (
     MAX_AUDIO_BYTES,
     WorkerError,
+    _validate_bot_token,
     read_limited_response,
 )
 
@@ -18,7 +19,45 @@ class FakeResponse:
         yield from self._chunks
 
 
+
+class FakeSession:
+    def __init__(self, response=None, error=None):
+        self.response = response
+        self.error = error
+
+    def get(self, url, timeout):
+        if self.error:
+            raise self.error
+        return self.response
+
+
+class FakeJsonResponse(FakeResponse):
+    def __init__(self, status_code, payload):
+        super().__init__([])
+        self.status_code = status_code
+        self.payload = payload
+        self.closed = False
+
+    def json(self):
+        return self.payload
+
+    def close(self):
+        self.closed = True
+
+
 class GitHubCatalogWorkerTests(unittest.TestCase):
+    def test_accepts_valid_bot_token(self):
+        response = FakeJsonResponse(200, {"ok": True, "result": {"is_bot": True}})
+        _validate_bot_token(FakeSession(response), "token")
+        self.assertTrue(response.closed)
+
+    def test_rejects_invalid_bot_token_before_claiming_jobs(self):
+        response = FakeJsonResponse(404, {"ok": False})
+        with self.assertRaises(WorkerError) as raised:
+            _validate_bot_token(FakeSession(response), "token")
+        self.assertEqual(raised.exception.code, "TELEGRAM_BOT_TOKEN_REJECTED")
+        self.assertTrue(response.closed)
+
     def test_reads_streamed_bytes_under_limit(self):
         response = FakeResponse([b"abc", b"", b"def"], content_length=6)
         self.assertEqual(read_limited_response(response), b"abcdef")
