@@ -96,10 +96,10 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
                 schema_text = schema_path.read_text(encoding="utf-8")
                 checksum = hashlib.sha256(schema_text.encode("utf-8")).hexdigest()
                 connection.executescript(
-                    "BEGIN IMMEDIATE;\\n"
+                    "BEGIN IMMEDIATE;\n"
                     + schema_text
-                    + "\\nINSERT INTO catalog_schema_migrations(version,name,checksum) "
-                      "VALUES ({}, '{}', '{}');\\nCOMMIT;".format(
+                    + "\nINSERT INTO catalog_schema_migrations(version,name,checksum) "
+                      "VALUES ({}, '{}', '{}');\nCOMMIT;".format(
                           version, name, checksum
                       )
                 )
