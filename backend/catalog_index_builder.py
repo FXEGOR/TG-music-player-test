@@ -14,6 +14,229 @@ from typing import Any, Dict, Optional, Tuple
 from backend.catalog_indexer import normalize_tag_text
 
 
+def _find_artist_by_musicbrainz_id(conn, artist_id: str) -> Optional[int]:
+    value = str(artist_id or "").strip()
+    if not value:
+        return None
+    row = conn.execute(
+        """SELECT artist_id FROM artist_external_ids
+             WHERE provider='MusicBrainz' AND external_id=?
+               AND match_status='confirmed'
+             ORDER BY id LIMIT 1""",
+        (value,),
+    ).fetchone()
+    return int(row["artist_id"]) if row else None
+
+
+def _safe_https_url(value: Any) -> Optional[str]:
+    url = str(value or "").strip()
+    if not url:
+        return None
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+    return url if parsed.scheme == "https" and parsed.netloc else None
+
+
+def _artist_type_from_provider(value: Any) -> str:
+    kind = str(value or "").strip().casefold()
+    return {
+        "person": "person",
+        "group": "group",
+        "orchestra": "orchestra",
+        "character": "other",
+        "choir": "other",
+    }.get(kind, "unknown")
+
+
+def _attach_confirmed_artist_profile(
+    conn,
+    artist_id: int,
+    profile: Dict[str, Any],
+    apple: Dict[str, Any],
+) -> bool:
+    """Promote only an artist whose exact track match was confirmed by both providers."""
+    musicbrainz_id = str(profile.get("musicbrainz_id") or "").strip()
+    artist_name = str(profile.get("name") or "").strip()
+    apple_id = str(apple.get("artist_id") or "").strip()
+    if not musicbrainz_id or not apple_id or not artist_name:
+        return False
+
+    current = conn.execute(
+        """SELECT verification_status FROM artists WHERE id=?""",
+        (int(artist_id),),
+    ).fetchone()
+    if not current or current["verification_status"] == "rejected":
+        return False
+
+    for provider, external_id in (
+        ("MusicBrainz", musicbrainz_id),
+        ("Apple Music", apple_id),
+    ):
+        existing = conn.execute(
+            """SELECT artist_id, match_status FROM artist_external_ids
+                 WHERE provider=? AND external_id=? LIMIT 1""",
+            (provider, external_id),
+        ).fetchone()
+        if existing and (
+            int(existing["artist_id"]) != int(artist_id)
+            or existing["match_status"] == "rejected"
+        ):
+            return False
+
+    artist_type = _artist_type_from_provider(profile.get("type"))
+    country_code = str(profile.get("country_code") or "").strip().upper()
+    if len(country_code) != 2:
+        country_code = ""
+    begin_date = str(profile.get("begin_date") or "").strip()[:20]
+    end_date = str(profile.get("end_date") or "").strip()[:20]
+    disambiguation = str(profile.get("disambiguation") or "").strip()[:300]
+    sort_name = str(profile.get("sort_name") or artist_name).strip()[:300]
+
+    conn.execute(
+        """UPDATE artists
+              SET sort_name=COALESCE(NULLIF(sort_name,''), ?),
+                  artist_type=CASE WHEN artist_type='unknown' AND ?<>''
+                                   THEN ? ELSE artist_type END,
+                  disambiguation=COALESCE(NULLIF(disambiguation,''), NULLIF(?,'')),
+                  country_code=COALESCE(NULLIF(country_code,''), NULLIF(?,'')),
+                  begin_date=COALESCE(NULLIF(begin_date,''), NULLIF(?,'')),
+                  end_date=COALESCE(NULLIF(end_date,''), NULLIF(?,'')),
+                  verification_status='verified',
+                  visibility_status='public',
+                  updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE id=? AND verification_status<>'rejected'""",
+        (
+            sort_name, artist_type, artist_type, disambiguation,
+            country_code, begin_date, end_date, int(artist_id),
+        ),
+    )
+
+    external_links = [
+        (
+            "MusicBrainz",
+            musicbrainz_id,
+            _safe_https_url(profile.get("musicbrainz_url"))
+            or "https://musicbrainz.org/artist/{}".format(musicbrainz_id),
+        ),
+        (
+            "Apple Music",
+            apple_id,
+            _safe_https_url(apple.get("artist_url")),
+        ),
+    ]
+    for relation in profile.get("links", []) if isinstance(profile.get("links"), list) else []:
+        if not isinstance(relation, dict):
+            continue
+        url = _safe_https_url(relation.get("url"))
+        if not url:
+            continue
+        label = str(relation.get("type") or "MusicBrainz link").strip()[:70]
+        external_links.append(("MusicBrainz · " + label, url, url))
+
+    for provider, external_id, external_url in external_links:
+        if not external_id or not external_url:
+            continue
+        conn.execute(
+            """INSERT INTO artist_external_ids
+               (artist_id, provider, external_id, external_url, match_status)
+               VALUES (?, ?, ?, ?, 'confirmed')
+               ON CONFLICT(provider, external_id) DO UPDATE SET
+                   external_url=excluded.external_url,
+                   match_status=CASE
+                       WHEN artist_external_ids.artist_id=excluded.artist_id
+                       THEN 'confirmed' ELSE artist_external_ids.match_status END
+               WHERE artist_external_ids.artist_id=excluded.artist_id""",
+            (int(artist_id), provider, str(external_id)[:1000], external_url),
+        )
+
+    for alias in profile.get("aliases", []) if isinstance(profile.get("aliases"), list) else []:
+        if not isinstance(alias, dict):
+            continue
+        name = str(alias.get("name") or "").strip()[:300]
+        if not name or normalize_tag_text(name) == normalize_tag_text(artist_name):
+            continue
+        raw_type = str(alias.get("type") or "").casefold()
+        alias_type = (
+            "former_name" if "former" in raw_type else
+            "transliteration" if "translit" in raw_type else
+            "short_name" if "short" in raw_type else
+            "stage_name" if "artist" in raw_type or "stage" in raw_type else
+            "other"
+        )
+        conn.execute(
+            """INSERT OR IGNORE INTO artist_aliases
+               (artist_id, alias, locale, alias_type, source_url)
+               VALUES (?, ?, ?, ?, ?)""",
+            (
+                int(artist_id), name,
+                str(alias.get("locale") or "")[:20] or None,
+                alias_type,
+                "https://musicbrainz.org/artist/{}".format(musicbrainz_id),
+            ),
+        )
+
+    genres = [
+        item for item in (profile.get("genres") or [])
+        if isinstance(item, dict) and str(item.get("name") or "").strip()
+    ][:12]
+    for position, item in enumerate(genres):
+        name = str(item.get("name") or "").strip()[:120]
+        normalized = normalize_tag_text(name)
+        if not normalized:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")
+        if not slug:
+            slug = "genre-" + uuid.uuid5(uuid.NAMESPACE_URL, normalized).hex[:12]
+        genre_row = conn.execute(
+            "SELECT id FROM genres WHERE slug=? OR fx_casefold(name)=? ORDER BY id LIMIT 1",
+            (slug[:120], normalized),
+        ).fetchone()
+        if genre_row:
+            genre_id = int(genre_row["id"])
+        else:
+            genre_id = int(conn.execute(
+                "INSERT INTO genres(name, slug) VALUES (?, ?)",
+                (name, slug[:120]),
+            ).lastrowid)
+        try:
+            count = max(0, int(item.get("count") or 0))
+        except (TypeError, ValueError, OverflowError):
+            count = 0
+        confidence = min(0.75, 0.55 + min(count, 100) / 500)
+        conn.execute(
+            """INSERT INTO artist_genres
+               (artist_id, genre_id, is_primary, confidence, source_note)
+               VALUES (?, ?, ?, ?, 'MusicBrainz community genre/tag')
+               ON CONFLICT(artist_id, genre_id) DO UPDATE SET
+                   confidence=MAX(COALESCE(artist_genres.confidence,0), excluded.confidence),
+                   source_note=excluded.source_note""",
+            (int(artist_id), genre_id, 1 if position == 0 else 0, confidence),
+        )
+
+    profile_url = "https://musicbrainz.org/artist/{}".format(musicbrainz_id)
+    for field_name, field_value in (
+        ("name", artist_name),
+        ("artist_type", artist_type),
+        ("country_code", country_code),
+        ("begin_date", begin_date),
+        ("end_date", end_date),
+        ("disambiguation", disambiguation),
+    ):
+        if not field_value:
+            continue
+        conn.execute(
+            """INSERT INTO metadata_provenance
+               (entity_type, entity_id, field_name, source_type, source_name,
+                source_url, confidence, verification_status, checked_at)
+               VALUES ('artist', ?, ?, 'external_api', 'MusicBrainz',
+                       ?, 0.95, 'confirmed', strftime('%Y-%m-%dT%H:%M:%fZ','now'))""",
+            (int(artist_id), field_name, profile_url),
+        )
+    return True
+
+
 def _find_artist(conn, name: str) -> Tuple[Optional[int], bool, bool]:
     normalized = normalize_tag_text(name)
     if not normalized or normalized in {
@@ -303,8 +526,29 @@ def build_catalog_entities_from_metadata(conn, media_id: int,
     artist_id = None
     artist_public_id = None
     artist_ambiguous = False
+    enrichment = metadata.get("provider_enrichment")
+    enrichment = enrichment if isinstance(enrichment, dict) else {}
+    artist_profile = enrichment.get("artist_profile")
+    artist_profile = artist_profile if (
+        enrichment.get("artist_profile_verified") and isinstance(artist_profile, dict)
+    ) else None
+    apple_profile = enrichment.get("apple")
+    apple_profile = apple_profile if isinstance(apple_profile, dict) else {}
+
     if artist_name:
-        artist_id, artist_matched, artist_ambiguous = _find_artist(conn, artist_name)
+        matched_external_id = (
+            _find_artist_by_musicbrainz_id(conn, artist_profile.get("musicbrainz_id"))
+            if artist_profile else None
+        )
+        if matched_external_id:
+            artist_id, artist_matched, artist_ambiguous = matched_external_id, True, False
+        else:
+            artist_id, artist_matched, artist_ambiguous = _find_artist(conn, artist_name)
+        if artist_id and artist_profile:
+            if not _attach_confirmed_artist_profile(
+                conn, artist_id, artist_profile, apple_profile
+            ):
+                artist_ambiguous = True
         if artist_id:
             artist_row = conn.execute("SELECT public_id FROM artists WHERE id=?", (artist_id,)).fetchone()
             artist_public_id = artist_row["public_id"] if artist_row else None
