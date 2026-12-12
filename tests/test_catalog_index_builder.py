@@ -121,6 +121,17 @@ class CatalogIndexBuilderTests(unittest.TestCase):
                     WHERE ta.artwork_id=? AND t.title='Track One'""",
                 (artwork["id"],),
             ).fetchone())
+            links = conn.execute(
+                """SELECT provider, external_url, match_status
+                     FROM release_external_ids
+                    ORDER BY provider"""
+            ).fetchall()
+            self.assertEqual(len(links), 2)
+            self.assertEqual(
+                {row["provider"] for row in links},
+                {"Apple Music", "MusicBrainz"},
+            )
+            self.assertTrue(all(row["match_status"] == "confirmed" for row in links))
 
     def test_ambiguous_artist_is_not_merged_or_published(self):
         metadata = {
