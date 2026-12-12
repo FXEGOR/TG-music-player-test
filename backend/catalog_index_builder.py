@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from urllib.parse import urlparse
 from typing import Any, Dict, Optional, Tuple
 
 from backend.catalog_indexer import normalize_tag_text
@@ -158,6 +159,96 @@ def _get_or_create_release(conn, title: str, artist_id: int,
     return release_id, False, False
 
 
+def _attach_confirmed_apple_artwork(
+    conn,
+    *,
+    track_id: int,
+    release_id: Optional[int],
+    metadata: Dict[str, Any],
+) -> None:
+    """Attach confirmed Apple album artwork to personal catalog entities only.
+
+    The provider asset is marked not_cleared, so the public catalog API will
+    not expose it. Personal audio rows may use it for the owner's library view.
+    """
+    enrichment = metadata.get("provider_enrichment")
+    if not isinstance(enrichment, dict) or not enrichment.get("provider_verified"):
+        return
+
+    apple = enrichment.get("apple")
+    musicbrainz = enrichment.get("musicbrainz")
+    if not isinstance(apple, dict) or not isinstance(musicbrainz, dict):
+        return
+    if not apple.get("collection_id") or not musicbrainz.get("release_id"):
+        return
+
+    source_url = str(apple.get("artwork_url") or "").strip()
+    if not source_url:
+        return
+    try:
+        parsed = urlparse(source_url)
+        host = (parsed.hostname or "").casefold()
+    except ValueError:
+        return
+    if parsed.scheme != "https" or not (
+        host.endswith(".apple.com") or host.endswith(".mzstatic.com")
+    ):
+        return
+
+    # Apple may return a 100x100 thumbnail URL; use the larger store artwork
+    # variant where the URL format supports it.
+    source_url = source_url.replace("100x100bb", "600x600bb")
+    provider_asset_id = str(apple.get("collection_id") or "").strip()
+    artwork = conn.execute(
+        """SELECT id FROM artwork_assets
+             WHERE provider='Apple iTunes' AND provider_asset_id=?
+             ORDER BY id LIMIT 1""",
+        (provider_asset_id,),
+    ).fetchone()
+    if not artwork:
+        artwork = conn.execute(
+            """SELECT id FROM artwork_assets
+                 WHERE provider='Apple iTunes' AND source_url=?
+                 ORDER BY id LIMIT 1""",
+            (source_url,),
+        ).fetchone()
+
+    if artwork:
+        artwork_id = int(artwork["id"])
+    else:
+        artwork_id = int(conn.execute(
+            """INSERT INTO artwork_assets
+               (public_id, source_url, provider, provider_asset_id,
+                rights_status, attribution)
+               VALUES (?, ?, 'Apple iTunes', ?, 'not_cleared',
+                       'Apple iTunes Search API; promotional artwork only; pair with Apple Music store link')""",
+            (str(uuid.uuid4()), source_url, provider_asset_id),
+        ).lastrowid)
+
+    if release_id:
+        release_primary = conn.execute(
+            "SELECT 1 FROM release_artworks WHERE release_id=? AND is_primary=1 LIMIT 1",
+            (int(release_id),),
+        ).fetchone()
+        conn.execute(
+            """INSERT OR IGNORE INTO release_artworks
+               (release_id, artwork_id, is_primary, manually_set, position)
+               VALUES (?, ?, ?, 0, 100)""",
+            (int(release_id), artwork_id, 0 if release_primary else 1),
+        )
+
+    track_primary = conn.execute(
+        "SELECT 1 FROM track_artworks WHERE track_id=? AND is_primary=1 LIMIT 1",
+        (int(track_id),),
+    ).fetchone()
+    conn.execute(
+        """INSERT OR IGNORE INTO track_artworks
+           (track_id, artwork_id, is_primary, manually_set, position)
+           VALUES (?, ?, ?, 0, 100)""",
+        (int(track_id), artwork_id, 0 if track_primary else 1),
+    )
+
+
 def build_catalog_entities_from_metadata(conn, media_id: int,
                                           metadata: Dict[str, Any]) -> Dict[str, Any]:
     """Upsert private artist/track/release drafts and attach this owner's source."""
@@ -272,6 +363,14 @@ def build_catalog_entities_from_metadata(conn, media_id: int,
                        VALUES (?, ?, ?, ?)""",
                     (release_id, track_id, disc_number, track_number),
                 )
+
+    if release_id:
+        _attach_confirmed_apple_artwork(
+            conn,
+            track_id=track_id,
+            release_id=release_id,
+            metadata=metadata,
+        )
 
     source_reference = "fx-tg-media:{}".format(int(media_id))
     source = conn.execute(
