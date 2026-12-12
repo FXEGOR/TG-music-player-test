@@ -514,7 +514,8 @@ function fxResolveArtistPublicId(track) {
         return Promise.resolve(fxArtistResolutionCache[cacheKey]);
     }
 
-    var serverBase = SYNC_URL.replace(/\\/$/, '');
+    var serverBase = SYNC_URL.charAt(SYNC_URL.length - 1) === '/'
+        ? SYNC_URL.slice(0, -1) : SYNC_URL;
     return fetch(serverBase + '/api/catalog/collection-artists', {
         method: 'POST',
         headers: telegramAuthHeaders({ 'Content-Type': 'application/json' }),
