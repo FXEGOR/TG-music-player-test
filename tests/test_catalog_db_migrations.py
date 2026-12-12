@@ -77,6 +77,15 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
                         (table,),
                     ).fetchone())
+                backfill_state = migrated.execute(
+                    "SELECT last_media_id, scanned_count, is_complete "
+                    "FROM catalog_indexer_backfill_state WHERE id=1"
+                ).fetchone()
+                self.assertIsNotNone(backfill_state)
+                self.assertEqual(backfill_state["last_media_id"], 0)
+                self.assertEqual(backfill_state["scanned_count"], 0)
+                self.assertEqual(backfill_state["is_complete"], 0)
+
                 for table in ("artists", "tracks", "releases"):
                     value = migrated.execute(
                         "SELECT visibility_status FROM {} WHERE id=1".format(table)
