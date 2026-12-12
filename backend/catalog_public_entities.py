@@ -134,6 +134,16 @@ def get_public_artist(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]:
         (artist_id,),
     ).fetchall()
     artist["aliases"] = [dict(alias) for alias in aliases]
+    genre_rows = catalog_conn.execute(
+        """SELECT g.name, ag.is_primary, ag.confidence, ag.source_note
+             FROM artist_genres ag
+             JOIN genres g ON g.id=ag.genre_id
+            WHERE ag.artist_id=?
+            ORDER BY ag.is_primary DESC, ag.confidence DESC, g.name COLLATE NOCASE
+            LIMIT 16""",
+        (artist_id,),
+    ).fetchall()
+    artist["genres"] = [dict(genre) for genre in genre_rows]
 
     artist["releases"] = [
         dict(release) for release in catalog_conn.execute(
