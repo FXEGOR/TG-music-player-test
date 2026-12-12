@@ -49,6 +49,7 @@ from backend.catalog_index_queue import (
     complete_catalog_index_job,
     enqueue_catalog_media,
     enqueue_catalog_media_page,
+    enqueue_catalog_backfill_batch,
     fail_catalog_index_job,
     skip_catalog_index_job,
 )
@@ -856,8 +857,16 @@ def catalog_indexer_admin_status():
     if not _catalog_admin_is_allowed(g.telegram_user_id):
         return jsonify({"status": "error", "message": "Нет доступа к индексации"}), 403
     try:
+        with db_session() as legacy_conn:
+            total_audio_media = int(legacy_conn.execute(
+                "SELECT COUNT(*) FROM tg_media WHERE media_type='tg_audio'"
+            ).fetchone()[0])
         with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
             counts = catalog_indexer_status(catalog_conn)
+            backfill_row = catalog_conn.execute(
+                """SELECT last_media_id, scanned_count, is_complete
+                     FROM catalog_indexer_backfill_state WHERE id=1"""
+            ).fetchone()
             sample_rows = catalog_conn.execute(
                 """SELECT r.metadata_json
                      FROM catalog_index_results r
@@ -881,6 +890,12 @@ def catalog_indexer_admin_status():
         return jsonify({
             "status": "ok",
             "counts": counts,
+            "backfill": {
+                "total_audio": total_audio_media,
+                "scanned_audio": int(backfill_row["scanned_count"] or 0) if backfill_row else 0,
+                "last_media_id": int(backfill_row["last_media_id"] or 0) if backfill_row else 0,
+                "complete": bool(backfill_row and backfill_row["is_complete"]),
+            },
             "tagged_rows_sampled": len(metadata_rows),
             "candidate_artists_sampled": artist_count,
             "candidate_releases_sampled": len(release_groups),
@@ -937,6 +952,62 @@ def catalog_indexer_admin_backfill():
     except Exception:
         logger.exception("Catalog indexer backfill failed")
         return jsonify({"status": "error", "message": "Не удалось подготовить медиатеку к индексации"}), 500
+
+
+def enqueue_catalog_indexer_backfill_for_worker(
+    *, target_pending: int = 20
+) -> Dict[str, Any]:
+    """Automatically top up the index queue from older Telegram audio rows."""
+    target = max(1, min(int(target_pending), 500))
+    with db_session() as legacy_conn:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            state = catalog_conn.execute(
+                """SELECT last_media_id, scanned_count, is_complete
+                     FROM catalog_indexer_backfill_state WHERE id=1"""
+            ).fetchone()
+            if not state:
+                raise RuntimeError("CATALOG_BACKFILL_STATE_MISSING")
+
+            before = catalog_indexer_status(catalog_conn)
+            active = int(before.get("pending") or 0) + int(before.get("processing") or 0)
+            capacity = max(0, target - active)
+            cursor = int(state["last_media_id"] or 0)
+            scanned = 0
+            queued = 0
+            complete = bool(state["is_complete"])
+
+            if not complete and capacity > 0:
+                batch = enqueue_catalog_backfill_batch(
+                    legacy_conn,
+                    catalog_conn,
+                    cursor=cursor,
+                    queue_capacity=capacity,
+                    max_page_size=500,
+                )
+                cursor = int(batch.get("next_cursor") or cursor)
+                scanned = int(batch.get("examined") or 0)
+                queued = int(batch.get("queued") or 0)
+                complete = bool(batch.get("complete"))
+                catalog_conn.execute(
+                    """UPDATE catalog_indexer_backfill_state
+                          SET last_media_id=?,
+                              scanned_count=scanned_count+?,
+                              is_complete=?,
+                              updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                        WHERE id=1""",
+                    (cursor, scanned, 1 if complete else 0),
+                )
+            catalog_conn.commit()
+            after = catalog_indexer_status(catalog_conn)
+            queue_depth = int(after.get("pending") or 0) + int(after.get("processing") or 0)
+
+    return {
+        "queued": queued,
+        "scanned": scanned,
+        "last_media_id": cursor,
+        "complete": complete,
+        "queue_depth": queue_depth,
+    }
 
 
 def process_catalog_index_batch(actor_telegram_id: str, limit: int = 1) -> Dict[str, Any]:
@@ -1103,6 +1174,7 @@ def catalog_indexer_worker_process():
         return jsonify({"status": "error", "message": "Invalid batch limit"}), 400
 
     try:
+        backfill = enqueue_catalog_indexer_backfill_for_worker(target_pending=20)
         result = process_catalog_index_batch(admin_ids[0], limit)
         # Aggregate-only response: personal file metadata stays server-side.
         return jsonify({
@@ -1111,6 +1183,7 @@ def catalog_indexer_worker_process():
             "skipped": int(result.get("skipped") or 0),
             "failed": int(result.get("failed") or 0),
             "counts": result.get("counts") or {},
+            "backfill": backfill,
         })
     except Exception:
         logger.exception("External catalog indexer worker batch failed")
