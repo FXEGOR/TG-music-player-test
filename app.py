@@ -36,6 +36,7 @@ from backend.user_media import delete_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_indexer import MAX_INDEX_AUDIO_BYTES, extract_audio_metadata, group_release_candidates
 from backend.catalog_index_builder import build_catalog_entities_from_metadata
+from backend.catalog_worker_auth import worker_token_is_valid
 from backend.catalog_index_queue import (
     catalog_indexer_status,
     claim_next_catalog_index_job,
@@ -1065,6 +1066,44 @@ def catalog_indexer_admin_process():
     except Exception:
         logger.exception("Catalog indexer batch failed")
         return jsonify({"status": "error", "message": "Не удалось выполнить пакет индексации"}), 500
+
+
+@app.post("/api/internal/catalog/indexer/process")
+def catalog_indexer_worker_process():
+    """Run a bounded indexer batch from an external scheduler using a dedicated bearer token.
+
+    This endpoint never returns media IDs, user identifiers, file IDs, or tag payloads.
+    Configure the same FX_INDEXER_WORKER_TOKEN in private_config.py and GitHub Actions.
+    """
+    expected_token = _setting("FX_INDEXER_WORKER_TOKEN", "")
+    if not worker_token_is_valid(request.headers.get("Authorization", ""), expected_token):
+        # Do not advertise this endpoint to unauthenticated callers.
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
+    admin_ids = sorted(parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", "")))
+    if not admin_ids:
+        logger.error("Catalog indexer worker has no configured catalog admin")
+        return jsonify({"status": "error", "message": "Indexer admin is not configured"}), 503
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        limit = max(1, min(int(payload.get("limit") or 2), 2))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Invalid batch limit"}), 400
+
+    try:
+        result = process_catalog_index_batch(admin_ids[0], limit)
+        # Aggregate-only response: personal file metadata stays server-side.
+        return jsonify({
+            "status": "ok",
+            "processed": int(result.get("processed") or 0),
+            "skipped": int(result.get("skipped") or 0),
+            "failed": int(result.get("failed") or 0),
+            "counts": result.get("counts") or {},
+        })
+    except Exception:
+        logger.exception("External catalog indexer worker batch failed")
+        return jsonify({"status": "error", "message": "Indexer batch failed"}), 500
 
 
 @app.get("/api/catalog/admin/incoming-media")
