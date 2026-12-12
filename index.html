@@ -676,8 +676,8 @@
                 </div>
                 <button type="button" class="account-gear-button" onclick="toggleAccountSettings(true)" aria-label="Настройки" title="Настройки">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="3"/>
-                        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.6 2.8-.2-.1a1.7 1.7 0 0 0-1.9.2l-.2.1h-3.2l-.1-.2a1.7 1.7 0 0 0-1.5-1.1l-.2-.1-1.6-2.8.1-.2a1.7 1.7 0 0 0-.3-1.8l-.1-.2v-3.2l.2-.1a1.7 1.7 0 0 0 .2-1.9l-.1-.2 1.6-2.8.2.1a1.7 1.7 0 0 0 1.8-.3l.2-.1h3.2l.1.2a1.7 1.7 0 0 0 1.9.2l.2-.1 1.6 2.8-.1.2a1.7 1.7 0 0 0 .3 1.8l.1.2v3.2z"/>
+                        <circle cx="12" cy="12" r="3.5"/>
+                        <path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.5-1.2-1.5-2.6-1.8.6A7.5 7.5 0 0 0 15 5.8L14.7 4h-5l-.3 1.8a7.5 7.5 0 0 0-2.6 1.5L5 6.7 3.5 9.3 5 10.5a7.6 7.6 0 0 0 0 3l-1.5 1.2L5 17.3l1.8-.6a7.5 7.5 0 0 0 2.6 1.5l.3 1.8h5l.3-1.8a7.5 7.5 0 0 0 2.6-1.5l1.8.6 1.5-2.6-1.5-1.2Z"/>
                     </svg>
                 </button>
             </div>
@@ -768,7 +768,7 @@
                 <h3>Друзья</h3>
                 <p class="account-social-section-sub">Добавляй людей по их ID профиля FX. Подписчиков пока нет — только взаимные друзья.</p>
                 <div class="account-social-form">
-                    <input id="account-friend-fx-id" type="text" maxlength="24" placeholder="FX-XXXXXXXXXX" autocomplete="off">
+                    <input id="account-friend-fx-id" class="search-box" type="text" maxlength="24" placeholder="FX-XXXXXXXXXX" autocomplete="off">
                     <button type="button" onclick="fxSendFriendRequest()">Добавить</button>
                 </div>
                 <div id="account-friend-status" class="account-social-status" aria-live="polite"></div>
@@ -785,7 +785,7 @@
             <section class="account-social-section" id="account-posts-section">
                 <h3>Моя лента</h3>
                 <p class="account-social-section-sub">Текстовые записи профиля. Добавление изображений пока отключено.</p>
-                <textarea id="account-post-composer" class="account-post-composer" maxlength="2000" placeholder="О чём хочешь рассказать?"></textarea>
+                <textarea id="account-post-composer" class="search-box account-post-composer" maxlength="2000" placeholder="О чём хочешь рассказать?"></textarea>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                     <small id="account-post-char-count" style="color:var(--text-sub);font-size:10px;">0 / 2000</small>
                     <button type="button" class="account-post-submit" onclick="fxCreateAccountPost()">Опубликовать</button>
