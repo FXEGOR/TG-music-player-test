@@ -36,6 +36,11 @@ from backend.user_media import delete_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_indexer import MAX_INDEX_AUDIO_BYTES, extract_audio_metadata, group_release_candidates
 from backend.catalog_index_builder import build_catalog_entities_from_metadata
+from backend.catalog_personal_overrides import (
+    load_personal_media_overrides,
+    normalize_override_text,
+    save_personal_media_override,
+)
 from backend.catalog_worker_auth import worker_token_is_valid
 from backend.catalog_index_queue import (
     catalog_indexer_status,
@@ -1267,7 +1272,13 @@ def search_catalog_admin_media():
             elif row.get("duration_seconds") is not None:
                 duration_seconds = max(0, int(row["duration_seconds"]))
 
-            items.append({
+            personal_override = personal_overrides_by_media.get(media_id) or {}
+        if personal_override.get("title_override") is not None:
+            display_title = personal_override["title_override"]
+        if personal_override.get("artist_override") is not None:
+            display_artist = personal_override["artist_override"]
+
+        items.append({
                 "id": int(row["id"]),
                 "incoming_media_id": int(row["id"]),
                 "type": "fx_incoming",
@@ -2587,6 +2598,18 @@ def get_tg_media(user_id: str):
     except Exception:
         logger.exception("Could not load catalog metadata overlays for personal media")
 
+    personal_overrides_by_media = {}
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            personal_overrides_by_media = load_personal_media_overrides(
+                catalog_conn,
+                owner_user_id=str(g.telegram_user_id),
+                media_ids=[int(row["id"]) for row in rows],
+            )
+    except Exception:
+        logger.exception("Could not load personal media display overrides for user %s",
+                         g.telegram_user_id)
+
     # Merge canonical catalog metadata back into the exact personal audio row.
     # This updates metadata only; Telegram file IDs, paths, thumbnails and media rows stay untouched.
     try:
@@ -2697,6 +2720,61 @@ def get_tg_media(user_id: str):
         })
 
     return jsonify({"status": "ok", "items": items})
+
+
+@app.route("/api/tg_media/<user_id>/<int:media_id>/metadata", methods=["PATCH"])
+@require_telegram_user
+def update_tg_media_metadata(user_id: str, media_id: int):
+    """Save an owner-only display rename without rewriting the uploaded audio."""
+    if not ensure_requested_user_matches(user_id):
+        return jsonify({"status": "error", "code": "USER_MISMATCH",
+                        "message": "ID пользователя не совпадает"}), 403
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not ({"title", "artist"} & set(payload.keys())):
+        return jsonify({"status": "error", "message": "Укажите название или исполнителя"}), 400
+
+    try:
+        title_override = normalize_override_text(
+            payload.get("title"), field="title", max_length=300
+        ) if "title" in payload else None
+        artist_override = normalize_override_text(
+            payload.get("artist"), field="artist", max_length=200
+        ) if "artist" in payload else None
+    except ValueError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+
+    owner_ids = sorted(expected_legacy_user_ids(g.telegram_user_id))
+    placeholders = ",".join("?" for _ in owner_ids)
+    try:
+        with db_session() as legacy_conn:
+            media = legacy_conn.execute(
+                """SELECT id FROM tg_media
+                    WHERE id=? AND media_type='tg_audio'
+                      AND user_id IN ({}) LIMIT 1""".format(placeholders),
+                [int(media_id), *owner_ids],
+            ).fetchone()
+        if not media:
+            return jsonify({"status": "error", "code": "MEDIA_NOT_FOUND",
+                            "message": "Аудиотрек не найден в вашей медиатеке"}), 404
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            active = save_personal_media_override(
+                catalog_conn,
+                owner_user_id=str(g.telegram_user_id),
+                media_id=int(media_id),
+                title_override=title_override,
+                artist_override=artist_override,
+            )
+
+        return jsonify({
+            "status": "ok",
+            "media_id": int(media_id),
+            "override_active": bool(active),
+        })
+    except sqlite3.Error:
+        logger.exception("Personal media metadata update failed for user %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось сохранить название трека"}), 500
 
 
 @app.route("/api/tg_media/<user_id>/<int:media_id>", methods=["DELETE"])
