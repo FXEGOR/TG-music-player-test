@@ -62,6 +62,7 @@ from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
 from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
+from backend.account_social import create_account_social_blueprint
 from backend.youtube_channels import (
     channel_resource_to_collection_item,
     parse_youtube_channel_reference,
@@ -145,7 +146,7 @@ VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v")
 AUDIO_EXTS = (".mp3", ".m4a", ".ogg", ".oga", ".wav", ".flac", ".aac")
 INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
 STREAM_TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
-DB_SCHEMA_VERSION = 6
+DB_SCHEMA_VERSION = 7
 TELEGRAM_GET_MAX_ATTEMPTS = 3
 TELEGRAM_FILE_MAX_ATTEMPTS = 3
 OUTBOX_MAX_ATTEMPTS = 12
@@ -410,6 +411,46 @@ def init_db() -> None:
             )"""
         )
 
+        # Public FX identities are deliberately separate from Telegram IDs.
+        add_column_if_missing(conn, "users", "public_id", "public_id TEXT")
+        add_column_if_missing(conn, "users", "display_name", "display_name TEXT")
+        add_column_if_missing(conn, "users", "telegram_username", "telegram_username TEXT")
+        add_column_if_missing(conn, "users", "avatar_url", "avatar_url TEXT")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users(public_id) WHERE public_id IS NOT NULL AND public_id != ''"
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS fx_friendships (
+                user_id TEXT NOT NULL,
+                friend_user_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending', 'accepted')),
+                requested_by TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, friend_user_id),
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+                FOREIGN KEY (friend_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+                CHECK(user_id != friend_user_id)
+            )"""
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fx_friendships_incoming ON fx_friendships(friend_user_id, status, requested_by)"
+        )
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS fx_user_posts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                public_id TEXT NOT NULL UNIQUE,
+                user_id TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            )"""
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fx_user_posts_user_created ON fx_user_posts(user_id, id DESC)"
+        )
+
         conn.execute("CREATE INDEX IF NOT EXISTS idx_tg_media_user_id ON tg_media(user_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_tg_media_file_id ON tg_media(file_id)")
         conn.execute(
@@ -522,6 +563,13 @@ app.register_blueprint(create_catalog_admin_blueprint(
     require_telegram_user=require_telegram_user,
     admin_ids_provider=lambda: parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", "")),
     database_path=CATALOG_DB_PATH,
+))
+
+app.register_blueprint(create_account_social_blueprint(
+    require_telegram_user=require_telegram_user,
+    db_session=db_session,
+    ensure_user_identity=ensure_user_identity,
+    utc_now=utc_now,
 ))
 
 def _catalog_admin_is_allowed(telegram_id: str) -> bool:
