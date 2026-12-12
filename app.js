@@ -1625,7 +1625,7 @@ function fxBindHomeHorizontalScroll(box) {
     var suppressNextClick = false;
     var clickTimer = null;
 
-    // Mouse wheel / track wheel: translate vertical wheel movement into horizontal scrolling.
+    // Translate vertical mouse-wheel movement into horizontal scrolling.
     box.addEventListener('wheel', function(event) {
         if (event.ctrlKey || box.scrollWidth <= box.clientWidth + 1) return;
 
@@ -1643,10 +1643,6 @@ function fxBindHomeHorizontalScroll(box) {
         var wasDragging = dragging;
         pointerDown = false;
         dragging = false;
-
-        if (activePointerId !== null && box.hasPointerCapture && box.hasPointerCapture(activePointerId)) {
-            try { box.releasePointerCapture(activePointerId); } catch (error) {}
-        }
         activePointerId = null;
         box.classList.remove('fx-home-mouse-dragging');
 
@@ -1660,8 +1656,8 @@ function fxBindHomeHorizontalScroll(box) {
         }
     }
 
-    // Pointer capture keeps mouse movement attached to the list even when the pointer
-    // crosses a card link or leaves the visible edge of the carousel.
+    // Track movement at document level, but do not capture the pointer:
+    // ordinary clicks on video links and save buttons must keep working.
     box.addEventListener('pointerdown', function(event) {
         if (event.pointerType !== 'mouse' || event.button !== 0) return;
         if (box.scrollWidth <= box.clientWidth + 1) return;
@@ -1671,13 +1667,9 @@ function fxBindHomeHorizontalScroll(box) {
         activePointerId = event.pointerId;
         startX = event.clientX;
         startScrollLeft = box.scrollLeft;
-
-        if (box.setPointerCapture) {
-            try { box.setPointerCapture(event.pointerId); } catch (error) {}
-        }
     });
 
-    box.addEventListener('pointermove', function(event) {
+    document.addEventListener('pointermove', function(event) {
         if (!pointerDown || event.pointerId !== activePointerId) return;
         var deltaX = event.clientX - startX;
 
@@ -1689,13 +1681,14 @@ function fxBindHomeHorizontalScroll(box) {
 
         box.scrollLeft = startScrollLeft - deltaX;
         event.preventDefault();
-    });
+    }, true);
 
-    box.addEventListener('pointerup', function(event) {
+    document.addEventListener('pointerup', function(event) {
         if (event.pointerId === activePointerId) finishPointerDrag();
-    });
-    box.addEventListener('pointercancel', finishPointerDrag);
-    box.addEventListener('lostpointercapture', finishPointerDrag);
+    }, true);
+    document.addEventListener('pointercancel', function(event) {
+        if (event.pointerId === activePointerId) finishPointerDrag();
+    }, true);
 
     box.addEventListener('click', function(event) {
         if (!suppressNextClick) return;
@@ -1709,7 +1702,7 @@ function fxBindHomeHorizontalScroll(box) {
         if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
     }, true);
 
-    // Prevent the browser's native link/image drag from stealing the pointer gesture.
+    // Prevent native anchor/image dragging from taking over the gesture.
     box.addEventListener('dragstart', function(event) {
         event.preventDefault();
     }, true);
