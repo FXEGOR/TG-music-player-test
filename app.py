@@ -22,6 +22,7 @@ import unicodedata
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from functools import wraps
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Tuple
@@ -600,6 +601,11 @@ def lookup_collection_public_artists():
 # itself stays in the user's existing cloud-synced savedTracks records.
 _YOUTUBE_API_CACHE: Dict[str, Tuple[float, Any]] = {}
 _YOUTUBE_API_CACHE_TTL_SECONDS = 900
+_YOUTUBE_API_DAILY_BUDGET = 4000
+_YOUTUBE_USER_RATE_LIMITS = {
+    "resolve": (20, 3600),
+    "videos": (1, 60),
+}
 
 
 class YouTubeApiError(RuntimeError):
@@ -609,10 +615,97 @@ class YouTubeApiError(RuntimeError):
         self.status_code = status_code
 
 
+def _reserve_youtube_api_unit() -> None:
+    """Atomically reserve one API unit, keeping a buffer below Google's default daily quota."""
+    quota_day = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    try:
+        conn = _youtube_cache_connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT units FROM youtube_quota_usage WHERE quota_date=?",
+                (quota_day,),
+            ).fetchone()
+            used = int(row["units"] or 0) if row else 0
+            if used >= _YOUTUBE_API_DAILY_BUDGET:
+                conn.rollback()
+                raise YouTubeApiError("YOUTUBE_DAILY_BUDGET_REACHED", 503)
+            conn.execute(
+                """INSERT INTO youtube_quota_usage(quota_date, units, updated_at)
+                   VALUES (?, 1, ?)
+                   ON CONFLICT(quota_date) DO UPDATE SET
+                       units=units+1,
+                       updated_at=excluded.updated_at""",
+                (quota_day, utc_now()),
+            )
+            conn.execute(
+                "DELETE FROM youtube_quota_usage WHERE quota_date<?",
+                (quota_day,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except YouTubeApiError:
+        raise
+    except sqlite3.Error:
+        logger.warning("YouTube quota guard unavailable; refusing an uncached API request")
+        raise YouTubeApiError("YOUTUBE_QUOTA_GUARD_UNAVAILABLE", 503) from None
+
+
+def _consume_youtube_user_rate_limit(scope: str) -> bool:
+    """Apply a per-Telegram-user endpoint limit without storing raw Telegram IDs."""
+    policy = _YOUTUBE_USER_RATE_LIMITS.get(scope)
+    telegram_id = str(getattr(g, "telegram_user_id", "") or "")
+    if not policy or not telegram_id:
+        return False
+    limit, window_seconds = policy
+    principal_hash = hmac.new(
+        APP_SECRET_KEY.encode("utf-8"),
+        ("youtube-user:" + telegram_id).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    now = int(time.time())
+    window_start = (now // window_seconds) * window_seconds
+    try:
+        conn = _youtube_cache_connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """SELECT request_count FROM youtube_user_rate_limits
+                     WHERE principal_hash=? AND scope=? AND window_start=?""",
+                (principal_hash, scope, window_start),
+            ).fetchone()
+            count = int(row["request_count"] or 0) if row else 0
+            if count >= limit:
+                conn.rollback()
+                return False
+            conn.execute(
+                """INSERT INTO youtube_user_rate_limits
+                       (principal_hash, scope, window_start, request_count, updated_at)
+                   VALUES (?, ?, ?, 1, ?)
+                   ON CONFLICT(principal_hash, scope, window_start) DO UPDATE SET
+                       request_count=request_count+1,
+                       updated_at=excluded.updated_at""",
+                (principal_hash, scope, window_start, utc_now()),
+            )
+            conn.execute(
+                "DELETE FROM youtube_user_rate_limits WHERE window_start<?",
+                (now - 86400,),
+            )
+            conn.commit()
+            return True
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        logger.warning("YouTube per-user rate limit unavailable; refusing the request")
+        return False
+
+
 def _youtube_api_get(resource: str, params: Dict[str, Any]) -> Dict[str, Any]:
     if not YOUTUBE_API_KEY:
         raise YouTubeApiError("YOUTUBE_API_NOT_CONFIGURED", 503)
 
+    _reserve_youtube_api_unit()
     query = dict(params)
     query["key"] = YOUTUBE_API_KEY
     url = "https://www.googleapis.com/youtube/v3/{}".format(resource)
@@ -663,6 +756,23 @@ def _youtube_cache_connect():
                payload_json TEXT NOT NULL,
                expires_at REAL NOT NULL,
                updated_at TEXT NOT NULL
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS youtube_quota_usage (
+               quota_date TEXT PRIMARY KEY,
+               units INTEGER NOT NULL,
+               updated_at TEXT NOT NULL
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS youtube_user_rate_limits (
+               principal_hash TEXT NOT NULL,
+               scope TEXT NOT NULL,
+               window_start INTEGER NOT NULL,
+               request_count INTEGER NOT NULL,
+               updated_at TEXT NOT NULL,
+               PRIMARY KEY(principal_hash, scope, window_start)
            )"""
     )
     return conn
@@ -762,6 +872,12 @@ def resolve_youtube_collection_channel():
     cached = _youtube_cache_get(cache_key)
     if cached:
         return jsonify({"status": "ok", "item": cached})
+    if not _consume_youtube_user_rate_limit("resolve"):
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_USER_RATE_LIMIT",
+            "message": "Слишком много новых каналов за короткое время. Попробуй позже.",
+        }), 429
 
     try:
         result = _youtube_api_get(
@@ -845,6 +961,13 @@ def list_youtube_collection_videos():
                 feeds_by_id[channel_id] = feed
             else:
                 uncached_feed_ids.append(channel_id)
+
+        if (uncached_channel_ids or uncached_feed_ids) and not _consume_youtube_user_rate_limit("videos"):
+            return jsonify({
+                "status": "error",
+                "code": "YOUTUBE_USER_RATE_LIMIT",
+                "message": "Обновления YouTube уже недавно проверялись. Попробуй через минуту.",
+            }), 429
 
         if uncached_channel_ids:
             channel_result = _youtube_api_get(
