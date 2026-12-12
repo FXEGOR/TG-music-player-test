@@ -1272,12 +1272,6 @@ def search_catalog_admin_media():
             elif row.get("duration_seconds") is not None:
                 duration_seconds = max(0, int(row["duration_seconds"]))
 
-            personal_override = personal_overrides_by_media.get(media_id) or {}
-        if personal_override.get("title_override") is not None:
-            display_title = personal_override["title_override"]
-        if personal_override.get("artist_override") is not None:
-            display_artist = personal_override["artist_override"]
-
         items.append({
                 "id": int(row["id"]),
                 "incoming_media_id": int(row["id"]),
@@ -2701,6 +2695,12 @@ def get_tg_media(user_id: str):
                 cover_large = catalog_artwork
                 catalog_cover_used = True
             catalog_track_public_id = catalog_metadata.get("public_id")
+
+        personal_override = personal_overrides_by_media.get(media_id) or {}
+        if personal_override.get("title_override") is not None:
+            display_title = personal_override["title_override"]
+        if personal_override.get("artist_override") is not None:
+            display_artist = personal_override["artist_override"]
 
         items.append({
             "id": media_id,
