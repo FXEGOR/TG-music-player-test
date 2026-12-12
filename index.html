@@ -79,6 +79,7 @@
         .home-video-nav { width:27px; height:27px; border:1px solid var(--border); border-radius:50%; background:var(--bg-card); color:var(--text-main); font-size:17px; line-height:1; cursor:pointer; }
         .home-video-nav:disabled { opacity:.28; cursor:default; }
         .home-video-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 10px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
+        #home-video-list { width:100%; max-width:100%; min-width:0; overscroll-behavior-x:contain; touch-action:pan-x; }
         .home-video-grid::-webkit-scrollbar { display:none; }
         .home-video-grid .home-empty-state { flex:0 0 100%; }
         @media (hover: none) and (pointer: coarse) {
@@ -184,6 +185,54 @@
         .account-overview-label { color:var(--text-sub); font-size:11px; }
         .account-overview-value { margin-top:5px; font-size:25px; line-height:1.05; font-weight:800; font-variant-numeric:tabular-nums; }
         .account-overview-caption { margin-top:4px; color:var(--text-sub); font-size:10px; }
+        .account-fx-identity { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:9px 0 8px; }
+        .account-fx-identity code { color:var(--accent); font-size:12px; font-weight:750; letter-spacing:.03em; }
+        .account-mini-action { padding:6px 9px; border:1px solid var(--border); border-radius:9px; background:var(--bg-body); color:var(--text-main); font-size:11px; cursor:pointer; }
+        .account-share-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:8px 11px; border:1px solid var(--accent); border-radius:10px; background:transparent; color:var(--accent); font-size:12px; font-weight:650; cursor:pointer; }
+        .account-social-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:0 0 14px; }
+        .account-social-card { min-width:0; display:flex; flex-direction:column; gap:5px; padding:13px 14px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; }
+        .account-social-card span { color:var(--text-sub); font-size:11px; }
+        .account-social-card strong { font-size:25px; line-height:1; font-variant-numeric:tabular-nums; }
+        .account-social-section { padding:15px; margin:0 0 13px; border:1px solid var(--border); border-radius:16px; background:var(--bg-card); }
+        .account-social-section h3 { margin:0; font-size:15px; }
+        .account-social-section-sub { margin:4px 0 12px; color:var(--text-sub); font-size:11px; line-height:1.4; }
+        .account-social-form { display:flex; gap:7px; align-items:center; }
+        .account-social-form input { min-width:0; flex:1; }
+        .account-social-form button,.account-post-submit { flex:0 0 auto; padding:9px 11px; border:1px solid var(--accent); border-radius:10px; background:var(--accent); color:#101318; font-size:12px; font-weight:700; cursor:pointer; }
+        .account-social-status { min-height:16px; margin:7px 0 0; color:var(--text-sub); font-size:11px; }
+        .account-social-list { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+        .account-social-person,.account-post-item,.account-playlist-item { display:flex; align-items:center; gap:10px; min-width:0; padding:9px; border:1px solid var(--border); border-radius:12px; background:var(--bg-body); }
+        .account-social-person img { width:38px; height:38px; flex:0 0 38px; border-radius:50%; object-fit:cover; background:var(--bg-card); }
+        .account-social-person-info,.account-post-content,.account-playlist-info { flex:1; min-width:0; }
+        .account-social-person-info strong,.account-playlist-info strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+        .account-social-person-info small,.account-playlist-info small { display:block; margin-top:3px; color:var(--text-sub); font-size:10px; }
+        .account-social-actions { display:flex; align-items:center; gap:5px; flex:0 0 auto; }
+        .account-social-actions button { padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg-card); color:var(--text-main); font-size:10px; cursor:pointer; }
+        .account-social-empty { padding:12px 4px; color:var(--text-sub); font-size:11px; text-align:center; }
+        .account-post-composer { width:100%; min-height:84px; box-sizing:border-box; resize:vertical; margin:0 0 8px; }
+        .account-post-item { align-items:flex-start; }
+        .account-post-content p { margin:0; font-size:12px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+        .account-post-content small { display:block; margin-top:7px; color:var(--text-sub); font-size:10px; }
+        .account-post-item > button { border:0; background:transparent; color:var(--text-sub); cursor:pointer; font-size:17px; }
+        .account-playlist-item img { width:42px; height:42px; flex:0 0 42px; border-radius:8px; object-fit:cover; background:var(--bg-card); }
+        .account-playlist-tools { display:flex; flex-wrap:wrap; gap:5px; justify-content:flex-end; }
+        .account-playlist-tools button { padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--bg-card); color:var(--text-main); font-size:10px; cursor:pointer; }
+        .account-copy-toast { min-height:16px; margin-top:6px; color:var(--accent); font-size:11px; }
+        .account-public-view { padding-bottom:30px; }
+        .account-public-title { margin:4px 0 14px; font-size:21px; }
+        .account-public-playlist-track { display:flex; align-items:center; gap:9px; padding:8px 0; border-bottom:1px solid var(--border); }
+        .account-public-playlist-track img { width:38px; height:38px; border-radius:7px; object-fit:cover; background:var(--bg-card); }
+        .account-public-playlist-track div { min-width:0; flex:1; }
+        .account-public-playlist-track strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+        .account-public-playlist-track small { display:block; color:var(--text-sub); font-size:10px; margin-top:2px; }
+        @media (max-width: 430px) {
+            .account-fx-identity { gap:5px; }
+            .account-social-section { padding:12px; }
+            .account-social-form { align-items:stretch; }
+            .account-social-form button { padding:8px; }
+            .account-playlist-item { align-items:flex-start; flex-wrap:wrap; }
+            .account-playlist-tools { width:100%; justify-content:flex-end; }
+        }
         .account-status-card { padding:16px; margin-bottom:20px; border:1px solid var(--border); border-radius:16px; background:var(--bg-card); }
         .account-status-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
         .account-status-heading h3 { margin:0; font-size:15px; }
@@ -513,20 +562,6 @@
             </div>
         </section>
 
-<section class="home-section" aria-labelledby="home-feed-title">
-            <div class="home-section-heading">
-                <h3 class="home-title" id="home-feed-title">Музыкальная лента</h3>
-                <span class="home-section-caption">Подборки и новости FX</span>
-            </div>
-            <div class="home-empty-state">
-                <div class="home-empty-icon">✦</div>
-                <div class="home-empty-copy">
-                    <div class="home-empty-title">Лента пока готовит свою сцену</div>
-                    <div class="home-empty-description">Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.</div>
-                </div>
-            </div>
-        </section>
-
 <section class="home-section" aria-labelledby="home-releases-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-releases-title">Новые релизы</h3>
@@ -543,6 +578,20 @@
                         <div class="home-empty-title">Загружаем релизы…</div>
                         <div class="home-empty-description">Проверяем опубликованные карточки FX.</div>
                     </div>
+                </div>
+            </div>
+        </section>
+
+<section class="home-section" aria-labelledby="home-feed-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-feed-title">Лента</h3>
+                <span class="home-section-caption">Новости FX</span>
+            </div>
+            <div class="home-empty-state">
+                <div class="home-empty-icon">✦</div>
+                <div class="home-empty-copy">
+                    <div class="home-empty-title">Лента пока готовит свою сцену</div>
+                    <div class="home-empty-description">Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.</div>
                 </div>
             </div>
         </section>
@@ -637,9 +686,25 @@
                 <img id="prof-avatar" class="profile-avatar" src="" alt="Аватар профиля">
                 <div class="account-profile-info">
                     <div class="profile-name" id="prof-name">Пользователь</div>
-                    <div class="account-username" id="account-username">Аккаунт Telegram</div>
+                    <div class="account-username" id="account-username">Юзернейм Telegram: не указан</div>
                     <div class="profile-stats" id="prof-stats">Личный профиль FX</div>
+                    <div class="account-fx-identity">
+                        <span style="font-size:11px;color:var(--text-sub);">ID профиля FX</span>
+                        <code id="fx-account-public-id">Загрузка…</code>
+                        <button type="button" class="account-mini-action" onclick="fxCopyAccountId()">Копировать</button>
+                    </div>
+                    <button type="button" class="account-share-button" onclick="fxCopyProfileLink()">↗ Поделиться профилем</button>
+                    <div id="account-copy-toast" class="account-copy-toast" aria-live="polite"></div>
                 </div>
+            </div>
+
+            <div class="account-social-grid">
+                <button type="button" class="account-social-card" onclick="fxScrollAccountSection('account-friends-section')">
+                    <span>Друзья</span><strong id="account-friends-count">0</strong>
+                </button>
+                <button type="button" class="account-social-card" onclick="fxScrollAccountSection('account-posts-section')">
+                    <span>Записи профиля</span><strong id="account-posts-count">0</strong>
+                </button>
             </div>
 
             <div class="account-overview-grid">
@@ -698,6 +763,78 @@
                 </div>
                 <p class="account-status-note">Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.</p>
             </section>
+
+            <section class="account-social-section" id="account-friends-section">
+                <h3>Друзья</h3>
+                <p class="account-social-section-sub">Добавляй людей по их ID профиля FX. Подписчиков пока нет — только взаимные друзья.</p>
+                <div class="account-social-form">
+                    <input id="account-friend-fx-id" type="text" maxlength="24" placeholder="FX-XXXXXXXXXX" autocomplete="off">
+                    <button type="button" onclick="fxSendFriendRequest()">Добавить</button>
+                </div>
+                <div id="account-friend-status" class="account-social-status" aria-live="polite"></div>
+                <div id="account-friend-requests"></div>
+                <div id="account-friends-list" class="account-social-list"></div>
+            </section>
+
+            <section class="account-social-section" id="account-playlists-section">
+                <h3>Мои плейлисты</h3>
+                <p class="account-social-section-sub">Каждый плейлист можно отдельно сделать публичным или приватным. Приватные плейлисты не отображаются в профиле.</p>
+                <div id="account-playlists-list" class="account-social-list"></div>
+            </section>
+
+            <section class="account-social-section" id="account-posts-section">
+                <h3>Моя лента</h3>
+                <p class="account-social-section-sub">Текстовые записи профиля. Добавление изображений пока отключено.</p>
+                <textarea id="account-post-composer" class="account-post-composer" maxlength="2000" placeholder="О чём хочешь рассказать?"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <small id="account-post-char-count" style="color:var(--text-sub);font-size:10px;">0 / 2000</small>
+                    <button type="button" class="account-post-submit" onclick="fxCreateAccountPost()">Опубликовать</button>
+                </div>
+                <div id="account-post-status" class="account-social-status" aria-live="polite"></div>
+                <div id="account-posts-list" class="account-social-list"></div>
+            </section>
+        </div>
+
+        <div id="account-public-view" class="account-public-view" style="display:none;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+                <h2 class="account-public-title" id="fx-public-view-title">Профиль FX</h2>
+                <button type="button" class="account-mini-action" onclick="fxCopyCurrentPublicLink()">Копировать ссылку</button>
+            </div>
+            <div id="fx-public-profile-content">
+                <div class="account-profile-card">
+                    <img id="fx-public-avatar" class="profile-avatar" src="" alt="Аватар профиля">
+                    <div class="account-profile-info">
+                        <div class="profile-name" id="fx-public-name">Пользователь FX</div>
+                        <div class="account-username" id="fx-public-id">FX-XXXXXXXXXX</div>
+                        <div class="profile-stats">Профиль FX</div>
+                    </div>
+                </div>
+                <div class="account-social-grid">
+                    <div class="account-social-card"><span>Друзья</span><strong id="fx-public-friends-count">0</strong></div>
+                    <div class="account-social-card"><span>Записи профиля</span><strong id="fx-public-posts-count">0</strong></div>
+                </div>
+                <section class="account-social-section">
+                    <h3>Публичные плейлисты</h3>
+                    <div id="fx-public-playlists" class="account-social-list"></div>
+                </section>
+                <section class="account-social-section">
+                    <h3>Записи</h3>
+                    <div id="fx-public-posts" class="account-social-list"></div>
+                </section>
+                <button type="button" id="fx-public-add-friend" class="account-share-button" onclick="fxAddPublicProfileAsFriend()" style="display:none;">＋ Добавить в друзья</button>
+                <div id="fx-public-status" class="account-social-status"></div>
+            </div>
+            <div id="fx-public-playlist-content" style="display:none;">
+                <div class="account-profile-card" style="margin-bottom:14px;">
+                    <div class="account-profile-info">
+                        <div class="profile-name" id="fx-public-playlist-name">Плейлист</div>
+                        <div class="account-username" id="fx-public-playlist-owner">Профиль FX</div>
+                        <div class="profile-stats" id="fx-public-playlist-description"></div>
+                    </div>
+                </div>
+                <div id="fx-public-playlist-tracks" class="account-social-list"></div>
+                <button type="button" class="account-mini-action" onclick="fxOpenCurrentPublicProfile()">Открыть профиль</button>
+            </div>
         </div>
 
         <div id="account-settings-view" style="display:none;">
