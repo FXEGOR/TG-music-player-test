@@ -1238,7 +1238,7 @@ def catalog_indexer_external_worker_claim():
         # Discard stale/non-audio rows safely and return at most one usable job.
         for _ in range(10):
             with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
-                job = claim_next_catalog_index_job(catalog_conn, lease_seconds=240)
+                job = claim_next_catalog_index_job(catalog_conn, lease_seconds=600)
             if not job:
                 with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
                     counts = catalog_indexer_status(catalog_conn)
