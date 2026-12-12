@@ -5778,11 +5778,11 @@ function renderProfile() {
             ? (fxLanguage === 'en' ? 'Telegram username: @' : 'Юзернейм Telegram: @') + user.username
             : (fxLanguage === 'en' ? 'Telegram username: not set' : 'Юзернейм Telegram: не указан');
         if (avatarEl) {
-            avatarEl.src = user.photo_url ||
-                (fxAccountSocialState.profile && fxAccountSocialState.profile.avatar_url) ||
-                ('https://ui-avatars.com/api/?name=' +
-                    encodeURIComponent(fullName || user.username || 'FX') +
-                    '&background=252832&color=fff&rounded=true');
+            fxSetSocialAvatar(
+                avatarEl,
+                user.photo_url || (fxAccountSocialState.profile && fxAccountSocialState.profile.avatar_url),
+                fxAccountSocialState.profile && fxAccountSocialState.profile.fx_id
+            );
         }
     } else {
         if (nameEl) nameEl.textContent = fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram';
@@ -5880,6 +5880,28 @@ function fxAccountApi(path, options) {
             return data;
         });
     });
+}
+
+function fxProfileAvatarProxyUrl(fxId) {
+    var id = String(fxId || '').trim().toUpperCase();
+    if (!SYNC_URL || !/^FX-[A-F0-9]{10}$/.test(id)) return '';
+    return SYNC_URL.replace(/\/$/, '') + '/api/profiles/' + encodeURIComponent(id) + '/avatar';
+}
+
+function fxSetSocialAvatar(image, avatarUrl, fxId) {
+    if (!image) return;
+    var proxyUrl = fxProfileAvatarProxyUrl(fxId);
+    var triedProxy = false;
+    image.onerror = function() {
+        if (proxyUrl && !triedProxy) {
+            triedProxy = true;
+            image.src = proxyUrl;
+            return;
+        }
+        image.onerror = null;
+        image.src = defaultCover;
+    };
+    image.src = avatarUrl || proxyUrl || defaultCover;
 }
 
 function fxShowAccountToast(message, isError) {
@@ -6150,9 +6172,8 @@ function fxCreateSocialPerson(person) {
         row.addEventListener('keydown', openProfile);
     }
     var avatar = document.createElement('img');
-    avatar.src = person.avatar_url || defaultCover;
+    fxSetSocialAvatar(avatar, person.avatar_url, personFxId);
     avatar.alt = '';
-    avatar.onerror = function() { this.onerror = null; this.src = defaultCover; };
     var info = document.createElement('div');
     info.className = 'account-social-person-info';
     var name = document.createElement('strong');
@@ -6285,13 +6306,7 @@ function fxLoadAccountSocialProfile() {
             role.textContent = fxLanguage === 'en' ? 'Administrator' : 'Администратор';
         }
         var avatar = document.getElementById('prof-avatar');
-        if (avatar && profile.avatar_url) {
-            avatar.src = profile.avatar_url;
-            avatar.onerror = function() {
-                this.onerror = null;
-                this.src = defaultCover;
-            };
-        }
+        if (avatar) fxSetSocialAvatar(avatar, profile.avatar_url, profile.fx_id);
         var username = document.getElementById('account-username');
         if (username) username.textContent = profile.telegram_username
             ? (fxLanguage === 'en' ? 'Telegram username: @' : 'Юзернейм Telegram: @') + profile.telegram_username
@@ -6505,11 +6520,7 @@ function fxLoadPublicFxProfile(fxId, options) {
             document.getElementById('fx-public-name').textContent = profile.display_name || 'Пользователь FX';
             document.getElementById('fx-public-id').textContent = profile.fx_id || fxAccountSocialState.publicProfileId;
             var avatar = document.getElementById('fx-public-avatar');
-            avatar.src = profile.avatar_url || defaultCover;
-            avatar.onerror = function() {
-                this.onerror = null;
-                this.src = defaultCover;
-            };
+            fxSetSocialAvatar(avatar, profile.avatar_url, profile.fx_id || fxAccountSocialState.publicProfileId);
             var publicRole = document.getElementById('fx-public-role');
             if (publicRole) {
                 publicRole.style.display = profile.is_admin ? 'inline-flex' : 'none';
@@ -6542,11 +6553,21 @@ function fxLoadPublicFxProfile(fxId, options) {
 }
 
 function fxFindLocalTrackForSharedPlaylistTrack(sharedTrack) {
+    var catalogTrackId = String(sharedTrack && sharedTrack.catalog_track_id || '').trim();
+    var media = (Array.isArray(tracks) ? tracks : []).filter(function(item) {
+        return item && item.type !== 'note' && item.type !== 'fx_catalog';
+    });
+    if (catalogTrackId) {
+        var catalogMatches = media.filter(function(item) {
+            return String(item.catalogTrackId || '') === catalogTrackId;
+        });
+        if (catalogMatches.length === 1) return catalogMatches[0];
+    }
+
     var title = cleanName(sharedTrack && sharedTrack.title || '').trim().toLocaleLowerCase();
     var artist = String(sharedTrack && sharedTrack.artist || '').trim().toLocaleLowerCase();
     if (!title) return null;
-    var candidates = (Array.isArray(tracks) ? tracks : []).filter(function(item) {
-        if (!item || item.type === 'note' || item.type === 'fx_catalog') return false;
+    var candidates = media.filter(function(item) {
         if (cleanName(item.title || '').trim().toLocaleLowerCase() !== title) return false;
         return String(item.artist || '').trim().toLocaleLowerCase() === artist;
     });
