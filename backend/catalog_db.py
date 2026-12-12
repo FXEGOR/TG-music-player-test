@@ -17,8 +17,9 @@ INDEXER_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v3.sql"
 PERSONAL_OVERRIDES_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v4.sql"
 PROVIDER_ENRICHMENT_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v5.sql"
 BACKFILL_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v6.sql"
+ARTIST_METADATA_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v7.sql"
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "catalog.db"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 MIGRATIONS = (
     (1, "catalog-core-v1", SCHEMA_PATH),
@@ -27,6 +28,7 @@ MIGRATIONS = (
     (4, "catalog-personal-media-overrides-v4", PERSONAL_OVERRIDES_MIGRATION_PATH),
     (5, "catalog-provider-metadata-enrichment-v5", PROVIDER_ENRICHMENT_MIGRATION_PATH),
     (6, "catalog-automatic-library-backfill-v6", BACKFILL_MIGRATION_PATH),
+    (7, "catalog-provider-verified-artist-metadata-v7", ARTIST_METADATA_MIGRATION_PATH),
 )
 
 
