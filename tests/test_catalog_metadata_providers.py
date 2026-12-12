@@ -3,6 +3,7 @@ import unittest
 
 from backend.catalog_metadata_providers import (
     _choose_itunes_track,
+    _choose_musicbrainz_artist_credit,
     _choose_musicbrainz_recording,
 )
 
@@ -42,6 +43,19 @@ class CatalogMetadataProviderMatchTests(unittest.TestCase):
             "trackTimeMillis": 250000,
         }]
         self.assertIsNone(_choose_itunes_track(wrong_duration, self.metadata))
+
+    def test_musicbrainz_artist_credit_returns_only_the_exact_artist_id(self):
+        credits = [
+            {"name": "Guest Artist", "artist": {"id": "guest-id", "name": "Guest Artist"}},
+            {"name": "Soft Blade", "artist": {"id": "soft-blade-id", "name": "Soft Blade"}},
+        ]
+        match = _choose_musicbrainz_artist_credit(credits, "Soft Blade")
+        self.assertEqual(match, {"id": "soft-blade-id", "name": "Soft Blade"})
+        self.assertIsNone(_choose_musicbrainz_artist_credit(credits, "Unknown Artist"))
+        self.assertIsNone(_choose_musicbrainz_artist_credit([
+            {"name": "Soft Blade", "artist": {"id": "one", "name": "Soft Blade"}},
+            {"name": "Soft Blade", "artist": {"id": "two", "name": "Soft Blade"}},
+        ], "Soft Blade"))
 
     def test_musicbrainz_match_requires_strong_recording_and_same_release(self):
         payload = {
