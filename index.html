@@ -193,6 +193,16 @@
         .account-social-card { min-width:0; display:flex; flex-direction:column; gap:5px; padding:13px 14px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; }
         .account-social-card span { color:var(--text-sub); font-size:11px; }
         .account-social-card strong { font-size:25px; line-height:1; font-variant-numeric:tabular-nums; }
+        .account-social-shortcuts { display:grid; grid-template-columns:minmax(0,1fr) 42px minmax(0,1fr); align-items:stretch; gap:9px; margin:0 0 14px; }
+        .account-social-shortcuts .account-social-card { margin:0; }
+        .account-social-add { width:42px; min-height:54px; display:flex; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); color:var(--accent); font-size:26px; font-weight:400; cursor:pointer; }
+        .account-social-add:active { transform:scale(.97); }
+        .account-public-stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
+        .account-public-stats .account-social-card { padding:11px 9px; }
+        .account-public-stats .account-social-card strong { font-size:21px; }
+        .account-role-badge { width:max-content; max-width:100%; margin-top:5px; padding:4px 8px; border:1px solid var(--accent); border-radius:999px; color:var(--accent); font-size:10px; font-weight:700; letter-spacing:.02em; }
+        .account-browser-gate { padding:18px; border:1px solid var(--border); border-radius:16px; background:var(--bg-card); color:var(--text-sub); font-size:13px; line-height:1.55; }
+        .account-browser-gate-title { margin-bottom:6px; color:var(--text-main); font-size:16px; font-weight:700; }
         .account-social-section { padding:15px; margin:0 0 13px; border:1px solid var(--border); border-radius:16px; background:var(--bg-card); }
         .account-social-section h3 { margin:0; font-size:15px; }
         .account-social-section-sub { margin:4px 0 12px; color:var(--text-sub); font-size:11px; line-height:1.4; }
@@ -690,7 +700,7 @@
                 <div class="account-profile-info">
                     <div class="profile-name" id="prof-name">Пользователь</div>
                     <div class="account-username" id="account-username">Юзернейм Telegram: не указан</div>
-                    <div class="profile-stats" id="prof-stats">Личный профиль FX</div>
+                    <div id="fx-account-role" class="account-role-badge" style="display:none;">Администратор</div>
                     <div class="account-fx-identity">
                         <span style="font-size:11px;color:var(--text-sub);">ID профиля FX</span>
                         <code id="fx-account-public-id">Загрузка…</code>
@@ -701,10 +711,11 @@
                 </div>
             </div>
 
-            <div class="account-social-grid">
-                <button type="button" class="account-social-card" onclick="fxScrollAccountSection('account-friends-section')">
+            <div class="account-social-shortcuts">
+                <button type="button" class="account-social-card" onclick="fxOpenFriendsView(false)">
                     <span>Друзья</span><strong id="account-friends-count">0</strong>
                 </button>
+                <button type="button" class="account-social-add" onclick="fxOpenFriendsView(true)" aria-label="Добавить друга" title="Добавить друга">＋</button>
                 <button type="button" class="account-social-card" onclick="fxScrollAccountSection('account-posts-section')">
                     <span>Записи профиля</span><strong id="account-posts-count">0</strong>
                 </button>
@@ -767,18 +778,6 @@
                 <p class="account-status-note">Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.</p>
             </section>
 
-            <section class="account-social-section" id="account-friends-section">
-                <h3>Друзья</h3>
-                <p class="account-social-section-sub">Добавляй людей по их ID профиля FX. Подписчиков пока нет — только взаимные друзья.</p>
-                <div class="account-social-form">
-                    <input id="account-friend-fx-id" class="search-box" type="text" maxlength="24" placeholder="FX-XXXXXXXXXX" autocomplete="off">
-                    <button type="button" onclick="fxSendFriendRequest()">Добавить</button>
-                </div>
-                <div id="account-friend-status" class="account-social-status" aria-live="polite"></div>
-                <div id="account-friend-requests"></div>
-                <div id="account-friends-list" class="account-social-list"></div>
-            </section>
-
             <section class="account-social-section" id="account-playlists-section">
                 <h3>Мои плейлисты</h3>
                 <p class="account-social-section-sub">Каждый плейлист можно отдельно сделать публичным или приватным. Приватные плейлисты не отображаются в профиле.</p>
@@ -798,6 +797,26 @@
             </section>
         </div>
 
+        <div id="account-friends-view" class="account-friends-view" style="display:none;">
+            <div class="account-settings-heading">
+                <button type="button" class="account-back-button" onclick="fxCloseFriendsView()" aria-label="Назад к аккаунту">‹ <span>Назад к аккаунту</span></button>
+                <h2>Друзья</h2>
+            </div>
+            <p class="account-social-section-sub">Добавляй людей по FX ID, открывай их профили и управляй списком друзей.</p>
+            <div class="account-social-form">
+                <input id="account-friend-fx-id" class="search-box" type="text" maxlength="24" placeholder="FX-XXXXXXXXXX" autocomplete="off">
+                <button type="button" onclick="fxSendFriendRequest()">Добавить</button>
+            </div>
+            <div id="account-friend-status" class="account-social-status" aria-live="polite"></div>
+            <div id="account-friend-requests"></div>
+            <div id="account-friends-list" class="account-social-list"></div>
+        </div>
+
+        <div id="account-browser-gate" class="account-browser-gate" style="display:none;">
+            <div class="account-browser-gate-title">Личный аккаунт FX</div>
+            <p>Открой FX через кнопку Menu в Telegram, чтобы загрузить свой профиль, друзей и личную медиатеку. По обычной ссылке доступны только публичные профили и плейлисты.</p>
+        </div>
+
         <div id="account-public-view" class="account-public-view" style="display:none;">
             <button type="button" id="fx-public-back-to-friends" class="account-back-button" onclick="fxReturnToFriends()" style="display:none;margin-bottom:12px;">‹ <span>Назад к друзьям</span></button>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
@@ -810,12 +829,13 @@
                     <div class="account-profile-info">
                         <div class="profile-name" id="fx-public-name">Пользователь FX</div>
                         <div class="account-username" id="fx-public-id">FX-XXXXXXXXXX</div>
-                        <div class="profile-stats">Профиль FX</div>
+                        <div id="fx-public-role" class="account-role-badge" style="display:none;">Администратор</div>
                     </div>
                 </div>
-                <div class="account-social-grid">
+                <div class="account-social-grid account-public-stats">
                     <div class="account-social-card"><span>Друзья</span><strong id="fx-public-friends-count">0</strong></div>
                     <div class="account-social-card"><span>Записи профиля</span><strong id="fx-public-posts-count">0</strong></div>
+                    <div class="account-social-card"><span>Публичные плейлисты</span><strong id="fx-public-playlists-count">0</strong></div>
                 </div>
                 <section class="account-social-section">
                     <h3>Публичные плейлисты</h3>
@@ -836,6 +856,7 @@
                         <div class="profile-stats" id="fx-public-playlist-description"></div>
                     </div>
                 </div>
+                <button type="button" id="fx-public-import-playlist" class="account-share-button" onclick="fxImportPublicPlaylistToMyAccount()" style="display:none;">＋ Добавить в мои плейлисты</button>
                 <div id="fx-public-playlist-tracks" class="account-social-list"></div>
                 <button type="button" class="account-mini-action" onclick="fxOpenCurrentPublicProfile()">Открыть профиль</button>
             </div>

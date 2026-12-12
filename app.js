@@ -2075,7 +2075,14 @@ function switchTab(tab, options) {
         // Refresh the personal library whenever the user returns to Media.
         if (!(options && options.skipMediaRefresh)) loadTgMedia(true);
     }
-    if (tab === 'account') { toggleAccountSettings(false); renderProfile(); }
+    if (tab === 'account') {
+        var friendsView = document.getElementById('account-friends-view');
+        var publicView = document.getElementById('account-public-view');
+        if (friendsView) friendsView.style.display = 'none';
+        if (publicView) publicView.style.display = 'none';
+        toggleAccountSettings(false);
+        renderProfile();
+    }
 
     var titles = { home: 'Главное', media: 'Медиа', notes: 'Коллекция', account: 'Аккаунт' };
     document.getElementById('page-title').innerText = titles[tab] || 'FXMusic';
@@ -4170,6 +4177,35 @@ function fxRenderReleaseCollectionAction(parent, release) {
 
     wrap.append(button, hint);
     parent.appendChild(wrap);
+
+    function renderPersonalCollectionEntry() {
+        var match = fxFindCollectionReleaseEntry(release);
+        var previous = parent.querySelector('[data-fx-personal-collection]');
+        if (previous) previous.remove();
+        if (!match || !match.item) return;
+        var item = match.item;
+        var section = document.createElement('section');
+        section.className = 'fx-catalog-section';
+        section.setAttribute('data-fx-personal-collection', '1');
+        section.appendChild(fxCatalogCreateText('h3', '',
+            fxLanguage === 'en' ? 'Your Collection entry' : 'Твоя карточка в Коллекции'));
+        var status = getCollectionStatusPresentation(item.status || 'plan', false);
+        section.appendChild(fxCatalogCreateText('div', 'fx-catalog-description',
+            status.label + (item.score
+                ? ' · ★ ' + item.score + '/10'
+                : ' · ' + (fxLanguage === 'en' ? 'Not rated' : 'Без оценки'))));
+        if (item.review) {
+            section.appendChild(fxCatalogCreateText('div', 'fx-catalog-description', item.review));
+        }
+        var edit = fxCatalogCreateText('button', 'fx-catalog-collection-action',
+            fxLanguage === 'en' ? 'Edit my Collection card' : 'Редактировать карточку Коллекции');
+        edit.type = 'button';
+        edit.addEventListener('click', function() { editNote(item.id); });
+        section.appendChild(edit);
+        parent.appendChild(section);
+    }
+
+    renderPersonalCollectionEntry();
 }
 
 function fxFindCollectionArtistEntry(artist) {
@@ -4525,6 +4561,10 @@ function backFromMediaSubpage() {
         fxCatalogReturnSection = null;
         if (previousTab === 'home') {
             switchTab('home');
+            return;
+        }
+        if (previousTab === 'notes') {
+            switchTab('notes');
             return;
         }
         var openedPlaylist = userPlaylists.find(function(pl) {
@@ -5707,14 +5747,25 @@ function renderProfile() {
     refreshFxBuildRevision();
     var ownView = document.getElementById('account-profile-view');
     var settingsView = document.getElementById('account-settings-view');
+    var friendsView = document.getElementById('account-friends-view');
     var publicView = document.getElementById('account-public-view');
+    var browserGate = document.getElementById('account-browser-gate');
     var showingSettings = !!(settingsView && settingsView.style.display === 'block');
+    var showingFriendsView = !!(friendsView && friendsView.style.display === 'block');
     var showingPublicProfile = !!(publicView && publicView.style.display === 'block');
-    if (ownView) ownView.style.display = (showingSettings || showingPublicProfile) ? 'none' : 'block';
+    var hasTelegramAuth = !!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData);
+    if (!hasTelegramAuth && !showingPublicProfile) {
+        if (ownView) ownView.style.display = 'none';
+        if (settingsView) settingsView.style.display = 'none';
+        if (friendsView) friendsView.style.display = 'none';
+        if (browserGate) browserGate.style.display = 'block';
+        return;
+    }
+    if (browserGate) browserGate.style.display = 'none';
+    if (ownView) ownView.style.display = (showingSettings || showingFriendsView || showingPublicProfile) ? 'none' : 'block';
 
     var nameEl = document.getElementById('prof-name');
     var avatarEl = document.getElementById('prof-avatar');
-    var statsEl = document.getElementById('prof-stats');
     var usernameEl = document.getElementById('account-username');
 
     var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
@@ -5727,24 +5778,18 @@ function renderProfile() {
             ? (fxLanguage === 'en' ? 'Telegram username: @' : 'Юзернейм Telegram: @') + user.username
             : (fxLanguage === 'en' ? 'Telegram username: not set' : 'Юзернейм Telegram: не указан');
         if (avatarEl) {
-            if (user.photo_url) {
-                avatarEl.src = user.photo_url;
-            } else {
-                avatarEl.src = 'https://ui-avatars.com/api/?name=' +
+            avatarEl.src = user.photo_url ||
+                (fxAccountSocialState.profile && fxAccountSocialState.profile.avatar_url) ||
+                ('https://ui-avatars.com/api/?name=' +
                     encodeURIComponent(fullName || user.username || 'FX') +
-                    '&background=252832&color=fff&rounded=true';
-            }
+                    '&background=252832&color=fff&rounded=true');
         }
-        if (statsEl) statsEl.textContent = fxLanguage === 'en'
-            ? 'Personal FX profile'
-            : 'Личный профиль FX';
     } else {
         if (nameEl) nameEl.textContent = fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram';
         if (usernameEl) usernameEl.textContent = fxLanguage === 'en'
             ? 'Telegram username: unavailable outside Telegram'
             : 'Юзернейм Telegram: недоступен вне Telegram';
         if (avatarEl) avatarEl.src = 'https://ui-avatars.com/api/?name=FX&background=252832&color=fff&rounded=true';
-        if (statsEl) statsEl.textContent = fxLanguage === 'en' ? 'Telegram profile' : 'Профиль Telegram';
     }
 
     var collectionCards = savedTracks.filter(function(item) {
@@ -5808,7 +5853,15 @@ function telegramAuthHeaders(extraHeaders) {
     return headers;
 }
 
-var fxAccountSocialState = { profile: null, loading: false, publicProfileId: '', publicPlaylistId: '', publicOwnerId: '', returnToFriends: false };
+var fxAccountSocialState = {
+    profile: null,
+    loading: false,
+    publicProfileId: '',
+    publicPlaylistId: '',
+    publicOwnerId: '',
+    publicPlaylistData: null,
+    returnToFriends: false
+};
 
 function fxAccountApi(path, options) {
     var opts = options || {};
@@ -5887,6 +5940,57 @@ function fxBuildShareUrl(params) {
     return url.toString();
 }
 
+function fxEncodeStartParameterValue(value) {
+    var binary = unescape(encodeURIComponent(String(value || '')));
+    return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function fxDecodeStartParameterValue(value) {
+    var normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (normalized.length % 4) normalized += '=';
+    try {
+        return decodeURIComponent(escape(atob(normalized)));
+    } catch (error) {
+        return '';
+    }
+}
+
+function fxBuildMiniAppStartParameter(params) {
+    if (params && /^FX-[A-F0-9]{10}$/i.test(String(params.fx_profile || ''))) {
+        return 'fxp_' + String(params.fx_profile).toUpperCase();
+    }
+    if (params && params.fx_playlist && /^FX-[A-F0-9]{10}$/i.test(String(params.owner || ''))) {
+        return 'fxl_' + String(params.owner).toUpperCase() + '_' +
+            fxEncodeStartParameterValue(params.fx_playlist);
+    }
+    return '';
+}
+
+function fxCopyMiniAppLink(params, label) {
+    var startParameter = fxBuildMiniAppStartParameter(params);
+    if (!startParameter || !SYNC_URL) return fxCopyText(fxBuildShareUrl(params), label);
+    return fetch(SYNC_URL.replace(/\/$/, '') + '/api/telegram/app-info', {
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(data) {
+            if (!response.ok || !data || data.status !== 'ok' || !data.bot_username) {
+                throw new Error((data && data.message) || 'Telegram bot link is unavailable');
+            }
+            return 'https://t.me/' + data.bot_username + '?startapp=' + encodeURIComponent(startParameter);
+        });
+    }).then(function(url) {
+        return fxCopyText(url, label);
+    }).catch(function() {
+        fxShowAccountToast(
+            fxLanguage === 'en'
+                ? 'Telegram Mini App launch link is unavailable; a web link was copied instead.'
+                : 'Ссылка запуска Mini App пока недоступна; скопирована веб-ссылка.',
+            true
+        );
+        return fxCopyText(fxBuildShareUrl(params), label);
+    });
+}
+
 function fxCopyAccountId() {
     var profile = fxAccountSocialState.profile;
     return fxCopyText(profile && profile.fx_id, fxLanguage === 'en' ? 'FX ID copied' : 'FX ID скопирован');
@@ -5898,20 +6002,20 @@ function fxCopyProfileLink() {
         fxShowAccountToast(fxLanguage === 'en' ? 'Profile is still loading.' : 'Профиль ещё загружается.', true);
         return Promise.resolve(false);
     }
-    return fxCopyText(fxBuildShareUrl({ fx_profile: profile.fx_id }),
+    return fxCopyMiniAppLink({ fx_profile: profile.fx_id },
         fxLanguage === 'en' ? 'Profile link copied' : 'Ссылка на профиль скопирована');
 }
 
 function fxCopyCurrentPublicLink() {
     if (fxAccountSocialState.publicPlaylistId && fxAccountSocialState.publicOwnerId) {
-        return fxCopyText(
-            fxBuildShareUrl({ fx_playlist: fxAccountSocialState.publicPlaylistId, owner: fxAccountSocialState.publicOwnerId }),
+        return fxCopyMiniAppLink(
+            { fx_playlist: fxAccountSocialState.publicPlaylistId, owner: fxAccountSocialState.publicOwnerId },
             fxLanguage === 'en' ? 'Playlist link copied' : 'Ссылка на плейлист скопирована'
         );
     }
     if (fxAccountSocialState.publicProfileId) {
-        return fxCopyText(
-            fxBuildShareUrl({ fx_profile: fxAccountSocialState.publicProfileId }),
+        return fxCopyMiniAppLink(
+            { fx_profile: fxAccountSocialState.publicProfileId },
             fxLanguage === 'en' ? 'Profile link copied' : 'Ссылка на профиль скопирована'
         );
     }
@@ -6067,23 +6171,49 @@ function fxOpenFriendProfile(fxId) {
     fxLoadPublicFxProfile(targetFxId, { fromFriends: true });
 }
 
+function fxOpenFriendsView(focusAdd) {
+    if (!window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+        var gate = document.getElementById('account-browser-gate');
+        if (gate) gate.style.display = 'block';
+        return;
+    }
+    var profileView = document.getElementById('account-profile-view');
+    var settingsView = document.getElementById('account-settings-view');
+    var friendsView = document.getElementById('account-friends-view');
+    var publicView = document.getElementById('account-public-view');
+    var browserGate = document.getElementById('account-browser-gate');
+    if (profileView) profileView.style.display = 'none';
+    if (settingsView) settingsView.style.display = 'none';
+    if (publicView) publicView.style.display = 'none';
+    if (browserGate) browserGate.style.display = 'none';
+    if (friendsView) friendsView.style.display = 'block';
+    var title = document.getElementById('page-title');
+    if (title) title.textContent = fxLanguage === 'en' ? 'Friends' : 'Друзья';
+    var input = document.getElementById('account-friend-fx-id');
+    if (focusAdd && input) input.focus();
+    fxLoadAccountSocialProfile();
+}
+
+function fxCloseFriendsView() {
+    var friendsView = document.getElementById('account-friends-view');
+    if (friendsView) friendsView.style.display = 'none';
+    var title = document.getElementById('page-title');
+    if (title) title.textContent = fxLanguage === 'en' ? 'Account' : 'Аккаунт';
+    renderProfile();
+}
+
 function fxReturnToFriends() {
     if (!fxAccountSocialState.returnToFriends) return;
     fxAccountSocialState.publicProfileId = '';
     fxAccountSocialState.publicPlaylistId = '';
     fxAccountSocialState.publicOwnerId = '';
+    fxAccountSocialState.publicPlaylistData = null;
     fxAccountSocialState.returnToFriends = false;
-
     var publicView = document.getElementById('account-public-view');
     if (publicView) publicView.style.display = 'none';
-    var header = document.querySelector('.header');
-    if (header) header.style.display = 'flex';
-    var headerButtons = document.getElementById('header-btns');
-    if (headerButtons) headerButtons.style.display = 'none';
-
     fxLastNavPress = '';
     switchTab('account');
-    fxScrollAccountSection('account-friends-section');
+    fxOpenFriendsView(false);
 }
 
 function fxRenderAccountPlaylists() {
@@ -6149,6 +6279,19 @@ function fxLoadAccountSocialProfile() {
     fxAccountApi('/api/account/profile').then(function(profile) {
         fxAccountSocialState.profile = profile;
         if (publicIdEl) publicIdEl.textContent = profile.fx_id || '—';
+        var role = document.getElementById('fx-account-role');
+        if (role) {
+            role.style.display = profile.is_admin ? 'inline-flex' : 'none';
+            role.textContent = fxLanguage === 'en' ? 'Administrator' : 'Администратор';
+        }
+        var avatar = document.getElementById('prof-avatar');
+        if (avatar && profile.avatar_url) {
+            avatar.src = profile.avatar_url;
+            avatar.onerror = function() {
+                this.onerror = null;
+                this.src = defaultCover;
+            };
+        }
         var username = document.getElementById('account-username');
         if (username) username.textContent = profile.telegram_username
             ? (fxLanguage === 'en' ? 'Telegram username: @' : 'Юзернейм Telegram: @') + profile.telegram_username
@@ -6262,8 +6405,8 @@ function fxSharePlaylist(playlistId) {
             fxShowAccountToast(fxLanguage === 'en' ? 'Cloud sync is not verified yet. Try again.' : 'Синхронизация не подтверждена. Попробуй ещё раз.', true);
             return;
         }
-        fxCopyText(
-            fxBuildShareUrl({ fx_playlist: playlist.id, owner: profile.fx_id }),
+        fxCopyMiniAppLink(
+            { fx_playlist: playlist.id, owner: profile.fx_id },
             fxLanguage === 'en' ? 'Playlist link copied' : 'Ссылка на плейлист скопирована'
         );
     });
@@ -6288,9 +6431,13 @@ function fxShowAccountPublicShell() {
     if (headerButtons) headerButtons.style.display = 'none';
     var profileView = document.getElementById('account-profile-view');
     var settingsView = document.getElementById('account-settings-view');
+    var friendsView = document.getElementById('account-friends-view');
+    var browserGate = document.getElementById('account-browser-gate');
     var publicView = document.getElementById('account-public-view');
     if (profileView) profileView.style.display = 'none';
     if (settingsView) settingsView.style.display = 'none';
+    if (friendsView) friendsView.style.display = 'none';
+    if (browserGate) browserGate.style.display = 'none';
     if (publicView) publicView.style.display = 'block';
 }
 
@@ -6343,6 +6490,7 @@ function fxLoadPublicFxProfile(fxId, options) {
     fxAccountSocialState.publicProfileId = String(fxId || '').toUpperCase();
     fxAccountSocialState.publicPlaylistId = '';
     fxAccountSocialState.publicOwnerId = fxAccountSocialState.publicProfileId;
+    fxAccountSocialState.publicPlaylistData = null;
     fxShowAccountPublicShell();
     var status = document.getElementById('fx-public-status');
     if (status) status.textContent = fxLanguage === 'en' ? 'Loading profile…' : 'Загружаем профиль…';
@@ -6358,9 +6506,19 @@ function fxLoadPublicFxProfile(fxId, options) {
             document.getElementById('fx-public-id').textContent = profile.fx_id || fxAccountSocialState.publicProfileId;
             var avatar = document.getElementById('fx-public-avatar');
             avatar.src = profile.avatar_url || defaultCover;
-            avatar.onerror = function() { this.onerror = null; this.src = defaultCover; };
+            avatar.onerror = function() {
+                this.onerror = null;
+                this.src = defaultCover;
+            };
+            var publicRole = document.getElementById('fx-public-role');
+            if (publicRole) {
+                publicRole.style.display = profile.is_admin ? 'inline-flex' : 'none';
+                publicRole.textContent = fxLanguage === 'en' ? 'Administrator' : 'Администратор';
+            }
             document.getElementById('fx-public-friends-count').textContent = String(profile.counts && profile.counts.friends || 0);
             document.getElementById('fx-public-posts-count').textContent = String(profile.counts && profile.counts.posts || 0);
+            var publicPlaylistCount = document.getElementById('fx-public-playlists-count');
+            if (publicPlaylistCount) publicPlaylistCount.textContent = String(profile.counts && profile.counts.public_playlists || 0);
             fxRenderPublicPlaylistSummaries(profile.playlists);
             fxRenderPostList('fx-public-posts', profile.posts, false);
             var addFriend = document.getElementById('fx-public-add-friend');
@@ -6381,6 +6539,132 @@ function fxLoadPublicFxProfile(fxId, options) {
         }).catch(function(error) {
             if (status) status.textContent = String(error && error.message ? error.message : error);
         });
+}
+
+function fxFindLocalTrackForSharedPlaylistTrack(sharedTrack) {
+    var title = cleanName(sharedTrack && sharedTrack.title || '').trim().toLocaleLowerCase();
+    var artist = String(sharedTrack && sharedTrack.artist || '').trim().toLocaleLowerCase();
+    if (!title) return null;
+    var candidates = (Array.isArray(tracks) ? tracks : []).filter(function(item) {
+        if (!item || item.type === 'note' || item.type === 'fx_catalog') return false;
+        if (cleanName(item.title || '').trim().toLocaleLowerCase() !== title) return false;
+        return String(item.artist || '').trim().toLocaleLowerCase() === artist;
+    });
+    return candidates.length === 1 ? candidates[0] : null;
+}
+
+function fxUpdatePublicPlaylistImportButton() {
+    var button = document.getElementById('fx-public-import-playlist');
+    if (!button) return;
+    var hasAuth = !!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData);
+    var data = fxAccountSocialState.publicPlaylistData;
+    var ownerFxId = String(fxAccountSocialState.publicOwnerId || '').toUpperCase();
+    var playlistId = String(fxAccountSocialState.publicPlaylistId || '');
+    var alreadySaved = (Array.isArray(userPlaylists) ? userPlaylists : []).some(function(item) {
+        var source = item && item.sourcePublicPlaylist;
+        return source && String(source.ownerFxId || '').toUpperCase() === ownerFxId &&
+            String(source.playlistId || '') === playlistId;
+    });
+    button.style.display = hasAuth && data ? 'inline-flex' : 'none';
+    button.disabled = alreadySaved;
+    button.textContent = alreadySaved
+        ? (fxLanguage === 'en' ? '✓ Added to my playlists' : '✓ Уже в моих плейлистах')
+        : (fxLanguage === 'en' ? '＋ Add to my playlists' : '＋ Добавить в мои плейлисты');
+}
+
+function fxImportPublicPlaylistToMyAccount() {
+    var data = fxAccountSocialState.publicPlaylistData;
+    if (!window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+        fxShowAccountToast(
+            fxLanguage === 'en' ? 'Open FX from Telegram to save this playlist.' : 'Открой FX через Telegram, чтобы сохранить плейлист.',
+            true
+        );
+        return;
+    }
+    if (!data || !data.playlist) return;
+    var owner = data.owner || {};
+    var playlist = data.playlist || {};
+    var ownerFxId = String(owner.fx_id || fxAccountSocialState.publicOwnerId || '').toUpperCase();
+    var playlistId = String(playlist.id || fxAccountSocialState.publicPlaylistId || '');
+    if (userPlaylists.some(function(item) {
+        var source = item && item.sourcePublicPlaylist;
+        return source && String(source.ownerFxId || '').toUpperCase() === ownerFxId &&
+            String(source.playlistId || '') === playlistId;
+    })) {
+        fxUpdatePublicPlaylistImportButton();
+        return;
+    }
+
+    var importedTracks = (Array.isArray(playlist.tracks) ? playlist.tracks : []).map(function(sharedTrack, index) {
+        var local = fxFindLocalTrackForSharedPlaylistTrack(sharedTrack);
+        if (local) {
+            var playableCopy = Object.assign({}, local);
+            if (!playableCopy.catalogTrackId && sharedTrack.catalog_track_id) {
+                playableCopy.catalogTrackId = sharedTrack.catalog_track_id;
+            }
+            if (!playableCopy.catalogArtistPublicId && sharedTrack.catalog_artist_public_id) {
+                playableCopy.catalogArtistPublicId = sharedTrack.catalog_artist_public_id;
+            }
+            return playableCopy;
+        }
+        return {
+            id: 'fxshared_' + ownerFxId + '_' + playlistId + '_' + index,
+            type: 'fx_catalog',
+            title: cleanName(sharedTrack.title || 'Без названия'),
+            artist: String(sharedTrack.artist || ''),
+            cover: sharedTrack.cover || '',
+            cover_small: sharedTrack.cover || '',
+            cover_large: sharedTrack.cover || '',
+            duration: Number(sharedTrack.duration) || null,
+            catalogTrackId: sharedTrack.catalog_track_id || null,
+            catalogArtistPublicId: sharedTrack.catalog_artist_public_id || null,
+            fxSharedReference: true
+        };
+    });
+    var now = Date.now();
+    var imported = {
+        id: 'fxsharedlist_' + now + '_' + Math.floor(Math.random() * 100000),
+        name: String(playlist.name || 'Публичный плейлист').slice(0, 120),
+        cover: String(playlist.cover || ''),
+        description: String(playlist.description || ''),
+        mood: null,
+        createdAt: now,
+        updatedAt: now,
+        visibility: 'private',
+        sourcePublicPlaylist: {
+            ownerFxId: ownerFxId,
+            playlistId: playlistId,
+            ownerName: String(owner.display_name || 'Пользователь FX')
+        },
+        tracks: importedTracks
+    };
+    userPlaylists.unshift(imported);
+    persistPlaylistChanges();
+    fxUpdatePublicPlaylistImportButton();
+    syncToBot({ silent: true }).then(function(ok) {
+        if (!ok) {
+            userPlaylists = userPlaylists.filter(function(item) { return item !== imported; });
+            persistPlaylistChanges();
+            fxUpdatePublicPlaylistImportButton();
+            fxShowAccountToast(
+                fxLanguage === 'en'
+                    ? 'Playlist was not saved to your account. Try again.'
+                    : 'Плейлист не сохранился в аккаунте. Попробуй ещё раз.',
+                true
+            );
+            return;
+        }
+        fxUpdatePublicPlaylistImportButton();
+        fxRenderAccountPlaylists();
+        var count = document.getElementById('account-playlist-count');
+        if (count) count.textContent = String(userPlaylists.length);
+        var playableCount = importedTracks.filter(function(track) { return track && track.type !== 'fx_catalog'; }).length;
+        fxShowAccountToast(
+            fxLanguage === 'en'
+                ? 'Playlist saved. ' + playableCount + ' track(s) matched your own Media library.'
+                : 'Плейлист сохранён. Совпадений с твоей Медиатекой: ' + playableCount + ' из ' + importedTracks.length + '.'
+        );
+    });
 }
 
 function fxLoadPublicPlaylist(ownerId, playlistId) {
@@ -6408,8 +6692,10 @@ function fxLoadPublicPlaylist(ownerId, playlistId) {
                 return data;
             });
         }).then(function(data) {
+            fxAccountSocialState.publicPlaylistData = data;
             var playlist = data.playlist || {};
             var owner = data.owner || {};
+            fxUpdatePublicPlaylistImportButton();
             document.getElementById('fx-public-playlist-name').textContent = playlist.name || 'Плейлист';
             document.getElementById('fx-public-playlist-owner').textContent = (owner.display_name || 'Пользователь FX') + ' · ' + (owner.fx_id || '');
             document.getElementById('fx-public-playlist-description').textContent = playlist.description || '';
@@ -6464,6 +6750,18 @@ function fxOpenSharedRouteFromUrl() {
     var playlistId = params.get('fx_playlist');
     var ownerId = params.get('owner');
     var profileId = params.get('fx_profile');
+    var startParameter = params.get('tgWebAppStartParam') ||
+        (window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe
+            ? Telegram.WebApp.initDataUnsafe.start_param : '');
+    if (startParameter && !profileId && !playlistId) {
+        var profileMatch = String(startParameter).match(/^fxp_(FX-[A-F0-9]{10})$/i);
+        var playlistMatch = String(startParameter).match(/^fxl_(FX-[A-F0-9]{10})_([A-Za-z0-9_-]+)$/i);
+        if (profileMatch) profileId = profileMatch[1];
+        if (playlistMatch) {
+            ownerId = playlistMatch[1];
+            playlistId = fxDecodeStartParameterValue(playlistMatch[2]);
+        }
+    }
     if (playlistId && ownerId) {
         fxLoadPublicPlaylist(ownerId, playlistId);
         return true;
@@ -7018,6 +7316,18 @@ function openReleaseDetails(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
     if (!item) return;
     currentReleaseId = id;
+    if (item.catalogReleasePublicId) {
+        switchTab('media', { skipMediaRefresh: true });
+        fxCatalogReturnTab = 'notes';
+        openFxCatalogRelease(item.catalogReleasePublicId);
+        return;
+    }
+    if (item.catalogArtistPublicId && String(item.collectionType || '') === 'artist') {
+        switchTab('media', { skipMediaRefresh: true });
+        fxCatalogReturnTab = 'notes';
+        openFxCatalogArtist(item.catalogArtistPublicId);
+        return;
+    }
 
     var releaseTypeLabels = {
         artist: 'Исполнитель',
