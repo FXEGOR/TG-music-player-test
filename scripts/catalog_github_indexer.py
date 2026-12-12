@@ -89,6 +89,33 @@ def _internal_post(
         response.close()
 
 
+def _validate_bot_token(session: requests.Session, bot_token: str) -> None:
+    """Check bot credentials before claiming any personal media jobs."""
+    url = f"https://api.telegram.org/bot{bot_token}/getMe"
+    try:
+        response = session.get(url, timeout=(10, 20))
+    except requests.RequestException:
+        raise WorkerError("TELEGRAM_API_UNAVAILABLE", fatal=True) from None
+
+    try:
+        if response.status_code == 404:
+            raise WorkerError("TELEGRAM_BOT_TOKEN_REJECTED", fatal=True)
+        if response.status_code != 200:
+            raise WorkerError(
+                f"TELEGRAM_GETME_HTTP_{response.status_code}", fatal=True
+            )
+        payload = response.json()
+        if not isinstance(payload, dict) or not payload.get("ok"):
+            raise WorkerError("TELEGRAM_BOT_TOKEN_REJECTED", fatal=True)
+        result = payload.get("result")
+        if not isinstance(result, dict) or not result.get("is_bot"):
+            raise WorkerError("TELEGRAM_BOT_TOKEN_REJECTED", fatal=True)
+    except (ValueError, TypeError):
+        raise WorkerError("TELEGRAM_BOT_TOKEN_REJECTED", fatal=True) from None
+    finally:
+        response.close()
+
+
 def _telegram_file_info(
     session: requests.Session, bot_token: str, file_id: str
 ) -> Dict[str, Any]:
@@ -164,6 +191,7 @@ def process_batch(limit: int = 2) -> Dict[str, int]:
 
     summary = {"claimed": 0, "completed": 0, "skipped": 0, "failed": 0, "failure_reasons": {}}
     with requests.Session() as session:
+        _validate_bot_token(session, bot_token)
         for _ in range(max(1, min(int(limit), 2))):
             claim = _internal_post(
                 session,
