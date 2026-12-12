@@ -2408,6 +2408,19 @@ function saveNote() {
     }
 
     if (isYouTubeChannel) {
+        var existingItem = editId ? savedTracks.find(function(item) {
+            return item && String(item.id) === String(editId);
+        }) : null;
+        var isNewChannelCard = !existingItem || existingItem.collectionType !== 'youtube_channel';
+        var followedChannelCount = savedTracks.filter(function(item) {
+            return item && item.type === 'note' && item.collectionType === 'youtube_channel';
+        }).length;
+        if (isNewChannelCard && followedChannelCount >= 20) {
+            alert(fxLanguage === 'en'
+                ? 'You can follow up to 20 YouTube channels in the current version.'
+                : 'В текущей версии можно отслеживать не более 20 YouTube-каналов.');
+            return;
+        }
         if (!/^UC[A-Za-z0-9_-]{22}$/.test(youtubeChannelId)) {
             alert(fxLanguage === 'en'
                 ? 'First paste the YouTube channel link and tap “Find channel”.'
