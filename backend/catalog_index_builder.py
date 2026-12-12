@@ -248,6 +248,34 @@ def _attach_confirmed_apple_artwork(
         (int(track_id), artwork_id, 0 if track_primary else 1),
     )
 
+    # Keep the originating store/catalog links beside promotional artwork.
+    external_links = (
+        (
+            "Apple Music",
+            str(apple.get("collection_id") or "").strip(),
+            str(apple.get("collection_url") or "").strip(),
+        ),
+        (
+            "MusicBrainz",
+            str(musicbrainz.get("release_id") or "").strip(),
+            str(musicbrainz.get("release_url") or "").strip(),
+        ),
+    )
+    for provider, external_id, external_url in external_links:
+        try:
+            parsed_link = urlparse(external_url)
+            valid_url = parsed_link.scheme == "https" and bool(parsed_link.netloc)
+        except ValueError:
+            valid_url = False
+        if not external_id or not valid_url:
+            continue
+        conn.execute(
+            """INSERT OR IGNORE INTO release_external_ids
+               (release_id, provider, external_id, external_url, match_status)
+               VALUES (?, ?, ?, ?, 'confirmed')""",
+            (int(release_id), provider, external_id, external_url),
+        )
+
 
 def build_catalog_entities_from_metadata(conn, media_id: int,
                                           metadata: Dict[str, Any]) -> Dict[str, Any]:
