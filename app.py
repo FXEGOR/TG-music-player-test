@@ -615,9 +615,17 @@ class YouTubeApiError(RuntimeError):
         self.status_code = status_code
 
 
+def _youtube_quota_date() -> str:
+    """YouTube quota resets at midnight Pacific; fall back conservatively if tzdata is absent."""
+    try:
+        return datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    except Exception:
+        return (datetime.now(timezone.utc) - timedelta(hours=8)).date().isoformat()
+
+
 def _reserve_youtube_api_unit() -> None:
     """Atomically reserve one API unit, keeping a buffer below Google's default daily quota."""
-    quota_day = datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    quota_day = _youtube_quota_date()
     try:
         conn = _youtube_cache_connect()
         try:
