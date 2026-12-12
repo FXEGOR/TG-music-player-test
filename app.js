@@ -22,12 +22,12 @@ localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 
 var FX_EN_TRANSLATIONS = {
-    "Новые видео":"New videos","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
+    "Новые видео":"New videos","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
     "Ссылка на YouTube-канал или @handle":"YouTube channel link or @handle",
     "Главная":"Home","Плейлисты":"Playlists","Все треки":"All tracks","🔀 Перемешать":"🔀 Shuffle",
-    "Все":"All","📋 В планах":"📋 Planned","🎧 Слушаю":"🎧 Listening","▶ Смотрю":"▶ Watching","⭐ Любимое":"⭐ Favorites","✅ Прослушано":"✅ Played","✅ Просмотрено":"✅ Watched","🗑 Брошено":"🗑 Dropped",
+    "Все":"All","📋 В планах":"📋 Planned","🎧 Слушаю":"🎧 Listening","⭐ Любимое":"⭐ Favorites","✅ Прослушано":"✅ Played","🗑 Брошено":"🗑 Dropped",
     "Пользователь":"User","Подключение аккаунта VK":"Connect VK account","Оформление интерфейса":"Appearance",
     "🌑 Стандартная":"🌑 Standard","🖤 Тёмная (AMOLED)":"🖤 Dark (AMOLED)","Стартовый экран при запуске":"Startup screen",
     "▶️ Медиа":"▶️ Media","📝 Заметки":"📝 Collection","Быстрый переход 🔗 в заметках":"Quick links in Collection",
@@ -1450,76 +1450,6 @@ function getHomeYouTubeChannels() {
     }).slice(0, 20);
 }
 
-function findYouTubeVideoCollectionItem(videoId) {
-    var id = String(videoId || '').trim();
-    if (!id) return null;
-    return savedTracks.find(function(item) {
-        return item && item.type === 'note' &&
-            item.collectionType === 'youtube_video' &&
-            String(item.youtubeVideoId || '') === id;
-    }) || null;
-}
-
-function updateHomeYouTubeSaveButton(button, video) {
-    if (!button) return;
-    var videoId = String(video && video.video_id || '').trim();
-    var saved = !!findYouTubeVideoCollectionItem(videoId);
-    button.classList.toggle('saved', saved);
-    button.setAttribute('aria-pressed', saved ? 'true' : 'false');
-    button.setAttribute('aria-label', saved
-        ? (fxLanguage === 'en' ? 'Saved in Collection' : 'Уже в Коллекции')
-        : (fxLanguage === 'en' ? 'Add to Collection' : 'Добавить в Коллекцию'));
-    button.title = saved
-        ? (fxLanguage === 'en' ? 'Saved in Collection' : 'Уже в Коллекции')
-        : (fxLanguage === 'en' ? 'Add to Collection' : 'Добавить в Коллекцию');
-    button.innerHTML = saved
-        ? '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h5v13H4zM10 3.5h5v15h-5zM16 7h4v11h-4z"/><path d="m7.5 11.5 2 2 4-4"/></svg>'
-        : '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h5v13H4zM10 3.5h5v15h-5zM16 7h4v11h-4z"/><path d="M2.5 20.5h19"/></svg>';
-}
-
-function saveYouTubeVideoToCollection(video) {
-    if (!video || !/^[A-Za-z0-9_-]{11}$/.test(String(video.video_id || ''))) return null;
-    var videoId = String(video.video_id);
-    var existing = findYouTubeVideoCollectionItem(videoId);
-    if (existing) return existing;
-
-    var now = Date.now();
-    var videoUrl = String(video.video_url || ('https://www.youtube.com/watch?v=' + videoId));
-    if (!/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(videoUrl)) {
-        videoUrl = 'https://www.youtube.com/watch?v=' + videoId;
-    }
-    var item = {
-        id: 'youtube_video_' + videoId,
-        type: 'note',
-        collectionType: 'youtube_video',
-        title: String(video.title || (fxLanguage === 'en' ? 'YouTube video' : 'Видео YouTube')).slice(0, 300),
-        status: 'plan',
-        score: '',
-        artist: String(video.channel_title || 'YouTube').slice(0, 200),
-        pl: 'notes',
-        url: videoUrl,
-        sources: [{ url: videoUrl, provider: 'youtube' }],
-        cover: String(video.thumbnail_url || ''),
-        review: String(video.description || '').slice(0, 500),
-        sourceProvider: 'youtube',
-        visibility: 'private',
-        youtubeVideoId: videoId,
-        youtubeChannelId: String(video.channel_id || ''),
-        youtubeChannelTitle: String(video.channel_title || 'YouTube').slice(0, 200),
-        youtubeVideoDescription: String(video.description || '').slice(0, 500),
-        youtubeVideoPublishedAt: String(video.published_at || '').slice(0, 40),
-        createdAt: now,
-        updatedAt: now
-    };
-
-    savedTracks.unshift(item);
-    saveCloudTracks();
-    scheduleServerBackup();
-    tracks = tgMediaTracks.concat(myMusic, savedTracks);
-    renderCollectionCategoryCards();
-    return item;
-}
-
 function openHomeYouTubeChannels() {
     switchTab('notes');
     setCollectionFilter('youtube_channel');
@@ -1626,14 +1556,11 @@ function renderHomeYouTubeVideos(options) {
         );
     } else {
         visible.forEach(function(video) {
-            var card = document.createElement('article');
+            var card = document.createElement('a');
             card.className = 'home-video-card';
-
-            var link = document.createElement('a');
-            link.className = 'home-video-card-link';
-            link.href = video.video_url || ('https://www.youtube.com/watch?v=' + encodeURIComponent(video.video_id || ''));
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
+            card.href = video.video_url || ('https://www.youtube.com/watch?v=' + encodeURIComponent(video.video_id || ''));
+            card.target = '_blank';
+            card.rel = 'noopener noreferrer';
 
             var image = document.createElement('img');
             image.loading = 'lazy';
@@ -1657,20 +1584,7 @@ function renderHomeYouTubeVideos(options) {
                 }
             }
             meta.textContent = [video.channel_title, dateLabel].filter(Boolean).join(' · ');
-            link.append(image, title, meta);
-
-            var saveButton = document.createElement('button');
-            saveButton.type = 'button';
-            saveButton.className = 'home-video-save';
-            saveButton.addEventListener('click', function(event) {
-                event.preventDefault();
-                event.stopPropagation();
-                saveYouTubeVideoToCollection(video);
-                updateHomeYouTubeSaveButton(saveButton, video);
-            });
-            updateHomeYouTubeSaveButton(saveButton, video);
-
-            card.append(link, saveButton);
+            card.append(image, title, meta);
             box.appendChild(card);
         });
     }
@@ -2288,7 +2202,7 @@ function closeVideoModal() { document.getElementById('video-modal').style.displa
 
 function onNoteNameInput(input) {
     var kind = document.getElementById('note-kind');
-    if (kind && (kind.value === 'youtube_channel' || kind.value === 'youtube_video')) return;
+    if (kind && kind.value === 'youtube_channel') return;
     searchCatalog(input ? input.value : '');
 }
 
@@ -2296,8 +2210,6 @@ function updateNoteKindControls() {
     var kindEl = document.getElementById('note-kind');
     if (!kindEl) return;
     var isChannel = kindEl.value === 'youtube_channel';
-    var isVideo = kindEl.value === 'youtube_video';
-    kindEl.disabled = isVideo && !!document.getElementById('note-edit-id').value;
     var name = document.getElementById('note-name');
     var link = document.getElementById('note-link');
     var linkLabel = document.getElementById('note-link-label');
@@ -2312,9 +2224,7 @@ function updateNoteKindControls() {
 
     if (name) name.placeholder = isChannel
         ? (fxLanguage === 'en' ? 'Channel name (filled automatically)' : 'Название канала (заполнится автоматически)')
-        : (isVideo
-            ? (fxLanguage === 'en' ? 'Video title' : 'Название видео')
-            : (fxLanguage === 'en' ? 'Enter artist or album to search…' : 'Введи артиста или альбом для поиска...'));
+        : (fxLanguage === 'en' ? 'Enter artist or album to search…' : 'Введи артиста или альбом для поиска...');
     if (link) link.placeholder = isChannel
         ? (fxLanguage === 'en' ? 'https://www.youtube.com/@channel or @channel' : 'https://www.youtube.com/@channel или @channel')
         : (fxLanguage === 'en' ? 'Spotify, VK, YouTube or other service link' : 'Ссылка на Spotify, VK, YouTube и другие сервисы');
@@ -2322,45 +2232,15 @@ function updateNoteKindControls() {
         ? (fxLanguage === 'en' ? 'YouTube channel link or @handle' : 'Ссылка на YouTube-канал или @handle')
         : (fxLanguage === 'en' ? 'External link' : 'Ссылка на Spotify, VK, YouTube и другие сервисы');
     if (resolveButton) resolveButton.style.display = isChannel ? 'block' : 'none';
-    if (apiResults) apiResults.style.display = (isChannel || isVideo) ? 'none' : apiResults.style.display;
+    if (apiResults) apiResults.style.display = isChannel ? 'none' : apiResults.style.display;
     if (statusWrap) statusWrap.style.display = isChannel ? 'none' : 'flex';
-    var score = document.getElementById('note-score');
-    if (score) score.style.display = isVideo ? 'none' : '';
-    if (tag) tag.style.display = (isChannel || isVideo) ? 'none' : '';
-    if (review) {
-        review.style.display = isChannel ? 'none' : '';
-        review.placeholder = isVideo
-            ? (fxLanguage === 'en' ? 'Video description (optional)' : 'Описание видео (необязательно)')
-            : (fxLanguage === 'en' ? 'Write your review of this release…' : 'Напиши свою рецензию на этот релиз...');
-    }
-    if (link) link.style.display = isVideo ? 'none' : '';
-    if (linkLabel) linkLabel.style.display = isVideo ? 'none' : 'block';
-    var sourcePreview = document.getElementById('note-source-preview');
-    if (sourcePreview && (isChannel || isVideo)) sourcePreview.style.display = 'none';
-    if (quickTools) quickTools.style.display = (isChannel || isVideo) ? 'none' : 'flex';
-    if (extras) extras.style.display = (isChannel || isVideo) ? 'none' : '';
-    if (addSource) addSource.style.display = (isChannel || isVideo) ? 'none' : '';
-    var statusSelect = document.getElementById('note-status');
-    if (statusSelect) {
-        var listening = statusSelect.querySelector('option[value="listen"]');
-        var finished = statusSelect.querySelector('option[value="done"]');
-        if (listening) listening.textContent = isVideo
-            ? (fxLanguage === 'en' ? '▶ Watching' : '▶ Смотрю')
-            : (fxLanguage === 'en' ? '🎧 Listening' : '🎧 Слушаю');
-        if (finished) finished.textContent = isVideo
-            ? (fxLanguage === 'en' ? '✅ Watched' : '✅ Просмотрено')
-            : (fxLanguage === 'en' ? '✅ Played' : '✅ Прослушано');
-    }
+    if (tag) tag.style.display = isChannel ? 'none' : '';
+    if (review) review.style.display = isChannel ? 'none' : '';
+    if (quickTools) quickTools.style.display = isChannel ? 'none' : 'flex';
+    if (extras) extras.style.display = isChannel ? 'none' : '';
+    if (addSource) addSource.style.display = isChannel ? 'none' : '';
     updateNoteSourceControls();
     updateNoteSourcePreview();
-    if (isVideo) {
-        if (link) link.style.display = 'none';
-        if (linkLabel) linkLabel.style.display = 'none';
-        if (sourcePreview) sourcePreview.style.display = 'none';
-        if (quickTools) quickTools.style.display = 'none';
-        if (extras) extras.style.display = 'none';
-        if (addSource) addSource.style.display = 'none';
-    }
 }
 
 function resolveYouTubeChannelFromForm() {
@@ -2439,12 +2319,6 @@ function setNoteCoverUrl(value) {
 }
 
 function openNoteModal() {
-    if (collectionFilter === 'youtube_video') {
-        alert(fxLanguage === 'en'
-            ? 'Save videos from the New videos section on Home.'
-            : 'Добавляй видео через кнопку Коллекции в блоке «Новые видео» на Главной.');
-        return;
-    }
     document.getElementById('note-modal-title').innerText = fxLanguage === 'en' ? 'New card' : 'Новая карточка';
     document.getElementById('note-edit-id').value = '';
     document.getElementById('note-name').value = '';
@@ -2514,7 +2388,6 @@ function saveNote() {
     var cover = String((coverInput && coverInput.value) || document.getElementById('note-cover').value || '').trim();
     var review = document.getElementById('note-review').value.trim();
     var isYouTubeChannel = collectionType === 'youtube_channel';
-    var isYouTubeVideo = collectionType === 'youtube_video';
     var sourceInfo = sourceEntries.length ? getCollectionSourceInfo(sourceEntries[0].url, sourceEntries[0].provider) : null;
 
     if (!name) {
@@ -2532,24 +2405,6 @@ function saveNote() {
             ? 'Every source must be an HTTPS link.'
             : 'Каждый источник должен быть HTTPS-ссылкой.');
         return;
-    }
-
-    if (isYouTubeVideo) {
-        var existingVideo = editId ? savedTracks.find(function(item) {
-            return item && String(item.id) === String(editId) &&
-                item.collectionType === 'youtube_video' &&
-                /^[A-Za-z0-9_-]{11}$/.test(String(item.youtubeVideoId || ''));
-        }) : null;
-        if (!existingVideo) {
-            alert(fxLanguage === 'en'
-                ? 'Save a video from the New videos section on Home first.'
-                : 'Сначала сохрани видео из блока «Новые видео» на Главной.');
-            return;
-        }
-        sourceEntries = getCollectionSourceEntries(existingVideo);
-        link = existingVideo.url || link;
-        cover = existingVideo.cover || cover;
-        sourceInfo = getCollectionSourceInfo(link, 'youtube');
     }
 
     if (isYouTubeChannel) {
@@ -2617,8 +2472,6 @@ function saveNote() {
                 t.youtubeChannelId = youtubeChannelId;
                 t.youtubeHandle = youtubeHandle;
                 t.youtubeDescription = youtubeDescription;
-            } else if (isYouTubeVideo) {
-                t.youtubeVideoDescription = review;
             } else {
                 delete t.youtubeChannelId;
                 delete t.youtubeHandle;
@@ -2888,24 +2741,17 @@ function renderCollectionCategoryCards() {
     });
     var channelButton = document.getElementById('collection-channels-shortcut');
     var channelCount = document.getElementById('collection-channel-count');
-    var videoButton = document.getElementById('collection-videos-shortcut');
-    var videoCount = document.getElementById('collection-video-count');
-    var channelTotal = savedTracks.filter(function(item) {
+    var count = savedTracks.filter(function(item) {
         return item && item.type === 'note' && item.collectionType === 'youtube_channel';
     }).length;
-    var videoTotal = savedTracks.filter(function(item) {
-        return item && item.type === 'note' && item.collectionType === 'youtube_video';
-    }).length;
     if (channelButton) channelButton.classList.toggle('active', collectionFilter === 'youtube_channel');
-    if (channelCount) channelCount.textContent = channelTotal ? '(' + channelTotal + ')' : '';
-    if (videoButton) videoButton.classList.toggle('active', collectionFilter === 'youtube_video');
-    if (videoCount) videoCount.textContent = videoTotal ? '(' + videoTotal + ')' : '';
+    if (channelCount) channelCount.textContent = count ? '(' + count + ')' : '';
 }
 
 function setCollectionFilter(type) {
-    if (['artist', 'album', 'single', 'playlist', 'youtube_channel', 'youtube_video'].indexOf(type) === -1) return;
+    if (['artist', 'album', 'single', 'playlist', 'youtube_channel'].indexOf(type) === -1) return;
     collectionFilter = type;
-    if (type === 'youtube_channel' || type === 'youtube_video') noteFilter = 'all';
+    if (type === 'youtube_channel') noteFilter = 'all';
     renderCollectionCategoryCards();
     renderNotesList();
 }
@@ -2921,59 +2767,18 @@ function renderCollectionPlaylists(box, query) {
     box.appendChild(placeholder);
 }
 
-function getCollectionStatusPresentation(status, isVideo) {
-    var key = status || 'plan';
-    var base = statusMap[key] || statusMap.plan;
-    if (!isVideo) return base;
-    var labels = {
-        plan: fxLanguage === 'en' ? '📋 Planned' : '📋 В планах',
-        listen: fxLanguage === 'en' ? '▶ Watching' : '▶ Смотрю',
-        done: fxLanguage === 'en' ? '✅ Watched' : '✅ Просмотрено',
-        fav: fxLanguage === 'en' ? '⭐ Favorites' : '⭐ Любимое',
-        drop: fxLanguage === 'en' ? '🗑 Dropped' : '🗑 Брошено'
-    };
-    return { label: labels[key] || labels.plan, color: base.color };
-}
-
 function renderNotesList() {
     var box = document.getElementById('notes-list');
     if (!box) return;
     box.innerHTML = '';
     renderCollectionCategoryCards();
-
     var filters = document.getElementById('collection-note-filters');
     var queryInput = document.getElementById('search-input');
     var q = queryInput ? queryInput.value.toLowerCase().trim() : '';
-    var isVideoCollection = collectionFilter === 'youtube_video';
     if (filters) filters.style.display = collectionFilter === 'youtube_channel' ? 'none' : 'flex';
-
-    var filterLabels = isVideoCollection
-        ? {
-            all: fxLanguage === 'en' ? 'All' : 'Все',
-            plan: fxLanguage === 'en' ? '📋 Planned' : '📋 В планах',
-            listen: fxLanguage === 'en' ? '▶ Watching' : '▶ Смотрю',
-            fav: fxLanguage === 'en' ? '⭐ Favorites' : '⭐ Любимое',
-            done: fxLanguage === 'en' ? '✅ Watched' : '✅ Просмотрено',
-            drop: fxLanguage === 'en' ? '🗑 Dropped' : '🗑 Брошено'
-        }
-        : {
-            all: fxLanguage === 'en' ? 'All' : 'Все',
-            plan: fxLanguage === 'en' ? '📋 Planned' : '📋 В планах',
-            listen: fxLanguage === 'en' ? '🎧 Listening' : '🎧 Слушаю',
-            fav: fxLanguage === 'en' ? '⭐ Favorites' : '⭐ Любимое',
-            done: fxLanguage === 'en' ? '✅ Played' : '✅ Прослушано',
-            drop: fxLanguage === 'en' ? '🗑 Dropped' : '🗑 Брошено'
-        };
-    document.querySelectorAll('#note-pills .pill').forEach(function(button) {
-        var key = button.getAttribute('data-note-filter') || 'all';
-        button.textContent = filterLabels[key] || filterLabels.all;
-        button.classList.toggle('active', key === noteFilter);
-    });
-
     box.classList.toggle('grid-view', noteGrid);
     var viewButton = document.getElementById('view-btn');
     if (viewButton) viewButton.innerText = noteGrid ? '☰' : '⊞';
-
     var notes = savedTracks.filter(function(x) {
         if (!x || x.type !== 'note') return false;
         var kind = x.collectionType || 'artist';
@@ -2983,18 +2788,15 @@ function renderNotesList() {
         if (collectionFilter !== 'youtube_channel' && noteFilter !== 'all' && st !== noteFilter) return false;
         if (q && cleanName(x.title).toLowerCase().indexOf(q) === -1 &&
             (!x.artist || String(x.artist).toLowerCase().indexOf(q) === -1) &&
-            (!x.youtubeHandle || String(x.youtubeHandle).toLowerCase().indexOf(q) === -1) &&
-            (!x.youtubeChannelTitle || String(x.youtubeChannelTitle).toLowerCase().indexOf(q) === -1)) return false;
+            (!x.youtubeHandle || String(x.youtubeHandle).toLowerCase().indexOf(q) === -1)) return false;
         return true;
     });
-
     notes.forEach(function(x) {
         var isYouTubeChannel = x.collectionType === 'youtube_channel';
-        var isYouTubeVideo = x.collectionType === 'youtube_video';
         var stKey = x.status || (x.done ? 'done' : 'plan');
         var stObj = isYouTubeChannel
             ? { label: fxLanguage === 'en' ? 'Following on YouTube' : 'YouTube · Отслеживается', color: '#ff0033' }
-            : getCollectionStatusPresentation(stKey, isYouTubeVideo);
+            : (statusMap[stKey] || statusMap.plan);
         var isPlaylistCard = x.collectionType === 'playlist' || x.collectionType === 'external_album';
         var sourceEntries = getCollectionSourceEntries(x);
         var sourceInfos = sourceEntries.map(function(entry) {
@@ -3007,7 +2809,6 @@ function renderNotesList() {
 
         var d = document.createElement('div');
         d.className = 'track-item';
-        if (isYouTubeVideo) d.classList.add('youtube-video-collection-item');
         d.style.borderLeft = '4px solid ' + stObj.color;
 
         var img = document.createElement('img');
@@ -3024,17 +2825,14 @@ function renderNotesList() {
         top.textContent = cleanName(x.title) + (x.score ? '  ★ ' + x.score + '/10' : '');
         var sub = document.createElement('div');
         sub.style.cssText = 'font-size:12px; color:var(--text-sub);';
-        if (isYouTubeChannel) {
-            sub.textContent = fxLanguage === 'en' ? 'YouTube channel · Following' : 'YouTube-канал · Отслеживается';
-        } else if (isYouTubeVideo) {
-            sub.textContent = stObj.label + (x.youtubeChannelTitle || x.artist ? ' • ' + (x.youtubeChannelTitle || x.artist) : '');
-        } else {
-            sub.textContent = stObj.label + (x.artist ? ' • ' + x.artist : '') +
+        sub.textContent = isYouTubeChannel
+            ? (fxLanguage === 'en' ? 'YouTube channel · Following' : 'YouTube-канал · Отслеживается')
+            : stObj.label + (x.artist ? ' • ' + x.artist : '') +
                 (isPlaylistCard && sourceNames.length ? ' • ' + sourceNames.join(' + ') : '');
-        }
-        info.append(top, sub);
+        info.appendChild(top);
+        info.appendChild(sub);
 
-        var linksToRender = (isPlaylistCard || isYouTubeChannel || isYouTubeVideo) ? sourceEntries : sourceEntries.slice(0, 1);
+        var linksToRender = (isPlaylistCard || isYouTubeChannel) ? sourceEntries : sourceEntries.slice(0, 1);
         if (linksToRender.length) {
             linksToRender.forEach(function(entry) {
                 var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
@@ -3046,10 +2844,8 @@ function renderNotesList() {
                 sourceLink.style.setProperty('--source-color', sourceInfo ? sourceInfo.color : 'var(--accent)');
                 sourceLink.textContent = isYouTubeChannel
                     ? (fxLanguage === 'en' ? 'Open YouTube channel' : 'Открыть YouTube-канал')
-                    : (isYouTubeVideo
-                        ? (fxLanguage === 'en' ? 'Open on YouTube' : 'Открыть на YouTube')
-                        : (fxLanguage === 'en' ? 'Open ' : 'Открыть ') +
-                            (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'source' : 'источник')));
+                    : (fxLanguage === 'en' ? 'Open ' : 'Открыть ') +
+                        (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'source' : 'источник'));
                 var arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
                 arrow.setAttribute('viewBox', '0 0 24 24');
                 arrow.setAttribute('aria-hidden', 'true');
@@ -3059,60 +2855,40 @@ function renderNotesList() {
                 info.appendChild(sourceLink);
             });
         }
-
         d.appendChild(info);
         d.onclick = function() { openReleaseDetails(x.id); };
         box.appendChild(d);
     });
-
-    if (!notes.length && (collectionFilter === 'youtube_channel' || collectionFilter === 'youtube_video')) {
+    if (!notes.length && collectionFilter === 'youtube_channel') {
         var empty = document.createElement('div');
         empty.className = 'home-empty-state';
         empty.style.marginTop = '8px';
         var emptyIcon = document.createElement('div');
         emptyIcon.className = 'home-empty-icon';
-        emptyIcon.textContent = collectionFilter === 'youtube_video' ? '▣' : '▷';
+        emptyIcon.textContent = '▷';
         var emptyCopy = document.createElement('div');
         emptyCopy.className = 'home-empty-copy';
         var emptyTitle = document.createElement('div');
         emptyTitle.className = 'home-empty-title';
-        emptyTitle.textContent = collectionFilter === 'youtube_video'
-            ? (fxLanguage === 'en' ? 'No saved videos yet' : 'Пока нет сохранённых видео')
-            : (fxLanguage === 'en' ? 'No followed YouTube channels yet' : 'Пока нет отслеживаемых каналов');
+        emptyTitle.textContent = fxLanguage === 'en' ? 'No followed YouTube channels yet' : 'Пока нет отслеживаемых каналов';
         var emptyDescription = document.createElement('div');
         emptyDescription.className = 'home-empty-description';
-        emptyDescription.textContent = collectionFilter === 'youtube_video'
-            ? (fxLanguage === 'en'
-                ? 'Save a video from the New videos section on Home. It will stay here while you change its status.'
-                : 'Сохраняй видео из блока «Новые видео» на Главной. Оно останется здесь, даже когда ты поменяешь его статус.')
-            : (fxLanguage === 'en'
-                ? 'Add a channel to see its newest public videos on Home.'
-                : 'Добавь канал, чтобы видеть его новые публичные видео на Главной.');
+        emptyDescription.textContent = fxLanguage === 'en'
+            ? 'Add a channel to see its newest public videos on Home.'
+            : 'Добавь канал, чтобы видеть его новые публичные видео на Главной.';
         emptyCopy.append(emptyTitle, emptyDescription);
         empty.append(emptyIcon, emptyCopy);
         box.appendChild(empty);
-        if (collectionFilter === 'youtube_channel') {
-            var addButton = document.createElement('button');
-            addButton.type = 'button';
-            addButton.className = 'home-shortcut';
-            addButton.style.marginTop = '9px';
-            addButton.textContent = fxLanguage === 'en' ? '＋ Add YouTube channel' : '＋ Добавить YouTube-канал';
-            addButton.addEventListener('click', openNoteModal);
-            box.appendChild(addButton);
-        } else {
-            var homeButton = document.createElement('button');
-            homeButton.type = 'button';
-            homeButton.className = 'home-shortcut';
-            homeButton.style.marginTop = '9px';
-            homeButton.textContent = fxLanguage === 'en' ? 'Open New videos' : 'Открыть Новые видео';
-            homeButton.addEventListener('click', function() { switchTab('home'); });
-            box.appendChild(homeButton);
-        }
+        var addButton = document.createElement('button');
+        addButton.type = 'button';
+        addButton.className = 'home-shortcut';
+        addButton.style.marginTop = '9px';
+        addButton.textContent = fxLanguage === 'en' ? '＋ Add YouTube channel' : '＋ Добавить YouTube-канал';
+        addButton.addEventListener('click', openNoteModal);
+        box.appendChild(addButton);
     }
-
     applyLanguage(fxLanguage);
 }
-
 
 function loadTrackDurationCache() {
     try {
@@ -5903,8 +5679,7 @@ function openReleaseDetails(id) {
         single: 'Сингл',
         external_album: 'Плейлист',
         playlist: 'Плейлист',
-        youtube_channel: fxLanguage === 'en' ? 'YouTube channel' : 'YouTube-канал',
-        youtube_video: fxLanguage === 'en' ? 'YouTube video' : 'Видео YouTube'
+        youtube_channel: fxLanguage === 'en' ? 'YouTube channel' : 'YouTube-канал'
     };
     var releaseTypeEl = document.getElementById('rel-type');
     if (releaseTypeEl) releaseTypeEl.textContent = releaseTypeLabels[item.collectionType || 'album'] || 'Альбом';
@@ -5912,13 +5687,12 @@ function openReleaseDetails(id) {
     document.getElementById('rel-cover').src = item.cover || defaultCover;
     document.getElementById('rel-title').textContent = cleanName(item.title);
     var isYouTubeChannel = item.collectionType === 'youtube_channel';
-    var isYouTubeVideo = item.collectionType === 'youtube_video';
     document.getElementById('rel-artist').textContent = isYouTubeChannel
         ? (item.youtubeHandle || 'YouTube')
-        : (isYouTubeVideo ? (item.youtubeChannelTitle || item.artist || 'YouTube') : (item.artist || 'Жанр не указан'));
+        : (item.artist || 'Жанр не указан');
     document.getElementById('rel-genre').textContent = isYouTubeChannel
         ? (item.youtubeDescription || '')
-        : (isYouTubeVideo ? (item.youtubeVideoPublishedAt || '') : (item.tags || ''));
+        : (item.tags || '');
     
     var scoreEl = document.getElementById('rel-score');
     if (isYouTubeChannel) {
@@ -5934,11 +5708,10 @@ function openReleaseDetails(id) {
     
     var stKey = item.status || (item.done ? 'done' : 'plan');
     var stObj = statusMap[stKey] || statusMap.plan;
-    var displayStatus = getCollectionStatusPresentation(stKey, isYouTubeVideo);
     document.getElementById('rel-status').textContent = isYouTubeChannel
         ? (fxLanguage === 'en' ? 'New videos appear on Home' : 'Новые видео появляются на Главной')
-        : displayStatus.label;
-    document.getElementById('rel-status').style.color = isYouTubeChannel ? '#ff0033' : displayStatus.color;
+        : stObj.label;
+    document.getElementById('rel-status').style.color = isYouTubeChannel ? '#ff0033' : stObj.color;
     
     var reviewEl = document.getElementById('rel-review');
     if (isYouTubeChannel) {
@@ -5947,10 +5720,6 @@ function openReleaseDetails(id) {
             : 'Последние публичные видео этого канала появляются в блоке «Новые видео» на Главной.';
         reviewEl.style.fontStyle = 'normal';
         reviewEl.style.color = 'var(--text-sub)';
-    } else if (isYouTubeVideo && (item.youtubeVideoDescription || item.review)) {
-        reviewEl.textContent = item.youtubeVideoDescription || item.review;
-        reviewEl.style.fontStyle = 'normal';
-        reviewEl.style.color = 'var(--text-main)';
     } else if (item.review) {
         reviewEl.textContent = item.review;
         reviewEl.style.fontStyle = 'normal';
@@ -5976,13 +5745,11 @@ function openReleaseDetails(id) {
     var linksTitle = document.getElementById('rel-links-title');
     if (linksTitle) linksTitle.textContent = isYouTubeChannel
         ? (fxLanguage === 'en' ? 'YOUTUBE CHANNEL:' : 'YOUTUBE-КАНАЛ:')
-        : (isYouTubeVideo
-            ? (fxLanguage === 'en' ? 'YOUTUBE VIDEO:' : 'ВИДЕО YOUTUBE:')
-            : (isPlaylistCard && sourceEntries.length
-                ? (fxLanguage === 'en' ? 'SOURCES:' : 'ИСТОЧНИКИ:')
-                : (fxLanguage === 'en' ? 'LISTEN ON:' : 'СЛУШАТЬ НА:')));
+        : (isPlaylistCard && sourceEntries.length
+            ? (fxLanguage === 'en' ? 'SOURCES:' : 'ИСТОЧНИКИ:')
+            : (fxLanguage === 'en' ? 'LISTEN ON:' : 'СЛУШАТЬ НА:'));
 
-    if ((isPlaylistCard || isYouTubeChannel || isYouTubeVideo) && sourceEntries.length) {
+    if ((isPlaylistCard || isYouTubeChannel) && sourceEntries.length) {
         sourceEntries.forEach(function(entry) {
             var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
             var sourceLink = document.createElement('a');
@@ -5990,10 +5757,8 @@ function openReleaseDetails(id) {
             sourceLink.target = '_blank';
             sourceLink.rel = 'noopener noreferrer';
             sourceLink.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; box-sizing:border-box; padding:11px 13px; margin-bottom:7px; border-radius:10px; text-decoration:none; color:var(--text-main); font-size:13px; font-weight:700; background:var(--bg-card); border:1px solid ' + (sourceInfo ? sourceInfo.color : 'var(--border)') + '; border-left:4px solid ' + (sourceInfo ? sourceInfo.color : 'var(--accent)') + ';';
-            sourceLink.textContent = isYouTubeVideo
-                ? (fxLanguage === 'en' ? 'Open on YouTube' : 'Открыть на YouTube')
-                : (fxLanguage === 'en' ? 'Open on ' : 'Открыть на ') +
-                    (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'external service' : 'внешнем сервисе'));
+            sourceLink.textContent = (fxLanguage === 'en' ? 'Open on ' : 'Открыть на ') +
+                (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'external service' : 'внешнем сервисе'));
             var sourceArrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             sourceArrow.setAttribute('viewBox', '0 0 24 24');
             sourceArrow.setAttribute('width', '17');
