@@ -1698,8 +1698,8 @@ function renderHomeYouTubeVideos(options) {
         addEmpty(
             fxLanguage === 'en' ? 'Follow YouTube channels' : 'Добавь любимые YouTube-каналы',
             fxLanguage === 'en'
-                ? 'The newest two videos will appear here. Add a channel to your Collection.'
-                : 'Здесь будут две последние публикации каналов, которые ты добавишь в Коллекцию.',
+                ? 'New uploads from your followed channels will appear here. Add a channel to your Collection.'
+                : 'Здесь будут появляться новые публикации каналов, которые ты добавишь в Коллекцию.',
             true
         );
     } else if (!items.length) {
