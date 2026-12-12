@@ -4173,6 +4173,7 @@ function fxRenderReleaseCollectionAction(parent, release) {
         var result = fxSaveCatalogReleaseToCollection(release);
         if (!result || !result.item) return;
         updateState({ item: result.item, linked: true, sourceMatch: false });
+        renderPersonalCollectionEntry();
     });
 
     wrap.append(button, hint);
@@ -5891,7 +5892,7 @@ function fxProfileAvatarProxyUrl(fxId) {
 function fxSetSocialAvatar(image, avatarUrl, fxId) {
     if (!image) return;
     var proxyUrl = fxProfileAvatarProxyUrl(fxId);
-    var triedProxy = false;
+    var triedProxy = !proxyUrl || String(avatarUrl || '') === proxyUrl;
     image.onerror = function() {
         if (proxyUrl && !triedProxy) {
             triedProxy = true;
@@ -6698,6 +6699,8 @@ function fxLoadPublicPlaylist(ownerId, playlistId) {
     fxAccountSocialState.publicProfileId = String(ownerId || '').toUpperCase();
     fxAccountSocialState.publicOwnerId = fxAccountSocialState.publicProfileId;
     fxAccountSocialState.publicPlaylistId = String(playlistId || '');
+    fxAccountSocialState.publicPlaylistData = null;
+    fxUpdatePublicPlaylistImportButton();
     fxShowAccountPublicShell();
     var backButton = document.getElementById('fx-public-back-to-friends');
     if (backButton) backButton.style.display = 'none';
