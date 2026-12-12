@@ -181,6 +181,11 @@ def _attach_confirmed_artist_profile(
         item for item in (profile.get("genres") or [])
         if isinstance(item, dict) and str(item.get("name") or "").strip()
     ][:12]
+    # Reassign the primary marker deterministically when provider tag order changes.
+    conn.execute(
+        "UPDATE artist_genres SET is_primary=0 WHERE artist_id=?",
+        (int(artist_id),),
+    )
     for position, item in enumerate(genres):
         name = str(item.get("name") or "").strip()[:120]
         normalized = normalize_tag_text(name)
@@ -210,6 +215,7 @@ def _attach_confirmed_artist_profile(
                (artist_id, genre_id, is_primary, confidence, source_note)
                VALUES (?, ?, ?, ?, 'MusicBrainz community genre/tag')
                ON CONFLICT(artist_id, genre_id) DO UPDATE SET
+                   is_primary=excluded.is_primary,
                    confidence=MAX(COALESCE(artist_genres.confidence,0), excluded.confidence),
                    source_note=excluded.source_note""",
             (int(artist_id), genre_id, 1 if position == 0 else 0, confidence),
