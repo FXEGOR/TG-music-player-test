@@ -1617,69 +1617,102 @@ function fxBindHomeHorizontalScroll(box) {
     if (!box || box.dataset.fxHorizontalScrollBound === '1') return;
     box.dataset.fxHorizontalScrollBound = '1';
 
-    box.addEventListener('wheel', function(event) {
-        if (box.scrollWidth <= box.clientWidth) return;
-        if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-            event.preventDefault();
-            box.scrollLeft += event.deltaY;
-        }
-    }, { passive: false });
-
-    var mouseDown = false;
-    var dragStarted = false;
+    var pointerDown = false;
+    var dragging = false;
+    var activePointerId = null;
     var startX = 0;
     var startScrollLeft = 0;
     var suppressNextClick = false;
+    var clickTimer = null;
 
-    box.addEventListener('mousedown', function(event) {
-        if (event.button !== 0 || box.scrollWidth <= box.clientWidth) return;
-        mouseDown = true;
-        dragStarted = false;
+    // Mouse wheel / track wheel: translate vertical wheel movement into horizontal scrolling.
+    box.addEventListener('wheel', function(event) {
+        if (event.ctrlKey || box.scrollWidth <= box.clientWidth + 1) return;
+
+        var delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+        if (!delta) return;
+        if (event.deltaMode === 1) delta *= 16;
+        else if (event.deltaMode === 2) delta *= Math.max(1, box.clientWidth);
+
+        event.preventDefault();
+        box.scrollLeft += delta;
+    }, { passive: false, capture: true });
+
+    function finishPointerDrag() {
+        if (!pointerDown) return;
+        var wasDragging = dragging;
+        pointerDown = false;
+        dragging = false;
+
+        if (activePointerId !== null && box.hasPointerCapture && box.hasPointerCapture(activePointerId)) {
+            try { box.releasePointerCapture(activePointerId); } catch (error) {}
+        }
+        activePointerId = null;
+        box.classList.remove('fx-home-mouse-dragging');
+
+        if (wasDragging) {
+            suppressNextClick = true;
+            if (clickTimer !== null) window.clearTimeout(clickTimer);
+            clickTimer = window.setTimeout(function() {
+                suppressNextClick = false;
+                clickTimer = null;
+            }, 350);
+        }
+    }
+
+    // Pointer capture keeps mouse movement attached to the list even when the pointer
+    // crosses a card link or leaves the visible edge of the carousel.
+    box.addEventListener('pointerdown', function(event) {
+        if (event.pointerType !== 'mouse' || event.button !== 0) return;
+        if (box.scrollWidth <= box.clientWidth + 1) return;
+
+        pointerDown = true;
+        dragging = false;
+        activePointerId = event.pointerId;
         startX = event.clientX;
         startScrollLeft = box.scrollLeft;
+
+        if (box.setPointerCapture) {
+            try { box.setPointerCapture(event.pointerId); } catch (error) {}
+        }
     });
 
-    document.addEventListener('mousemove', function(event) {
-        if (!mouseDown) return;
+    box.addEventListener('pointermove', function(event) {
+        if (!pointerDown || event.pointerId !== activePointerId) return;
         var deltaX = event.clientX - startX;
-        if (!dragStarted && Math.abs(deltaX) < 5) return;
 
-        if (!dragStarted) {
-            dragStarted = true;
+        if (!dragging && Math.abs(deltaX) < 4) return;
+        if (!dragging) {
+            dragging = true;
             box.classList.add('fx-home-mouse-dragging');
-            if (document.body) document.body.classList.add('fx-home-mouse-dragging');
         }
 
         box.scrollLeft = startScrollLeft - deltaX;
         event.preventDefault();
     });
 
-    document.addEventListener('mouseup', function() {
-        if (!mouseDown) return;
-        mouseDown = false;
-
-        if (dragStarted) {
-            suppressNextClick = true;
-            box.classList.remove('fx-home-mouse-dragging');
-            if (document.body) document.body.classList.remove('fx-home-mouse-dragging');
-            window.setTimeout(function() {
-                suppressNextClick = false;
-            }, 300);
-        }
-        dragStarted = false;
+    box.addEventListener('pointerup', function(event) {
+        if (event.pointerId === activePointerId) finishPointerDrag();
     });
+    box.addEventListener('pointercancel', finishPointerDrag);
+    box.addEventListener('lostpointercapture', finishPointerDrag);
 
     box.addEventListener('click', function(event) {
         if (!suppressNextClick) return;
         suppressNextClick = false;
+        if (clickTimer !== null) {
+            window.clearTimeout(clickTimer);
+            clickTimer = null;
+        }
         event.preventDefault();
         event.stopPropagation();
         if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
     }, true);
 
+    // Prevent the browser's native link/image drag from stealing the pointer gesture.
     box.addEventListener('dragstart', function(event) {
         event.preventDefault();
-    });
+    }, true);
 }
 
 function renderHomeYouTubeVideos(options) {
@@ -5693,15 +5726,15 @@ function refreshFxBuildRevision() {
     fxBuildRevisionState.loading = true;
     target.textContent = fxLanguage === 'en' ? 'checking…' : 'проверяем…';
 
-    fetch('https://api.github.com/repos/FXEGOR/TG-music-player-test/commits?path=app.js&per_page=1', {
+    fetch('https://api.github.com/repos/FXEGOR/TG-music-player-test/commits/main', {
         method: 'GET',
         headers: { 'Accept': 'application/vnd.github+json' },
         cache: 'no-store'
     }).then(function(response) {
         if (!response.ok) throw new Error('GITHUB_API_' + response.status);
         return response.json();
-    }).then(function(items) {
-        var sha = Array.isArray(items) && items[0] && String(items[0].sha || '') || '';
+    }).then(function(commit) {
+        var sha = commit && String(commit.sha || '') || '';
         if (!/^[a-f0-9]{40}$/i.test(sha)) throw new Error('REVISION_NOT_FOUND');
         target.textContent = sha.slice(0, 7);
         target.title = sha;
