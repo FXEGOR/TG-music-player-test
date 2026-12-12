@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
 ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
 MUSICBRAINZ_RECORDING_URL = "https://musicbrainz.org/ws/2/recording"
+MUSICBRAINZ_ARTIST_URL = "https://musicbrainz.org/ws/2/artist"
 MUSICBRAINZ_USER_AGENT = (
     "FXMusicPlayer/0.1 (https://github.com/FXEGOR/TG-music-player-test)"
 )
@@ -203,6 +204,126 @@ def _musicbrainz_artist_names(credits: Any) -> List[str]:
     return names
 
 
+def _choose_musicbrainz_artist_credit(credits: Any, expected_name: str) -> Optional[Dict[str, str]]:
+    """Return the exact artist credit and MusicBrainz ID for the requested artist."""
+    expected = _normalized(expected_name)
+    if not expected or not isinstance(credits, list):
+        return None
+    matches = []
+    for credit in credits:
+        if not isinstance(credit, dict):
+            continue
+        artist = credit.get("artist")
+        if not isinstance(artist, dict):
+            continue
+        name = str(artist.get("name") or credit.get("name") or "").strip()
+        artist_id = str(artist.get("id") or "").strip()
+        if artist_id and _normalized(name) == expected:
+            matches.append({"id": artist_id, "name": name})
+    unique = {(item["id"], _normalized(item["name"])): item for item in matches}
+    if len(unique) != 1:
+        return None
+    return next(iter(unique.values()))
+
+
+def _musicbrainz_artist_profile(
+    conn,
+    artist_credit: Dict[str, str],
+    *,
+    session,
+    proxies=None,
+) -> Optional[Dict[str, Any]]:
+    """Load a cached MusicBrainz artist profile and keep only safe factual fields."""
+    artist_id = str(artist_credit.get("id") or "").strip()
+    if not artist_id:
+        return None
+    payload = _get_json(
+        conn,
+        provider="musicbrainz",
+        url="{}/{}".format(MUSICBRAINZ_ARTIST_URL, artist_id),
+        params={"fmt": "json", "inc": "aliases+url-rels+genres+tags"},
+        session=session,
+        proxies=proxies,
+        headers={"User-Agent": MUSICBRAINZ_USER_AGENT, "Accept": "application/json"},
+        interval_seconds=1.05,
+        cache_ttl_seconds=90 * 24 * 60 * 60,
+    )
+    name = str(payload.get("name") or "").strip()
+    if not name or _normalized(name) != _normalized(artist_credit.get("name")):
+        return None
+
+    lifespan = payload.get("life-span") if isinstance(payload.get("life-span"), dict) else {}
+    aliases = []
+    for alias in payload.get("aliases", []) if isinstance(payload.get("aliases"), list) else []:
+        if not isinstance(alias, dict):
+            continue
+        alias_name = str(alias.get("name") or "").strip()
+        if not alias_name or _normalized(alias_name) == _normalized(name):
+            continue
+        aliases.append({
+            "name": alias_name[:300],
+            "locale": str(alias.get("locale") or "")[:20],
+            "type": str(alias.get("type") or "")[:40],
+        })
+        if len(aliases) >= 30:
+            break
+
+    source_genres = payload.get("genres")
+    if not isinstance(source_genres, list) or not source_genres:
+        source_genres = payload.get("tags")
+    genres = []
+    seen_genres = set()
+    for item in source_genres if isinstance(source_genres, list) else []:
+        if not isinstance(item, dict):
+            continue
+        genre = str(item.get("name") or "").strip()
+        key = _normalized(genre)
+        if not key or key in seen_genres:
+            continue
+        seen_genres.add(key)
+        try:
+            count = int(item.get("count") or 0)
+        except (TypeError, ValueError, OverflowError):
+            count = 0
+        genres.append({"name": genre[:120], "count": max(0, count)})
+    genres.sort(key=lambda item: (-item["count"], _normalized(item["name"])))
+    genres = genres[:12]
+
+    links = []
+    seen_links = set()
+    for relation in payload.get("relations", []) if isinstance(payload.get("relations"), list) else []:
+        if not isinstance(relation, dict):
+            continue
+        url_data = relation.get("url")
+        resource = str(url_data.get("resource") or "").strip() if isinstance(url_data, dict) else ""
+        if not resource.startswith("https://") or resource in seen_links:
+            continue
+        seen_links.add(resource)
+        links.append({
+            "type": str(relation.get("type") or "external")[:80],
+            "url": resource[:1000],
+        })
+        if len(links) >= 30:
+            break
+
+    country = str(payload.get("country") or "").strip().upper()
+    return {
+        "musicbrainz_id": artist_id,
+        "musicbrainz_url": "https://musicbrainz.org/artist/{}".format(artist_id),
+        "name": name[:300],
+        "sort_name": str(payload.get("sort-name") or name)[:300],
+        "type": str(payload.get("type") or "")[:40],
+        "disambiguation": str(payload.get("disambiguation") or "")[:300],
+        "country_code": country if len(country) == 2 else "",
+        "begin_date": str(lifespan.get("begin") or "")[:20],
+        "end_date": str(lifespan.get("end") or "")[:20],
+        "ended": bool(lifespan.get("ended")),
+        "aliases": aliases,
+        "genres": genres,
+        "links": links,
+    }
+
+
 def _choose_musicbrainz_recording(
     payload: Dict[str, Any],
     metadata: Dict[str, Any],
@@ -353,10 +474,18 @@ def lookup_dual_source_metadata(
         }
 
     musicbrainz = None
+    artist_profile = None
     if mb_match:
         recording = mb_match["recording"]
         release = mb_match.get("release") or {}
         credits = _musicbrainz_artist_names(recording.get("artist-credit"))
+        matched_artist_credit = _choose_musicbrainz_artist_credit(
+            recording.get("artist-credit"), artist
+        )
+        if matched_artist_credit:
+            artist_profile = _musicbrainz_artist_profile(
+                conn, matched_artist_credit, session=session, proxies=proxies
+            )
         musicbrainz = {
             "recording_id": str(recording.get("id") or ""),
             "recording_url": (
@@ -364,6 +493,11 @@ def lookup_dual_source_metadata(
                 if recording.get("id") else ""
             ),
             "artist_name": artist,
+            "artist_id": str((matched_artist_credit or {}).get("id") or ""),
+            "artist_url": (
+                "https://musicbrainz.org/artist/{}".format(matched_artist_credit.get("id"))
+                if matched_artist_credit else ""
+            ),
             "release_id": str(release.get("id") or ""),
             "release_title": str(release.get("title") or ""),
             "release_url": (
@@ -374,7 +508,15 @@ def lookup_dual_source_metadata(
                 release.get("date") or recording.get("first-release-date") or ""
             ),
             "artist_credit": credits,
+            "artist_profile": artist_profile,
         }
+
+    artist_profile_verified = bool(
+        apple and artist_profile
+        and apple.get("artist_id")
+        and _normalized(apple.get("artist_name")) == _normalized(artist)
+        and _normalized(artist_profile.get("name")) == _normalized(artist)
+    )
 
     confirmed = bool(
         apple and musicbrainz and musicbrainz.get("release_id")
@@ -420,6 +562,8 @@ def lookup_dual_source_metadata(
     enrichment = {
         "status": "confirmed" if confirmed else ("suggested" if apple or musicbrainz else "not_found"),
         "provider_verified": bool(confirmed and album_tracks),
+        "artist_profile_verified": artist_profile_verified,
+        "artist_profile": artist_profile if artist_profile_verified else None,
         "apple": apple,
         "musicbrainz": musicbrainz,
         "album_tracks": album_tracks if confirmed else [],
