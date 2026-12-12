@@ -7003,6 +7003,34 @@ function taSaveRenameTrack() {
             return result;
         });
     }).then(function() {
+        var renamed = title !== String(track.title || '').trim() ||
+            artist !== String(track.artist || '').trim();
+        if (!renamed) return null;
+
+        if (status) status.textContent = fxLanguage === 'en'
+            ? 'Saved. Finding updated artwork…'
+            : 'Сохранено. Подбираем новую обложку…';
+
+        var baseUrl = (SYNC_URL || 'https://cute1world.pythonanywhere.com').replace(/\/$/, '');
+        return fetch(baseUrl + '/api/media-cover-large/' + encodeURIComponent(track.id) + '?refresh=rename', {
+            method: 'GET',
+            headers: telegramAuthHeaders(),
+            cache: 'no-store'
+        }).then(function(response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+        }).then(function(result) {
+            if (!result || result.status !== 'ok') {
+                throw new Error((result && result.message) || 'Cover refresh failed');
+            }
+            return result;
+        }).catch(function(error) {
+            // The metadata rename has already been saved. A cover-provider
+            // failure must not turn that successful rename into a failed save.
+            console.warn('Не удалось обновить обложку после переименования:', error.message);
+            return null;
+        });
+    }).then(function() {
         closeTrackActions();
         loadTgMedia(true);
         fxHaptic('success');
