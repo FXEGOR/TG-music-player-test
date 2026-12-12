@@ -74,6 +74,19 @@
         .home-artist-card.is-linked img { border-color:var(--accent); }
         .home-artist-card-name { width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; font-weight:650; }
         .home-artist-card-type { margin-top:-5px; color:var(--text-sub); font-size:9px; }
+        .home-video-heading-actions { display:flex; align-items:center; gap:7px; }
+        .home-video-all { padding:0; border:0; background:transparent; color:var(--text-sub); font-size:10px; white-space:nowrap; cursor:pointer; }
+        .home-video-nav { width:27px; height:27px; border:1px solid var(--border); border-radius:50%; background:var(--bg-card); color:var(--text-main); font-size:17px; line-height:1; cursor:pointer; }
+        .home-video-nav:disabled { opacity:.28; cursor:default; }
+        .home-video-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+        .home-video-card { display:block; min-width:0; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; text-decoration:none; overflow:hidden; }
+        .home-video-card img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:var(--bg-body); }
+        .home-video-card-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:7px; min-height:32px; font-size:11px; line-height:1.45; font-weight:700; }
+        .home-video-card-meta { display:block; margin-top:3px; color:var(--text-sub); font-size:9px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .collection-channel-shortcut { display:flex; align-items:center; gap:7px; margin:-4px 0 12px; padding:7px 10px; border:1px solid var(--border); border-radius:11px; background:transparent; color:var(--text-sub); font-size:11px; cursor:pointer; }
+        .collection-channel-shortcut.active { border-color:var(--accent); color:var(--accent); background:rgba(128,160,255,.07); }
+        .note-youtube-resolve { width:100%; margin:0 0 9px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); color:var(--text-main); font-size:12px; font-weight:650; cursor:pointer; }
+        .note-youtube-resolve:disabled { opacity:.55; cursor:wait; }
         @media (max-width: 360px) { .home-intro { padding: 15px; } .home-intro h3 { font-size: 19px; } .home-shortcut { padding: 9px 8px; font-size: 11px; } .home-section-caption { display: none; } }
 
         /* Медиа и Заметки */
@@ -454,13 +467,19 @@
         <section class="home-section" aria-labelledby="home-videos-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-videos-title">Новые видео</h3>
-                <span class="home-section-caption">YouTube, VK и другие площадки</span>
+                <div class="home-video-heading-actions">
+                    <button type="button" class="home-video-all" onclick="openHomeYouTubeChannels()">Все каналы →</button>
+                    <button type="button" class="home-video-nav" id="home-video-prev" onclick="shiftHomeYouTubeVideos(-1)" aria-label="Предыдущие видео" disabled>‹</button>
+                    <button type="button" class="home-video-nav" id="home-video-next" onclick="shiftHomeYouTubeVideos(1)" aria-label="Следующие видео" disabled>›</button>
+                </div>
             </div>
-            <div class="home-empty-state">
-                <div class="home-empty-icon">▷</div>
-                <div class="home-empty-copy">
-                    <div class="home-empty-title">Обновления авторов будут здесь</div>
-                    <div class="home-empty-description">Новые видео и публикации каналов, которые вы добавите в отслеживание.</div>
+            <div class="home-video-grid" id="home-video-list" aria-live="polite">
+                <div class="home-empty-state" style="grid-column:1/-1;">
+                    <div class="home-empty-icon">▷</div>
+                    <div class="home-empty-copy">
+                        <div class="home-empty-title">Новые видео появятся здесь</div>
+                        <div class="home-empty-description">Добавь YouTube-каналы в Коллекцию, чтобы видеть последние публикации.</div>
+                    </div>
                 </div>
             </div>
         </section>
@@ -531,6 +550,7 @@
             <button type="button" class="collection-category-card" data-collection-type="single" onclick="setCollectionFilter('single', this)"><span class="category-icon">♪</span><span class="category-title">Сингл</span></button>
             <button type="button" class="collection-category-card" data-collection-type="playlist" onclick="setCollectionFilter('playlist', this)"><span class="category-icon">📂</span><span class="category-title">Плейлист</span></button>
         </div>
+        <button type="button" class="collection-channel-shortcut" id="collection-channels-shortcut" onclick="setCollectionFilter('youtube_channel')">▶ YouTube-каналы <span id="collection-channel-count"></span></button>
         <div class="pills-bar" id="collection-note-filters">
             <div class="pills-scroll" id="note-pills">
                 <button class="pill active" onclick="setNoteFilter('all', this)">Все</button>
@@ -792,8 +812,12 @@
         <div class="modal-card">
             <h3 id="note-modal-title" style="margin-top:0;">Новая карточка</h3>
             <input type="hidden" id="note-edit-id">
-            <input type="text" id="note-name" placeholder="Введи артиста или альбом для поиска..." oninput="searchCatalog(this.value)">
-            <select id="note-kind" style="margin-bottom:8px;" onchange="updateNoteSourceControls()"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option><option value="playlist">Плейлист</option></select>
+            <input type="hidden" id="note-youtube-channel-id">
+            <input type="hidden" id="note-youtube-handle">
+            <input type="hidden" id="note-youtube-description">
+            <input type="text" id="note-name" placeholder="Введи артиста или альбом для поиска..." oninput="onNoteNameInput(this)">
+            <select id="note-kind" style="margin-bottom:8px;" onchange="updateNoteKindControls()"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option><option value="playlist">Плейлист</option><option value="youtube_channel">YouTube-канал</option></select>
+            <button type="button" class="note-youtube-resolve" id="note-youtube-resolve-btn" onclick="resolveYouTubeChannelFromForm()" style="display:none;">Найти канал и загрузить аватарку</button>
             <div id="api-results" style="max-height:160px; overflow-y:auto; margin-bottom:10px; display:none; border:1px solid var(--border); border-radius:10px; background:var(--bg-body);"></div>
             <label for="note-cover-url" style="display:block; font-size:12px; color:var(--text-sub); margin:4px 0;">Обложка карточки (ссылка на изображение)</label>
             <input type="url" id="note-cover-url" maxlength="2000" placeholder="Вставь прямую HTTPS-ссылку на картинку" oninput="setNoteCoverUrl(this.value)" style="margin-bottom:8px;">
@@ -802,7 +826,7 @@
                 <span style="font-size:12px; color:var(--text-sub);">Предпросмотр обложки</span>
             </div>
             <input type="hidden" id="note-cover">
-            <div style="display:flex; gap:8px;">
+            <div id="note-music-status-wrap" style="display:flex; gap:8px;">
                 <select id="note-status" style="flex:2;">
                     <option value="plan">📋 В планах</option><option value="listen">🎧 Слушаю</option><option value="done">✅ Прослушано</option><option value="fav">⭐ Любимое</option><option value="drop">🗑 Брошено</option>
                 </select>
@@ -810,12 +834,13 @@
                     <option value="">Без оценки</option><option value="10">★ 10</option><option value="9">★ 9</option><option value="8">★ 8</option><option value="7">★ 7</option><option value="6">★ 6</option><option value="5">★ 5</option><option value="4">★ 4</option><option value="3">★ 3</option><option value="2">★ 2</option><option value="1">★ 1</option>
                 </select>
             </div>
-            <input type="text" id="note-tag" placeholder="Жанр или тег (пост-панк, мейдкор...)">
+            <input type="text" id="note-tag" placeholder="Жанр или тег (пост-панк, мейдкор...)" style="margin-bottom:8px;">
+            <label id="note-link-label" for="note-link" style="display:block; font-size:12px; color:var(--text-sub); margin:4px 0;">Ссылка на Spotify, VK, YouTube и другие сервисы</label>
             <input type="text" id="note-link" placeholder="Ссылка на Spotify, VK, YouTube и другие сервисы" oninput="updateNoteSourcePreview()">
             <div id="note-source-preview" class="note-source-detected" style="display:none;"></div>
             <div id="note-extra-sources" style="display:none;"></div>
             <button type="button" id="note-add-source-btn" class="pill" onclick="addNoteSourceField()" style="display:none; margin:-2px 0 10px; font-size:11px; padding:6px 9px;">＋ Добавить ещё источник</button>
-            <div style="display:flex; gap:6px; margin:-4px 0 10px 0; flex-wrap:wrap;">
+            <div id="note-link-quick-tools" style="display:flex; gap:6px; margin:-4px 0 10px 0; flex-wrap:wrap;">
             <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('vk')">🎵 VK</button>
             <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('yt')">▶ YouTube</button>
             <button type="button" class="pill" style="font-size:11px; padding:4px 8px;" onclick="fillNoteLink('ya')">🔔 Яндекс</button>

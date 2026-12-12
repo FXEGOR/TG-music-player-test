@@ -22,6 +22,7 @@ import unicodedata
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from functools import wraps
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Tuple
@@ -58,6 +59,11 @@ from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
 from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
+from backend.youtube_channels import (
+    channel_resource_to_collection_item,
+    parse_youtube_channel_reference,
+    playlist_items_to_videos,
+)
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -87,6 +93,11 @@ TELEGRAM_PROXY_URL = str(_setting("TELEGRAM_PROXY_URL", "") or "").strip()
 PA_PROXY_SETTING = _setting("PA_PROXY", None)
 MEDIA_GATEWAY_URL = str(_setting("MEDIA_GATEWAY_URL", "") or "").strip().rstrip("/")
 MEDIA_GATEWAY_SECRET = str(_setting("MEDIA_GATEWAY_SECRET", "") or "").strip()
+YOUTUBE_API_KEY = str(_setting("YOUTUBE_API_KEY", "") or "").strip()
+YOUTUBE_CACHE_DB_PATH = Path(str(
+    _setting("FX_YOUTUBE_CACHE_DB_PATH")
+    or (BASE_DIR / "data" / "youtube_cache.db")
+))
 CORS_ALLOWED_ORIGINS = _setting("CORS_ALLOWED_ORIGINS", "*")
 
 if isinstance(CORS_ALLOWED_ORIGINS, str):
@@ -584,6 +595,494 @@ def lookup_collection_public_artists():
     except Exception:
         logger.exception("Collection artist lookup failed")
         return jsonify({"status": "error", "message": "Не удалось найти исполнителей в каталоге"}), 500
+
+
+# Public YouTube metadata is cached in a shared SQLite file plus a small
+# process-local L1 cache. Collection membership stays in the user's cloud backup.
+_YOUTUBE_API_CACHE: Dict[str, Tuple[float, Any]] = {}
+_YOUTUBE_API_CACHE_TTL_SECONDS = 900
+_YOUTUBE_API_DAILY_BUDGET = 4000
+_YOUTUBE_USER_RATE_LIMITS = {
+    "resolve": (20, 3600),
+    "videos": (1, 60),
+}
+
+
+class YouTubeApiError(RuntimeError):
+    def __init__(self, code: str, status_code: int = 502):
+        super().__init__(code)
+        self.code = code
+        self.status_code = status_code
+
+
+def _youtube_api_error_message(code: str) -> str:
+    messages = {
+        "YOUTUBE_API_NOT_CONFIGURED": "На сервере не настроен ключ YouTube API.",
+        "YOUTUBE_API_KEY_INVALID": "Ключ YouTube API недействителен или ограничен неправильным способом.",
+        "YOUTUBE_QUOTA_EXCEEDED": "Google исчерпал дневную квоту YouTube Data API. Попробуй после её сброса.",
+        "YOUTUBE_DAILY_BUDGET_REACHED": "Достигнут дневной лимит запросов YouTube в FX. Он обновится после полуночи по тихоокеанскому времени.",
+        "YOUTUBE_QUOTA_GUARD_UNAVAILABLE": "Не удалось проверить лимит YouTube API. Попробуй позже.",
+        "YOUTUBE_USER_RATE_LIMIT": "Слишком много запросов YouTube за короткое время. Попробуй позже.",
+        "YOUTUBE_API_UNAVAILABLE": "YouTube API временно недоступен.",
+    }
+    return messages.get(
+        str(code or ""),
+        "Не удалось получить данные YouTube. Попробуй позже.",
+    )
+
+
+def _youtube_quota_date() -> str:
+    """YouTube quota resets at midnight Pacific; fall back conservatively if tzdata is absent."""
+    try:
+        return datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    except Exception:
+        return (datetime.now(timezone.utc) - timedelta(hours=8)).date().isoformat()
+
+
+def _reserve_youtube_api_unit() -> None:
+    """Atomically reserve one API unit, keeping a buffer below Google's default daily quota."""
+    quota_day = _youtube_quota_date()
+    try:
+        conn = _youtube_cache_connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT units FROM youtube_quota_usage WHERE quota_date=?",
+                (quota_day,),
+            ).fetchone()
+            used = int(row["units"] or 0) if row else 0
+            if used >= _YOUTUBE_API_DAILY_BUDGET:
+                conn.rollback()
+                raise YouTubeApiError("YOUTUBE_DAILY_BUDGET_REACHED", 503)
+            conn.execute(
+                """INSERT INTO youtube_quota_usage(quota_date, units, updated_at)
+                   VALUES (?, 1, ?)
+                   ON CONFLICT(quota_date) DO UPDATE SET
+                       units=units+1,
+                       updated_at=excluded.updated_at""",
+                (quota_day, utc_now()),
+            )
+            conn.execute(
+                "DELETE FROM youtube_quota_usage WHERE quota_date<?",
+                (quota_day,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except YouTubeApiError:
+        raise
+    except sqlite3.Error:
+        logger.warning("YouTube quota guard unavailable; refusing an uncached API request")
+        raise YouTubeApiError("YOUTUBE_QUOTA_GUARD_UNAVAILABLE", 503) from None
+
+
+def _consume_youtube_user_rate_limit(scope: str) -> bool:
+    """Apply a per-Telegram-user endpoint limit without storing raw Telegram IDs."""
+    policy = _YOUTUBE_USER_RATE_LIMITS.get(scope)
+    telegram_id = str(getattr(g, "telegram_user_id", "") or "")
+    if not policy or not telegram_id:
+        return False
+    limit, window_seconds = policy
+    principal_hash = hmac.new(
+        APP_SECRET_KEY.encode("utf-8"),
+        ("youtube-user:" + telegram_id).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    now = int(time.time())
+    window_start = (now // window_seconds) * window_seconds
+    try:
+        conn = _youtube_cache_connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """SELECT request_count FROM youtube_user_rate_limits
+                     WHERE principal_hash=? AND scope=? AND window_start=?""",
+                (principal_hash, scope, window_start),
+            ).fetchone()
+            count = int(row["request_count"] or 0) if row else 0
+            if count >= limit:
+                conn.rollback()
+                return False
+            conn.execute(
+                """INSERT INTO youtube_user_rate_limits
+                       (principal_hash, scope, window_start, request_count, updated_at)
+                   VALUES (?, ?, ?, 1, ?)
+                   ON CONFLICT(principal_hash, scope, window_start) DO UPDATE SET
+                       request_count=request_count+1,
+                       updated_at=excluded.updated_at""",
+                (principal_hash, scope, window_start, utc_now()),
+            )
+            conn.execute(
+                "DELETE FROM youtube_user_rate_limits WHERE window_start<?",
+                (now - 86400,),
+            )
+            conn.commit()
+            return True
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        logger.warning("YouTube per-user rate limit unavailable; refusing the request")
+        return False
+
+
+def _youtube_api_get(resource: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    if not YOUTUBE_API_KEY:
+        raise YouTubeApiError("YOUTUBE_API_NOT_CONFIGURED", 503)
+
+    _reserve_youtube_api_unit()
+    query = dict(params)
+    query["key"] = YOUTUBE_API_KEY
+    url = "https://www.googleapis.com/youtube/v3/{}".format(resource)
+    try:
+        response = requests.get(
+            url,
+            params=query,
+            proxies=HTTP_PROXIES,
+            timeout=(5, 15),
+        )
+    except requests.RequestException:
+        raise YouTubeApiError("YOUTUBE_API_UNAVAILABLE", 502) from None
+
+    try:
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {}
+        if response.status_code != 200:
+            reason = ""
+            error = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(error, dict):
+                errors = error.get("errors") or []
+                if errors and isinstance(errors[0], dict):
+                    reason = str(errors[0].get("reason") or "")
+            if reason in {"keyInvalid", "ipRefererBlocked", "accessNotConfigured"}:
+                raise YouTubeApiError("YOUTUBE_API_KEY_INVALID", 503)
+            if reason in {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"}:
+                raise YouTubeApiError("YOUTUBE_QUOTA_EXCEEDED", 503)
+            if response.status_code == 403:
+                raise YouTubeApiError("YOUTUBE_API_FORBIDDEN", 503)
+            raise YouTubeApiError("YOUTUBE_API_HTTP_{}".format(response.status_code), 502)
+        if not isinstance(payload, dict):
+            raise YouTubeApiError("YOUTUBE_API_BAD_RESPONSE", 502)
+        return payload
+    finally:
+        response.close()
+
+
+def _youtube_cache_connect():
+    YOUTUBE_CACHE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(YOUTUBE_CACHE_DB_PATH), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=10000")
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS youtube_public_cache (
+               cache_key TEXT PRIMARY KEY,
+               payload_json TEXT NOT NULL,
+               expires_at REAL NOT NULL,
+               updated_at TEXT NOT NULL
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS youtube_quota_usage (
+               quota_date TEXT PRIMARY KEY,
+               units INTEGER NOT NULL,
+               updated_at TEXT NOT NULL
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS youtube_user_rate_limits (
+               principal_hash TEXT NOT NULL,
+               scope TEXT NOT NULL,
+               window_start INTEGER NOT NULL,
+               request_count INTEGER NOT NULL,
+               updated_at TEXT NOT NULL,
+               PRIMARY KEY(principal_hash, scope, window_start)
+           )"""
+    )
+    return conn
+
+
+def _youtube_cache_get(key: str):
+    cached = _YOUTUBE_API_CACHE.get(key)
+    if cached:
+        expires_at, value = cached
+        if expires_at > time.monotonic():
+            return value
+        _YOUTUBE_API_CACHE.pop(key, None)
+
+    try:
+        conn = _youtube_cache_connect()
+        try:
+            row = conn.execute(
+                "SELECT payload_json, expires_at FROM youtube_public_cache WHERE cache_key=?",
+                (str(key)[:500],),
+            ).fetchone()
+            if not row:
+                return None
+            if float(row["expires_at"] or 0) <= time.time():
+                conn.execute(
+                    "DELETE FROM youtube_public_cache WHERE cache_key=?",
+                    (str(key)[:500],),
+                )
+                conn.commit()
+                return None
+            value = json.loads(row["payload_json"])
+            _YOUTUBE_API_CACHE[key] = (
+                time.monotonic() + max(0, float(row["expires_at"]) - time.time()),
+                value,
+            )
+            return value
+        finally:
+            conn.close()
+    except (sqlite3.Error, ValueError, TypeError):
+        logger.warning("YouTube public cache read failed")
+        return None
+
+
+def _youtube_cache_set(key: str, value):
+    expires_at = time.time() + _YOUTUBE_API_CACHE_TTL_SECONDS
+    _YOUTUBE_API_CACHE[key] = (
+        time.monotonic() + _YOUTUBE_API_CACHE_TTL_SECONDS,
+        value,
+    )
+    # Bound process memory if many different public channels are queried.
+    if len(_YOUTUBE_API_CACHE) > 500:
+        now = time.monotonic()
+        expired = [item_key for item_key, item in _YOUTUBE_API_CACHE.items() if item[0] <= now]
+        for item_key in expired:
+            _YOUTUBE_API_CACHE.pop(item_key, None)
+        while len(_YOUTUBE_API_CACHE) > 400:
+            _YOUTUBE_API_CACHE.pop(next(iter(_YOUTUBE_API_CACHE)), None)
+
+    try:
+        payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        conn = _youtube_cache_connect()
+        try:
+            conn.execute(
+                """INSERT INTO youtube_public_cache(cache_key, payload_json, expires_at, updated_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(cache_key) DO UPDATE SET
+                       payload_json=excluded.payload_json,
+                       expires_at=excluded.expires_at,
+                       updated_at=excluded.updated_at""",
+                (str(key)[:500], payload, expires_at, utc_now()),
+            )
+            # Remove expired entries and keep cache disk usage bounded.
+            conn.execute(
+                "DELETE FROM youtube_public_cache WHERE expires_at<=?",
+                (time.time(),),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except (sqlite3.Error, TypeError, ValueError):
+        logger.warning("YouTube public cache write failed")
+
+
+@app.post("/api/youtube/channel/resolve")
+@require_telegram_user
+def resolve_youtube_collection_channel():
+    """Resolve a public YouTube channel URL/handle to a safe Collection card."""
+    payload = request.get_json(silent=True) or {}
+    reference = parse_youtube_channel_reference(payload.get("url") if isinstance(payload, dict) else "")
+    if not reference:
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_CHANNEL_URL_INVALID",
+            "message": "Укажи ссылку на YouTube-канал, @handle или ID канала.",
+        }), 400
+
+    cache_key = "channel:{}:{}".format(reference["filter"], reference["value"].casefold())
+    cached = _youtube_cache_get(cache_key)
+    if cached:
+        return jsonify({"status": "ok", "item": cached})
+    if not _consume_youtube_user_rate_limit("resolve"):
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_USER_RATE_LIMIT",
+            "message": "Слишком много новых каналов за короткое время. Попробуй позже.",
+        }), 429
+
+    try:
+        result = _youtube_api_get(
+            "channels",
+            {
+                "part": "snippet,contentDetails",
+                reference["filter"]: reference["value"],
+                "maxResults": 1,
+            },
+        )
+        raw_items = result.get("items") if isinstance(result, dict) else None
+        channel = channel_resource_to_collection_item(raw_items[0]) if raw_items else None
+        if not channel:
+            return jsonify({
+                "status": "error",
+                "code": "YOUTUBE_CHANNEL_NOT_FOUND",
+                "message": "Не удалось найти публичный YouTube-канал.",
+            }), 404
+        _youtube_cache_set(cache_key, channel)
+        _youtube_cache_set("youtube_channel:" + channel["channel_id"], channel)
+        response = jsonify({"status": "ok", "item": channel})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except YouTubeApiError as exc:
+        logger.warning("YouTube channel resolve failed (%s)", exc.code)
+        return jsonify({
+            "status": "error",
+            "code": exc.code,
+            "message": _youtube_api_error_message(exc.code),
+        }), exc.status_code
+    except Exception:
+        logger.exception("YouTube channel resolve failed unexpectedly")
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_CHANNEL_RESOLVE_FAILED",
+            "message": "Не удалось определить YouTube-канал.",
+        }), 502
+
+
+@app.post("/api/youtube/collection-videos")
+@require_telegram_user
+def list_youtube_collection_videos():
+    """Return recent public uploads for channel IDs from the current user's Collection."""
+    payload = request.get_json(silent=True) or {}
+    raw_ids = payload.get("channel_ids") if isinstance(payload, dict) else []
+    if not isinstance(raw_ids, list) or len(raw_ids) > 20:
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_CHANNEL_LIMIT",
+            "message": "Можно запросить не более 20 каналов за раз.",
+        }), 400
+
+    channel_ids = []
+    seen = set()
+    for raw_id in raw_ids:
+        channel_id = str(raw_id or "").strip()
+        if not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel_id):
+            continue
+        if channel_id not in seen:
+            seen.add(channel_id)
+            channel_ids.append(channel_id)
+    if not channel_ids:
+        return jsonify({"status": "ok", "items": [], "channels": []})
+
+    try:
+        # Cache each public channel/feed independently so users with overlapping
+        # channel subscriptions reuse the same public metadata and quota.
+        channels_by_id = {}
+        feeds_by_id = {}
+        uncached_channel_ids = []
+        uncached_feed_ids = []
+
+        for channel_id in channel_ids:
+            channel = _youtube_cache_get("youtube_channel:" + channel_id)
+            feed = _youtube_cache_get("youtube_feed:" + channel_id)
+            if channel:
+                channels_by_id[channel_id] = channel
+            else:
+                uncached_channel_ids.append(channel_id)
+            if feed is not None:
+                feeds_by_id[channel_id] = feed
+            else:
+                uncached_feed_ids.append(channel_id)
+
+        if (uncached_channel_ids or uncached_feed_ids) and not _consume_youtube_user_rate_limit("videos"):
+            return jsonify({
+                "status": "error",
+                "code": "YOUTUBE_USER_RATE_LIMIT",
+                "message": "Обновления YouTube уже недавно проверялись. Попробуй через минуту.",
+            }), 429
+
+        if uncached_channel_ids:
+            channel_result = _youtube_api_get(
+                "channels",
+                {
+                    "part": "snippet,contentDetails",
+                    "id": ",".join(uncached_channel_ids),
+                    "maxResults": min(50, len(uncached_channel_ids)),
+                },
+            )
+            raw_channels = channel_result.get("items") if isinstance(channel_result, dict) else []
+            for raw_channel in raw_channels or []:
+                channel = channel_resource_to_collection_item(raw_channel)
+                if channel:
+                    channels_by_id[channel["channel_id"]] = channel
+                    _youtube_cache_set("youtube_channel:" + channel["channel_id"], channel)
+
+        for channel_id in uncached_feed_ids:
+            channel = channels_by_id.get(channel_id)
+            if not channel:
+                continue
+            uploads_id = str(channel.get("uploads_playlist_id") or "")
+            if not uploads_id:
+                feeds_by_id[channel_id] = []
+                _youtube_cache_set("youtube_feed:" + channel_id, [])
+                continue
+            try:
+                playlist = _youtube_api_get(
+                    "playlistItems",
+                    {
+                        "part": "snippet,contentDetails",
+                        "playlistId": uploads_id,
+                        "maxResults": 5,
+                    },
+                )
+            except YouTubeApiError as exc:
+                # A deleted/disabled uploads playlist should not hide videos
+                # from other followed channels. Quota/key/network errors still
+                # abort the response so the UI can report them.
+                if exc.code in {"YOUTUBE_API_HTTP_404", "YOUTUBE_API_FORBIDDEN"}:
+                    feeds_by_id[channel_id] = []
+                    _youtube_cache_set("youtube_feed:" + channel_id, [])
+                    continue
+                raise
+
+            feed = playlist_items_to_videos(playlist, fallback_channel=channel)
+            feeds_by_id[channel_id] = feed
+            _youtube_cache_set("youtube_feed:" + channel_id, feed)
+
+        channels = [
+            channels_by_id[channel_id]
+            for channel_id in channel_ids
+            if channel_id in channels_by_id
+        ]
+        videos = []
+        for channel_id in channel_ids:
+            videos.extend(feeds_by_id.get(channel_id) or [])
+
+        videos.sort(
+            key=lambda item: str(item.get("published_at") or ""),
+            reverse=True,
+        )
+        result = {
+            "items": videos[:40],
+            "channels": [
+                {
+                    "channel_id": channel["channel_id"],
+                    "title": channel["title"],
+                    "image_url": channel["image_url"],
+                    "channel_url": channel["channel_url"],
+                }
+                for channel in channels
+            ],
+        }
+        response = jsonify({"status": "ok", **result})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except YouTubeApiError as exc:
+        logger.warning("YouTube Collection videos failed (%s)", exc.code)
+        return jsonify({
+            "status": "error",
+            "code": exc.code,
+            "message": _youtube_api_error_message(exc.code),
+        }), exc.status_code
+    except Exception:
+        logger.exception("YouTube Collection video lookup failed unexpectedly")
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_VIDEOS_UNAVAILABLE",
+            "message": "Не удалось загрузить новые видео.",
+        }), 502
 
 
 @app.get("/api/catalog/releases")
