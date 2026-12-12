@@ -60,8 +60,8 @@ def enqueue_catalog_backfill_batch(
     """Fill the first-stage queue from existing Telegram audio without duplicates.
 
     The cursor is persisted by the caller in catalog_indexer_backfill_state.
-    Only a bounded number of new jobs is queued at once, so the background
-    worker never floods the catalog database with a huge unprocessed backlog.
+    The helper skips rows already present in the queue and adds no more than
+    queue_capacity new jobs in one call.
     """
     try:
         next_cursor = max(0, int(cursor))
@@ -75,14 +75,13 @@ def enqueue_catalog_backfill_batch(
     complete = False
 
     while queued < capacity:
-        page_limit = min(page_cap, max(1, capacity - queued))
         rows = legacy_conn.execute(
             """SELECT id
                  FROM tg_media
                 WHERE media_type='tg_audio' AND id>?
                 ORDER BY id
                 LIMIT ?""",
-            (next_cursor, page_limit),
+            (next_cursor, page_cap),
         ).fetchall()
 
         if not rows:
@@ -90,20 +89,35 @@ def enqueue_catalog_backfill_batch(
             break
 
         media_ids = [int(row["id"]) for row in rows]
-        next_cursor = media_ids[-1]
-        examined += len(media_ids)
-        result = enqueue_catalog_media_page(catalog_conn, media_ids)
-        queued += int(result.get("queued") or 0)
+        placeholders = ",".join("?" for _ in media_ids)
+        existing = {
+            int(row["media_id"])
+            for row in catalog_conn.execute(
+                "SELECT media_id FROM catalog_index_jobs WHERE media_id IN ({})".format(placeholders),
+                media_ids,
+            ).fetchall()
+        }
+        missing_ids = [media_id for media_id in media_ids if media_id not in existing]
+        remaining_capacity = capacity - queued
 
-        # A short page proves that the cursor reached the end of the existing
-        # library. An exactly full page is checked on the next worker run.
-        if len(media_ids) < page_limit:
-            complete = True
+        if len(missing_ids) > remaining_capacity:
+            selected_ids = missing_ids[:remaining_capacity]
+            last_selected = selected_ids[-1]
+            next_cursor = last_selected
+            examined += media_ids.index(last_selected) + 1
+            result = enqueue_catalog_media_page(catalog_conn, selected_ids)
+            queued += int(result.get("queued") or 0)
             break
 
-        # A full page may contain only IDs that were queued by uploads or an
-        # earlier manual run. Keep advancing until capacity is filled or EOF.
-        if queued >= capacity:
+        next_cursor = media_ids[-1]
+        examined += len(media_ids)
+        if missing_ids:
+            result = enqueue_catalog_media_page(catalog_conn, missing_ids)
+            queued += int(result.get("queued") or 0)
+
+        # A short page proves that the cursor reached the end of the library.
+        if len(media_ids) < page_cap:
+            complete = True
             break
 
     return {
