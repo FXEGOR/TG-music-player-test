@@ -22,6 +22,9 @@ localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 
 var FX_EN_TRANSLATIONS = {
+    "Новые видео":"New videos","Все каналы →":"All channels →","YouTube-каналы":"YouTube channels",
+    "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
+    "Ссылка на YouTube-канал или @handle":"YouTube channel link or @handle",
     "Главная":"Home","Плейлисты":"Playlists","Все треки":"All tracks","🔀 Перемешать":"🔀 Shuffle",
     "Все":"All","📋 В планах":"📋 Planned","🎧 Слушаю":"🎧 Listening","⭐ Любимое":"⭐ Favorites","✅ Прослушано":"✅ Played","🗑 Брошено":"🗑 Dropped",
     "Пользователь":"User","Подключение аккаунта VK":"Connect VK account","Оформление интерфейса":"Appearance",
