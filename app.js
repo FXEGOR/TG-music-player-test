@@ -494,21 +494,97 @@ function isTrackPlaying(track) {
     return !!(current && trackIdentity(current) === trackIdentity(track));
 }
 
+var fxArtistResolutionCache = Object.create(null);
+
+function fxResolveArtistPublicId(track) {
+    if (!track) return Promise.reject(new Error('TRACK_MISSING'));
+    var linkedId = String(track.catalogArtistPublicId || '').trim();
+    if (linkedId) return Promise.resolve(linkedId);
+
+    var artistName = String(track.artist || '').trim();
+    if (!artistName) return Promise.reject(new Error('ARTIST_NAME_MISSING'));
+    if (!SYNC_URL) return Promise.reject(new Error('SERVER_NOT_CONFIGURED'));
+    if (!window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+        return Promise.reject(new Error('TELEGRAM_AUTH_REQUIRED'));
+    }
+
+    var cacheKey = artistName.toLocaleLowerCase();
+    if (fxArtistResolutionCache[cacheKey]) {
+        track.catalogArtistPublicId = fxArtistResolutionCache[cacheKey];
+        return Promise.resolve(fxArtistResolutionCache[cacheKey]);
+    }
+
+    var serverBase = SYNC_URL.replace(/\\/$/, '');
+    return fetch(serverBase + '/api/catalog/collection-artists', {
+        method: 'POST',
+        headers: telegramAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ names: [artistName], public_ids: [] }),
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(result) {
+            if (!response.ok || !result || result.status !== 'ok' || !Array.isArray(result.items)) {
+                throw new Error('ARTIST_LOOKUP_FAILED');
+            }
+            return result.items;
+        });
+    }).then(function(items) {
+        var exact = items.filter(function(item) {
+            if (!item || !item.public_id) return false;
+            var names = (Array.isArray(item.matched_names) ? item.matched_names : [])
+                .concat(item.name ? [item.name] : []);
+            return names.some(function(name) {
+                return String(name || '').trim().toLocaleLowerCase() === cacheKey;
+            });
+        });
+        var unique = Object.create(null);
+        exact.forEach(function(item) { unique[String(item.public_id)] = item; });
+        var ids = Object.keys(unique);
+        if (ids.length > 1) throw new Error('ARTIST_MATCH_AMBIGUOUS');
+        if (ids.length !== 1) throw new Error('ARTIST_CARD_NOT_FOUND');
+
+        var publicId = ids[0];
+        fxArtistResolutionCache[cacheKey] = publicId;
+        track.catalogArtistPublicId = publicId;
+        return publicId;
+    });
+}
+
+function fxOpenArtistCardForTrack(track) {
+    fxResolveArtistPublicId(track).then(function(publicId) {
+        openFxCatalogArtist(publicId);
+    }).catch(function(error) {
+        var code = String(error && error.message || '');
+        var message = code === 'ARTIST_CARD_NOT_FOUND'
+            ? (fxLanguage === 'en'
+                ? 'A verified FX artist card has not been found yet. The track may still be waiting for Apple Music and MusicBrainz matching.'
+                : 'Подтверждённая карточка FX пока не найдена. Возможно, этот трек ещё ожидает сопоставления через Apple Music и MusicBrainz.')
+            : code === 'ARTIST_MATCH_AMBIGUOUS'
+                ? (fxLanguage === 'en'
+                    ? 'Several artist cards match this name. Automatic navigation was stopped to avoid opening the wrong artist.'
+                    : 'Найдено несколько исполнителей с таким именем. Автоматический переход остановлен, чтобы не открыть чужую карточку.')
+                : (fxLanguage === 'en'
+                    ? 'Could not resolve the artist card. Open FX inside Telegram and check the server connection.'
+                    : 'Не удалось найти карточку исполнителя. Открой FX внутри Telegram и проверь подключение сервера.');
+        alert(message);
+    });
+}
+
 function updateFullPlayerArtistLink(track) {
     var artist = document.getElementById('big-artist');
     if (!artist) return;
     var publicId = track && track.catalogArtistPublicId ? String(track.catalogArtistPublicId) : '';
+    var hasArtist = !!(publicId || String(track && track.artist || '').trim());
     artist.onclick = null;
-    artist.style.cursor = publicId ? 'pointer' : '';
-    artist.style.textDecoration = publicId ? 'underline dotted' : '';
-    artist.setAttribute('role', publicId ? 'link' : 'text');
-    artist.setAttribute('aria-label', publicId
+    artist.style.cursor = hasArtist ? 'pointer' : '';
+    artist.style.textDecoration = hasArtist ? 'underline dotted' : '';
+    artist.setAttribute('role', hasArtist ? 'link' : 'text');
+    artist.setAttribute('aria-label', hasArtist
         ? (fxLanguage === 'en' ? 'Open artist card' : 'Открыть карточку исполнителя')
         : (fxLanguage === 'en' ? 'Artist' : 'Исполнитель'));
-    if (publicId) {
+    if (hasArtist) {
         artist.onclick = function(event) {
             if (event) event.stopPropagation();
-            openFxCatalogArtist(publicId);
+            fxOpenArtistCardForTrack(track);
         };
     }
 }
@@ -3610,7 +3686,7 @@ function renderMediaList() {
         var meta = document.createElement('span');
         meta.textContent = trackMetaText(x);
         meta.style.cssText = 'font-size:11px;color:var(--text-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-        if (x.catalogArtistPublicId) {
+        if (x.catalogArtistPublicId || String(x.artist || '').trim()) {
             meta.style.cursor = 'pointer';
             meta.style.textDecoration = 'underline';
             meta.style.textDecorationStyle = 'dotted';
@@ -3618,7 +3694,7 @@ function renderMediaList() {
             meta.setAttribute('aria-label', (fxLanguage === 'en' ? 'Open artist card: ' : 'Открыть карточку исполнителя: ') + x.artist);
             meta.addEventListener('click', function(event) {
                 event.stopPropagation();
-                openFxCatalogArtist(x.catalogArtistPublicId);
+                fxOpenArtistCardForTrack(x);
             });
         }
         textWrap.appendChild(meta);
@@ -5531,7 +5607,37 @@ function searchCatalog(q) {
 }
 
 // --- ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ ---
+var fxBuildRevisionState = { loading: false, loaded: false };
+
+function refreshFxBuildRevision() {
+    var target = document.getElementById('fx-build-revision');
+    if (!target || fxBuildRevisionState.loading || fxBuildRevisionState.loaded) return;
+    fxBuildRevisionState.loading = true;
+    target.textContent = fxLanguage === 'en' ? 'checking…' : 'проверяем…';
+
+    fetch('https://api.github.com/repos/FXEGOR/TG-music-player-test/commits?path=app.js&per_page=1', {
+        method: 'GET',
+        headers: { 'Accept': 'application/vnd.github+json' },
+        cache: 'no-store'
+    }).then(function(response) {
+        if (!response.ok) throw new Error('GITHUB_API_' + response.status);
+        return response.json();
+    }).then(function(items) {
+        var sha = Array.isArray(items) && items[0] && String(items[0].sha || '') || '';
+        if (!/^[a-f0-9]{40}$/i.test(sha)) throw new Error('REVISION_NOT_FOUND');
+        target.textContent = sha.slice(0, 7);
+        target.title = sha;
+        fxBuildRevisionState.loaded = true;
+    }).catch(function() {
+        var match = String(window.location.search || '').match(/[?&]fxv=([a-f0-9]{7,40})/i);
+        target.textContent = match ? match[1].slice(0, 7) : (fxLanguage === 'en' ? 'unavailable' : 'недоступно');
+    }).finally(function() {
+        fxBuildRevisionState.loading = false;
+    });
+}
+
 function renderProfile() {
+    refreshFxBuildRevision();
     var nameEl = document.getElementById('prof-name');
     var avatarEl = document.getElementById('prof-avatar');
     var statsEl = document.getElementById('prof-stats');
@@ -7056,7 +7162,9 @@ function openTrackActions(track, sourceList, sourceIndex, context) {
     document.getElementById('ta-artist').textContent = track.artist || 'Исполнитель';
     var artistAction = document.getElementById('ta-go-artist');
     var releaseAction = document.getElementById('ta-go-release');
-    if (artistAction) artistAction.disabled = !track.catalogArtistPublicId;
+    if (artistAction) artistAction.disabled = !(
+        track.catalogArtistPublicId || String(track.artist || '').trim()
+    );
     if (releaseAction) releaseAction.disabled = !track.catalogReleasePublicId;
 
     var renameAction = document.getElementById('ta-rename-track');
@@ -7239,15 +7347,36 @@ var trackToAddToPlaylist = null;
 
 
 function taGoToArtist() {
-    var publicId = currentActionTrack && currentActionTrack.catalogArtistPublicId;
-    if (!publicId) {
-        alert(fxLanguage === 'en'
-            ? 'An FX artist card is not linked to this track yet.'
-            : 'Карточка исполнителя FX ещё не привязана к этому треку.');
-        return;
-    }
-    closeTrackActions();
-    openFxCatalogArtist(publicId);
+    var track = currentActionTrack;
+    if (!track) return;
+    var button = document.getElementById('ta-go-artist');
+    if (button) button.disabled = true;
+
+    fxResolveArtistPublicId(track).then(function(publicId) {
+        if (currentActionTrack !== track) return;
+        closeTrackActions();
+        openFxCatalogArtist(publicId);
+    }).catch(function(error) {
+        var code = String(error && error.message || '');
+        var message = code === 'ARTIST_CARD_NOT_FOUND'
+            ? (fxLanguage === 'en'
+                ? 'No confirmed FX card for this artist yet. The background metadata match may still be pending.'
+                : 'Подтверждённая карточка этого исполнителя пока не найдена. Возможно, фоновое распознавание ещё не завершилось.')
+            : code === 'ARTIST_MATCH_AMBIGUOUS'
+                ? (fxLanguage === 'en'
+                    ? 'Several artist cards match this name. Automatic navigation was stopped.'
+                    : 'Найдено несколько карточек с таким именем. Автоматический переход остановлен.')
+                : (fxLanguage === 'en'
+                    ? 'Could not find the artist card. Check the Telegram connection and try again.'
+                    : 'Не удалось найти карточку исполнителя. Проверь подключение Telegram и попробуй ещё раз.');
+        alert(message);
+    }).finally(function() {
+        if (currentActionTrack === track && button) {
+            button.disabled = !(
+                track.catalogArtistPublicId || String(track.artist || '').trim()
+            );
+        }
+    });
 }
 
 function taGoToRelease() {
