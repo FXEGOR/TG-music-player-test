@@ -23,7 +23,7 @@ var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 
 var FX_EN_TRANSLATIONS = {
     "Новые видео":"New videos","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels",
-    "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","YouTube-каналы":"YouTube channels",
+    "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
     "Ссылка на YouTube-канал или @handle":"YouTube channel link or @handle",
     "Главная":"Home","Плейлисты":"Playlists","Все треки":"All tracks","🔀 Перемешать":"🔀 Shuffle",
@@ -2773,7 +2773,9 @@ function renderNotesList() {
         if (kind !== collectionFilter) return false;
         var st = x.status || (x.done ? 'done' : 'plan');
         if (collectionFilter !== 'youtube_channel' && noteFilter !== 'all' && st !== noteFilter) return false;
-        if (q && cleanName(x.title).toLowerCase().indexOf(q) === -1 && (!x.artist || String(x.artist).toLowerCase().indexOf(q) === -1)) return false;
+        if (q && cleanName(x.title).toLowerCase().indexOf(q) === -1 &&
+            (!x.artist || String(x.artist).toLowerCase().indexOf(q) === -1) &&
+            (!x.youtubeHandle || String(x.youtubeHandle).toLowerCase().indexOf(q) === -1)) return false;
         return true;
     });
     notes.forEach(function(x) {
