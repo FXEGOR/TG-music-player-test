@@ -2735,10 +2735,10 @@ def update_tg_media_metadata(user_id: str, media_id: int):
         return jsonify({"status": "error", "message": "Укажите название или исполнителя"}), 400
 
     try:
-        title_override = normalize_override_text(
+        title_value = normalize_override_text(
             payload.get("title"), field="title", max_length=300
         ) if "title" in payload else None
-        artist_override = normalize_override_text(
+        artist_value = normalize_override_text(
             payload.get("artist"), field="artist", max_length=200
         ) if "artist" in payload else None
     except ValueError as exc:
@@ -2759,6 +2759,13 @@ def update_tg_media_metadata(user_id: str, media_id: int):
                             "message": "Аудиотрек не найден в вашей медиатеке"}), 404
 
         with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            existing_override = load_personal_media_overrides(
+                catalog_conn,
+                owner_user_id=str(g.telegram_user_id),
+                media_ids=[int(media_id)],
+            ).get(int(media_id), {})
+            title_override = title_value if "title" in payload else existing_override.get("title_override")
+            artist_override = artist_value if "artist" in payload else existing_override.get("artist_override")
             active = save_personal_media_override(
                 catalog_conn,
                 owner_user_id=str(g.telegram_user_id),
