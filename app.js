@@ -3888,21 +3888,40 @@ function fxCatalogTrackCard(track, position, releasePublicId) {
 }
 
 function fxCatalogRenderLinks(parent, links) {
-    var valid = Array.isArray(links) ? links.filter(function(link) {
-        return link && /^https:\/\//i.test(String(link.url || ''));
-    }) : [];
+    var valid = Array.isArray(links) ? links : [];
     if (!valid.length) return;
     var box = document.createElement('div');
     box.className = 'fx-catalog-links';
     valid.forEach(function(link) {
+        var url = String(link && link.url || '').trim();
+        if (!/^https:\/\/\S+$/i.test(url)) return;
+        var provider = String(link.provider || '').trim();
+        var label = provider;
+        var internalRelation = provider.match(/^MusicBrainz\s*[·:]\s*(.+)$/i);
+
+        // A catalog database is an internal metadata source, not a destination
+        // users need to see. Keep only links that are useful as public platforms.
+        if (/^MusicBrainz$/i.test(provider)) return;
+        if (internalRelation) {
+            var relation = internalRelation[1].toLowerCase();
+            var publicSource = getCollectionSourceInfo(url);
+            if (publicSource) {
+                label = publicSource.name;
+            } else if (/official (homepage|website)|official site|homepage/.test(relation)) {
+                label = fxLanguage === 'en' ? 'Official website' : 'Официальный сайт';
+            } else {
+                return;
+            }
+        }
+        if (!label || /^MusicBrainz/i.test(label)) return;
         var anchor = document.createElement('a');
-        anchor.href = link.url;
+        anchor.href = url;
         anchor.target = '_blank';
         anchor.rel = 'noopener noreferrer';
-        anchor.textContent = link.provider || 'Источник';
+        anchor.textContent = label;
         box.appendChild(anchor);
     });
-    parent.appendChild(box);
+    if (box.childElementCount) parent.appendChild(box);
 }
 
 function fxCatalogSection(parent, title) {
