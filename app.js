@@ -22,7 +22,8 @@ localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 
 var FX_EN_TRANSLATIONS = {
-    "Новые видео":"New videos","Все каналы →":"All channels →","YouTube-каналы":"YouTube channels",
+    "Новые видео":"New videos","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels",
+    "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
     "Ссылка на YouTube-канал или @handle":"YouTube channel link or @handle",
     "Главная":"Home","Плейлисты":"Playlists","Все треки":"All tracks","🔀 Перемешать":"🔀 Shuffle",
@@ -2206,8 +2207,8 @@ function updateNoteKindControls() {
         ? (fxLanguage === 'en' ? 'Channel name (filled automatically)' : 'Название канала (заполнится автоматически)')
         : (fxLanguage === 'en' ? 'Enter artist or album to search…' : 'Введи артиста или альбом для поиска...');
     if (link) link.placeholder = isChannel
-        ? 'https://www.youtube.com/@channel или @channel'
-        : 'Ссылка на Spotify, VK, YouTube и другие сервисы';
+        ? (fxLanguage === 'en' ? 'https://www.youtube.com/@channel or @channel' : 'https://www.youtube.com/@channel или @channel')
+        : (fxLanguage === 'en' ? 'Spotify, VK, YouTube or other service link' : 'Ссылка на Spotify, VK, YouTube и другие сервисы');
     if (linkLabel) linkLabel.textContent = isChannel
         ? (fxLanguage === 'en' ? 'YouTube channel link or @handle' : 'Ссылка на YouTube-канал или @handle')
         : (fxLanguage === 'en' ? 'External link' : 'Ссылка на Spotify, VK, YouTube и другие сервисы');
@@ -2824,6 +2825,34 @@ function renderNotesList() {
         d.onclick = function() { openReleaseDetails(x.id); };
         box.appendChild(d);
     });
+    if (!notes.length && collectionFilter === 'youtube_channel') {
+        var empty = document.createElement('div');
+        empty.className = 'home-empty-state';
+        empty.style.marginTop = '8px';
+        var emptyIcon = document.createElement('div');
+        emptyIcon.className = 'home-empty-icon';
+        emptyIcon.textContent = '▷';
+        var emptyCopy = document.createElement('div');
+        emptyCopy.className = 'home-empty-copy';
+        var emptyTitle = document.createElement('div');
+        emptyTitle.className = 'home-empty-title';
+        emptyTitle.textContent = fxLanguage === 'en' ? 'No followed YouTube channels yet' : 'Пока нет отслеживаемых каналов';
+        var emptyDescription = document.createElement('div');
+        emptyDescription.className = 'home-empty-description';
+        emptyDescription.textContent = fxLanguage === 'en'
+            ? 'Add a channel to see its newest public videos on Home.'
+            : 'Добавь канал, чтобы видеть его новые публичные видео на Главной.';
+        emptyCopy.append(emptyTitle, emptyDescription);
+        empty.append(emptyIcon, emptyCopy);
+        box.appendChild(empty);
+        var addButton = document.createElement('button');
+        addButton.type = 'button';
+        addButton.className = 'home-shortcut';
+        addButton.style.marginTop = '9px';
+        addButton.textContent = fxLanguage === 'en' ? '＋ Add YouTube channel' : '＋ Добавить YouTube-канал';
+        addButton.addEventListener('click', openNoteModal);
+        box.appendChild(addButton);
+    }
     applyLanguage(fxLanguage);
 }
 
