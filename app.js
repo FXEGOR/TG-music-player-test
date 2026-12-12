@@ -1629,21 +1629,34 @@ function renderHomeYouTubeVideos(options) {
             var card = document.createElement('article');
             card.className = 'home-video-card';
 
-            var link = document.createElement('a');
-            link.className = 'home-video-card-link';
-            link.href = video.video_url || ('https://www.youtube.com/watch?v=' + encodeURIComponent(video.video_id || ''));
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
+            var videoUrl = video.video_url || ('https://www.youtube.com/watch?v=' + encodeURIComponent(video.video_id || ''));
+
+            var imageLink = document.createElement('a');
+            imageLink.className = 'home-video-card-link';
+            imageLink.href = videoUrl;
+            imageLink.target = '_blank';
+            imageLink.rel = 'noopener noreferrer';
 
             var image = document.createElement('img');
             image.loading = 'lazy';
             image.alt = '';
             image.src = video.thumbnail_url || defaultCover;
             image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+            imageLink.appendChild(image);
+
+            var infoRow = document.createElement('div');
+            infoRow.className = 'home-video-card-info-row';
+
+            var infoLink = document.createElement('a');
+            infoLink.className = 'home-video-card-info-link';
+            infoLink.href = videoUrl;
+            infoLink.target = '_blank';
+            infoLink.rel = 'noopener noreferrer';
 
             var title = document.createElement('span');
             title.className = 'home-video-card-title';
             title.textContent = video.title || (fxLanguage === 'en' ? 'YouTube video' : 'Видео YouTube');
+            title.title = title.textContent;
 
             var meta = document.createElement('span');
             meta.className = 'home-video-card-meta';
@@ -1657,7 +1670,7 @@ function renderHomeYouTubeVideos(options) {
                 }
             }
             meta.textContent = [video.channel_title, dateLabel].filter(Boolean).join(' · ');
-            link.append(image, title, meta);
+            infoLink.append(title, meta);
 
             var saveButton = document.createElement('button');
             saveButton.type = 'button';
@@ -1670,7 +1683,8 @@ function renderHomeYouTubeVideos(options) {
             });
             updateHomeYouTubeSaveButton(saveButton, video);
 
-            card.append(link, saveButton);
+            infoRow.append(infoLink, saveButton);
+            card.append(imageLink, infoRow);
             box.appendChild(card);
         });
     }
