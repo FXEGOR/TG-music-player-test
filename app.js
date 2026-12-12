@@ -557,8 +557,8 @@ function fxOpenArtistCardForTrack(track) {
         var code = String(error && error.message || '');
         var message = code === 'ARTIST_CARD_NOT_FOUND'
             ? (fxLanguage === 'en'
-                ? 'A verified FX artist card has not been found yet. The track may still be waiting for Apple Music and MusicBrainz matching.'
-                : 'Подтверждённая карточка FX пока не найдена. Возможно, этот трек ещё ожидает сопоставления через Apple Music и MusicBrainz.')
+                ? 'An FX artist card is not ready yet. FX is still collecting and checking the artist information. Please try again later.'
+                : 'Карточка исполнителя FX ещё не готова. FX продолжает собирать и проверять информацию об исполнителе. Попробуй немного позже.')
             : code === 'ARTIST_MATCH_AMBIGUOUS'
                 ? (fxLanguage === 'en'
                     ? 'Several artist cards match this name. Automatic navigation was stopped to avoid opening the wrong artist.'
@@ -7361,8 +7361,8 @@ function taGoToArtist() {
         var code = String(error && error.message || '');
         var message = code === 'ARTIST_CARD_NOT_FOUND'
             ? (fxLanguage === 'en'
-                ? 'No confirmed FX card for this artist yet. The background metadata match may still be pending.'
-                : 'Подтверждённая карточка этого исполнителя пока не найдена. Возможно, фоновое распознавание ещё не завершилось.')
+                ? 'An FX artist card is not ready yet. FX is still collecting and checking the artist information. Please try again later.'
+                : 'Карточка исполнителя FX ещё не готова. FX продолжает собирать и проверять информацию об исполнителе. Попробуй немного позже.')
             : code === 'ARTIST_MATCH_AMBIGUOUS'
                 ? (fxLanguage === 'en'
                     ? 'Several artist cards match this name. Automatic navigation was stopped.'
