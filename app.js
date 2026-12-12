@@ -22,7 +22,7 @@ localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 
 var FX_EN_TRANSLATIONS = {
-    "Новые видео":"New videos","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
+    "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
     "Ссылка на YouTube-канал или @handle":"YouTube channel link or @handle",
@@ -189,7 +189,7 @@ function setLanguage(lang, persist) {
     // Rebuild dynamic content in the chosen language before translating static labels.
     if (activeTab === 'notes') {
         renderNotesList();
-    } else if (activeTab === 'settings') {
+    } else if (activeTab === 'account') {
         renderProfile();
     } else if (activeTab === 'media') {
         var openedPlaylist = userPlaylists.find(function(pl) { return String(pl.id) === String(currentPl); });
@@ -1613,99 +1613,38 @@ function fxScrollHomeList(targetId, direction) {
     box.scrollBy({ left: step * (direction < 0 ? -1 : 1), behavior: 'smooth' });
 }
 
+var fxHomeWheelHandlerBound = false;
+
 function fxBindHomeHorizontalScroll(box) {
-    if (!box || box.dataset.fxHorizontalScrollBound === '1') return;
-    box.dataset.fxHorizontalScrollBound = '1';
+    if (fxHomeWheelHandlerBound || !document) return;
+    fxHomeWheelHandlerBound = true;
 
-    var pointerDown = false;
-    var dragging = false;
-    var activePointerId = null;
-    var startX = 0;
-    var startScrollLeft = 0;
-    var suppressNextClick = false;
-    var clickTimer = null;
+    // Capture wheel events before nested video links and save buttons see them.
+    document.addEventListener('wheel', function(event) {
+        var target = event.target && event.target.nodeType === 1
+            ? event.target
+            : (event.target && event.target.parentElement ? event.target.parentElement : null);
+        if (!target || typeof target.closest !== 'function') return;
 
-    // Translate vertical mouse-wheel movement into horizontal scrolling.
-    box.addEventListener('wheel', function(event) {
-        if (event.ctrlKey || box.scrollWidth <= box.clientWidth + 1) return;
+        var scroller = target.closest('#home-video-list, .home-release-scroll');
+        if (!scroller) return;
 
-        var delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+        var maxScroll = scroller.scrollWidth - scroller.clientWidth;
+        if (maxScroll <= 1) return;
+
+        var delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX)
+            ? event.deltaY : event.deltaX;
         if (!delta) return;
         if (event.deltaMode === 1) delta *= 16;
-        else if (event.deltaMode === 2) delta *= Math.max(1, box.clientWidth);
+        else if (event.deltaMode === 2) delta *= Math.max(1, scroller.clientHeight);
+
+        var current = scroller.scrollLeft;
+        var next = Math.max(0, Math.min(maxScroll, current + delta));
+        if (Math.abs(next - current) < 1) return;
 
         event.preventDefault();
-        box.scrollLeft += delta;
+        scroller.scrollLeft = next;
     }, { passive: false, capture: true });
-
-    function finishPointerDrag() {
-        if (!pointerDown) return;
-        var wasDragging = dragging;
-        pointerDown = false;
-        dragging = false;
-        activePointerId = null;
-        box.classList.remove('fx-home-mouse-dragging');
-
-        if (wasDragging) {
-            suppressNextClick = true;
-            if (clickTimer !== null) window.clearTimeout(clickTimer);
-            clickTimer = window.setTimeout(function() {
-                suppressNextClick = false;
-                clickTimer = null;
-            }, 350);
-        }
-    }
-
-    // Track movement at document level, but do not capture the pointer:
-    // ordinary clicks on video links and save buttons must keep working.
-    box.addEventListener('pointerdown', function(event) {
-        if (event.pointerType !== 'mouse' || event.button !== 0) return;
-        if (box.scrollWidth <= box.clientWidth + 1) return;
-
-        pointerDown = true;
-        dragging = false;
-        activePointerId = event.pointerId;
-        startX = event.clientX;
-        startScrollLeft = box.scrollLeft;
-    });
-
-    document.addEventListener('pointermove', function(event) {
-        if (!pointerDown || event.pointerId !== activePointerId) return;
-        var deltaX = event.clientX - startX;
-
-        if (!dragging && Math.abs(deltaX) < 4) return;
-        if (!dragging) {
-            dragging = true;
-            box.classList.add('fx-home-mouse-dragging');
-        }
-
-        box.scrollLeft = startScrollLeft - deltaX;
-        event.preventDefault();
-    }, true);
-
-    document.addEventListener('pointerup', function(event) {
-        if (event.pointerId === activePointerId) finishPointerDrag();
-    }, true);
-    document.addEventListener('pointercancel', function(event) {
-        if (event.pointerId === activePointerId) finishPointerDrag();
-    }, true);
-
-    box.addEventListener('click', function(event) {
-        if (!suppressNextClick) return;
-        suppressNextClick = false;
-        if (clickTimer !== null) {
-            window.clearTimeout(clickTimer);
-            clickTimer = null;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
-    }, true);
-
-    // Prevent native anchor/image dragging from taking over the gesture.
-    box.addEventListener('dragstart', function(event) {
-        event.preventDefault();
-    }, true);
 }
 
 function renderHomeYouTubeVideos(options) {
@@ -2077,7 +2016,25 @@ function openHomeCatalogRelease(publicId) {
     openFxCatalogRelease(publicId);
 }
 
+function toggleAccountSettings(showSettings) {
+    var profileView = document.getElementById('account-profile-view');
+    var settingsView = document.getElementById('account-settings-view');
+    if (!profileView || !settingsView) return;
+
+    var show = (typeof showSettings === 'boolean')
+        ? showSettings
+        : settingsView.style.display === 'none';
+
+    profileView.style.display = show ? 'none' : 'block';
+    settingsView.style.display = show ? 'block' : 'none';
+
+    var title = document.getElementById('page-title');
+    if (title) title.textContent = show
+        ? (fxLanguage === 'en' ? 'Settings' : 'Настройки')
+        : (fxLanguage === 'en' ? 'Account' : 'Аккаунт');
+}
 function switchTab(tab, options) {
+    if (tab === 'settings') tab = 'account';
     var now = Date.now();
     if (fxLastNavPress === tab && now - fxLastNavPressAt <= 420) {
         fxLastNavPress = '';
@@ -2090,7 +2047,7 @@ function switchTab(tab, options) {
 
     activeTab = tab;
     document.getElementById('page-title').style.display = 'block';
-    var tabs = ['home', 'notes', 'media', 'settings'];
+    var tabs = ['home', 'notes', 'media', 'account'];
     tabs.forEach(function(t) {
         var el = document.getElementById('tab-' + t);
         if (el) el.style.display = (t === tab) ? 'block' : 'none';
@@ -2112,11 +2069,11 @@ function switchTab(tab, options) {
         // Refresh the personal library whenever the user returns to Media.
         if (!(options && options.skipMediaRefresh)) loadTgMedia(true);
     }
-    if (tab === 'settings') renderProfile();
+    if (tab === 'account') { toggleAccountSettings(false); renderProfile(); }
 
-    var titles = { home: 'Главное', media: 'Медиа', notes: 'Коллекция', settings: 'Настройки' };
+    var titles = { home: 'Главное', media: 'Медиа', notes: 'Коллекция', account: 'Аккаунт' };
     document.getElementById('page-title').innerText = titles[tab] || 'FXMusic';
-    document.getElementById('header-btns').style.display = (tab === 'settings' || tab === 'home') ? 'none' : 'flex';
+    document.getElementById('header-btns').style.display = (tab === 'account' || tab === 'home') ? 'none' : 'flex';
     document.getElementById('search-wrap').classList.remove('open');
     document.getElementById('search-input').value = '';
 
@@ -2295,7 +2252,7 @@ function setStartTab(tab) {
 function openConfiguredStartTab(tab) {
     tab = normalizeStartTab(tab);
     if (tab === 'collection') switchTab('notes');
-    else if (tab === 'account') switchTab('settings');
+    else if (tab === 'account') switchTab('account');
     else if (tab === 'playlists') {
         switchTab('media');
         selectMediaSection('playlists', fxLanguage === 'en' ? 'Playlists' : 'Плейлисты');
@@ -5742,38 +5699,87 @@ function refreshFxBuildRevision() {
 
 function renderProfile() {
     refreshFxBuildRevision();
+
     var nameEl = document.getElementById('prof-name');
     var avatarEl = document.getElementById('prof-avatar');
     var statsEl = document.getElementById('prof-stats');
+    var usernameEl = document.getElementById('account-username');
 
-    if (!nameEl || !avatarEl || !statsEl) return;
-
-    if (!window.Telegram || !Telegram.WebApp) {
-        nameEl.textContent = 'Ошибка: Скрипт TG не загружен';
-        avatarEl.src = 'https://ui-avatars.com/api/?name=X&background=ff0000&color=fff&rounded=true';
-        return;
-    }
-
-    var user = Telegram.WebApp.initDataUnsafe ? Telegram.WebApp.initDataUnsafe.user : null;
+    var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
+    var user = (webApp && webApp.initDataUnsafe) ? webApp.initDataUnsafe.user : null;
 
     if (user) {
-        var fullName = (user.first_name || '') + (user.last_name ? ' ' + user.last_name : '');
-        nameEl.textContent = fullName.trim() || 'Пользователь Telegram';
-        if (user.photo_url) {
-            avatarEl.src = user.photo_url;
-        } else {
-            avatarEl.src = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(fullName || 'U') + '&background=1db954&color=fff&rounded=true';
+        var fullName = ((user.first_name || '') + (user.last_name ? ' ' + user.last_name : '')).trim();
+        if (nameEl) nameEl.textContent = fullName || user.username || (fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram');
+        if (usernameEl) usernameEl.textContent = user.username
+            ? '@' + user.username
+            : (fxLanguage === 'en' ? 'Telegram account' : 'Аккаунт Telegram');
+        if (avatarEl) {
+            if (user.photo_url) {
+                avatarEl.src = user.photo_url;
+            } else {
+                avatarEl.src = 'https://ui-avatars.com/api/?name=' +
+                    encodeURIComponent(fullName || user.username || 'FX') +
+                    '&background=252832&color=fff&rounded=true';
+            }
         }
+        if (statsEl) statsEl.textContent = fxLanguage === 'en'
+            ? 'Personal FX profile'
+            : 'Личный профиль FX';
     } else {
-        nameEl.textContent = 'Данные не получены';
-        avatarEl.src = 'https://ui-avatars.com/api/?name=?&background=333333&color=fff&rounded=true';
-        var debugInfo = Telegram.WebApp.initData ? 'Есть initData' : 'Пустой initData';
-        statsEl.textContent = 'Открыто не по прямой ссылке. ' + debugInfo;
-        return;
+        if (nameEl) nameEl.textContent = fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram';
+        if (usernameEl) usernameEl.textContent = fxLanguage === 'en'
+            ? 'Open FX from the Telegram bot'
+            : 'Открой FX через Telegram';
+        if (avatarEl) avatarEl.src = 'https://ui-avatars.com/api/?name=FX&background=252832&color=fff&rounded=true';
+        if (statsEl) statsEl.textContent = fxLanguage === 'en' ? 'Telegram profile' : 'Профиль Telegram';
     }
 
-    var notesCount = tracks.filter(function(x) { return x.type === 'note'; }).length;
-    statsEl.textContent = fxLanguage === 'en' ? 'Cards: ' + notesCount : 'Карточек: ' + notesCount;
+    var collectionCards = savedTracks.filter(function(item) {
+        return item && item.type === 'note' && item.collectionType !== 'youtube_channel';
+    });
+    var statusKeys = ['plan', 'listen', 'fav', 'done', 'drop'];
+    var statusCounts = { plan: 0, listen: 0, fav: 0, done: 0, drop: 0 };
+
+    collectionCards.forEach(function(item) {
+        var status = String(item.status || (item.done ? 'done' : 'plan')).toLowerCase();
+        if (statusKeys.indexOf(status) === -1) status = 'plan';
+        statusCounts[status] += 1;
+    });
+
+    var audioCount = tracks.filter(function(item) {
+        return item && (item.type === 'audio' || item.type === 'tg_audio');
+    }).length;
+
+    var countAudio = document.getElementById('account-audio-count');
+    var countCards = document.getElementById('account-card-count');
+    var countPlaylists = document.getElementById('account-playlist-count');
+    var statusTotal = document.getElementById('account-status-total');
+    if (countAudio) countAudio.textContent = audioCount.toLocaleString(fxLanguage === 'en' ? 'en-US' : 'ru-RU');
+    if (countCards) countCards.textContent = collectionCards.length.toLocaleString(fxLanguage === 'en' ? 'en-US' : 'ru-RU');
+    if (countPlaylists) countPlaylists.textContent = (Array.isArray(userPlaylists) ? userPlaylists.length : 0)
+        .toLocaleString(fxLanguage === 'en' ? 'en-US' : 'ru-RU');
+    if (statusTotal) statusTotal.textContent = fxLanguage === 'en'
+        ? collectionCards.length + ' cards'
+        : collectionCards.length + ' карточек';
+
+    var total = collectionCards.length;
+    statusKeys.forEach(function(key) {
+        var count = statusCounts[key];
+        var percent = total ? (count / total * 100) : 0;
+        var row = document.querySelector('[data-account-status="' + key + '"]');
+        var countEl = document.getElementById('account-status-' + key + '-count');
+        var percentEl = document.getElementById('account-status-' + key + '-percent');
+        var segment = document.getElementById('account-status-bar-' + key);
+        if (countEl) countEl.textContent = count.toLocaleString(fxLanguage === 'en' ? 'en-US' : 'ru-RU');
+        if (percentEl) percentEl.textContent = percent.toFixed(1).replace('.', fxLanguage === 'en' ? '.' : ',') + '%';
+        if (segment) {
+            segment.style.width = percent.toFixed(3) + '%';
+            segment.style.display = count ? 'block' : 'none';
+            segment.setAttribute('aria-label', key + ': ' + count + ' (' + percent.toFixed(1) + '%)');
+        }
+        if (row) row.setAttribute('aria-label', key + ': ' + count + ', ' + percent.toFixed(1) + '%');
+    });
 }
 
 // --- СИНХРОНИЗАЦИЯ ЧЕРЕЗ PYTHONANYWHERE (ТЕСТОВЫЙ КОНТУР) ---
