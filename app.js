@@ -5615,18 +5615,27 @@ function openReleaseDetails(id) {
         album: 'Альбом',
         single: 'Сингл',
         external_album: 'Плейлист',
-        playlist: 'Плейлист'
+        playlist: 'Плейлист',
+        youtube_channel: fxLanguage === 'en' ? 'YouTube channel' : 'YouTube-канал'
     };
     var releaseTypeEl = document.getElementById('rel-type');
     if (releaseTypeEl) releaseTypeEl.textContent = releaseTypeLabels[item.collectionType || 'album'] || 'Альбом';
 
     document.getElementById('rel-cover').src = item.cover || defaultCover;
     document.getElementById('rel-title').textContent = cleanName(item.title);
-    document.getElementById('rel-artist').textContent = item.artist || 'Жанр не указан';
-    document.getElementById('rel-genre').textContent = item.tags || ''; 
+    var isYouTubeChannel = item.collectionType === 'youtube_channel';
+    document.getElementById('rel-artist').textContent = isYouTubeChannel
+        ? (item.youtubeHandle || 'YouTube')
+        : (item.artist || 'Жанр не указан');
+    document.getElementById('rel-genre').textContent = isYouTubeChannel
+        ? (item.youtubeDescription || '')
+        : (item.tags || '');
     
     var scoreEl = document.getElementById('rel-score');
-    if (item.score) {
+    if (isYouTubeChannel) {
+        scoreEl.textContent = fxLanguage === 'en' ? 'Following' : 'Отслеживается';
+        scoreEl.style.color = '#ff0033';
+    } else if (item.score) {
         scoreEl.textContent = '★ ' + item.score + '/10';
         scoreEl.style.color = '#f59e0b';
     } else {
@@ -5636,11 +5645,19 @@ function openReleaseDetails(id) {
     
     var stKey = item.status || (item.done ? 'done' : 'plan');
     var stObj = statusMap[stKey] || statusMap.plan;
-    document.getElementById('rel-status').textContent = stObj.label;
-    document.getElementById('rel-status').style.color = stObj.color;
+    document.getElementById('rel-status').textContent = isYouTubeChannel
+        ? (fxLanguage === 'en' ? 'New videos appear on Home' : 'Новые видео появляются на Главной')
+        : stObj.label;
+    document.getElementById('rel-status').style.color = isYouTubeChannel ? '#ff0033' : stObj.color;
     
     var reviewEl = document.getElementById('rel-review');
-    if (item.review) {
+    if (isYouTubeChannel) {
+        reviewEl.textContent = fxLanguage === 'en'
+            ? 'The newest public uploads from this channel are shown in the New videos section on Home.'
+            : 'Последние публичные видео этого канала появляются в блоке «Новые видео» на Главной.';
+        reviewEl.style.fontStyle = 'normal';
+        reviewEl.style.color = 'var(--text-sub)';
+    } else if (item.review) {
         reviewEl.textContent = item.review;
         reviewEl.style.fontStyle = 'normal';
         reviewEl.style.color = 'var(--text-main)';
@@ -5663,11 +5680,13 @@ function openReleaseDetails(id) {
     var isPlaylistCard = item.collectionType === 'playlist' || item.collectionType === 'external_album';
     var sourceEntries = getCollectionSourceEntries(item);
     var linksTitle = document.getElementById('rel-links-title');
-    if (linksTitle) linksTitle.textContent = isPlaylistCard && sourceEntries.length
-        ? (fxLanguage === 'en' ? 'SOURCES:' : 'ИСТОЧНИКИ:')
-        : (fxLanguage === 'en' ? 'LISTEN ON:' : 'СЛУШАТЬ НА:');
+    if (linksTitle) linksTitle.textContent = isYouTubeChannel
+        ? (fxLanguage === 'en' ? 'YOUTUBE CHANNEL:' : 'YOUTUBE-КАНАЛ:')
+        : (isPlaylistCard && sourceEntries.length
+            ? (fxLanguage === 'en' ? 'SOURCES:' : 'ИСТОЧНИКИ:')
+            : (fxLanguage === 'en' ? 'LISTEN ON:' : 'СЛУШАТЬ НА:'));
 
-    if (isPlaylistCard && sourceEntries.length) {
+    if ((isPlaylistCard || isYouTubeChannel) && sourceEntries.length) {
         sourceEntries.forEach(function(entry) {
             var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
             var sourceLink = document.createElement('a');
