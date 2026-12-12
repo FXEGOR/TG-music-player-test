@@ -40,7 +40,9 @@ The server caches public channel and video responses in `data/youtube_cache.db`,
 
 ## Quota and limits
 
-Google's default YouTube Data API allocation is 10,000 units/day for most read methods. `channels.list` and `playlistItems.list` currently cost one unit each; `search.list` has a separate, smaller quota bucket and is not used by this feature. The app deliberately uses the channel's `uploads` playlist rather than `search.list`, caps one Collection request at 20 channels, asks for only five recent uploads per channel, and caches responses.
+Google's default YouTube Data API allocation is 10,000 units/day for most read methods. `channels.list` and `playlistItems.list` currently cost one unit each; `search.list` has a separate, smaller quota bucket and is not used by this feature. The app deliberately uses the channel's `uploads` playlist rather than `search.list`, caps one Collection request at 20 channels, asks for only five recent uploads per channel, and caches public responses for 15 minutes in a shared SQLite cache.
+
+For safety, FX reserves at most 4,000 YouTube API units per Pacific-time day, leaving a buffer below Google's default allocation. A user can resolve up to 20 uncached channels per hour and trigger at most one uncached feed refresh per minute. Requests that are already satisfied from cache do not consume API quota or the per-user request limit.
 
 Monitor usage and quota in Google Cloud Console. If the project reaches its quota, channel resolution and feed refreshes may temporarily stop until the quota resets or is increased.
 
