@@ -2297,7 +2297,7 @@ function updateNoteKindControls() {
     if (!kindEl) return;
     var isChannel = kindEl.value === 'youtube_channel';
     var isVideo = kindEl.value === 'youtube_video';
-    kindEl.disabled = isVideo;
+    kindEl.disabled = isVideo && !!document.getElementById('note-edit-id').value;
     var name = document.getElementById('note-name');
     var link = document.getElementById('note-link');
     var linkLabel = document.getElementById('note-link-label');
