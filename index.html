@@ -78,8 +78,11 @@
         .home-video-all { padding:0; border:0; background:transparent; color:var(--text-sub); font-size:10px; white-space:nowrap; cursor:pointer; }
         .home-video-nav { width:27px; height:27px; border:1px solid var(--border); border-radius:50%; background:var(--bg-card); color:var(--text-main); font-size:17px; line-height:1; cursor:pointer; }
         .home-video-nav:disabled { opacity:.28; cursor:default; }
-        .home-video-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-        .home-video-card { display:block; min-width:0; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; overflow:hidden; }
+        .home-video-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 10px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; cursor:grab; }
+        .home-video-grid:active { cursor:grabbing; }
+        .home-video-grid::-webkit-scrollbar { display:none; }
+        .home-video-grid .home-empty-state { flex:0 0 100%; }
+        .home-video-card { display:block; flex:0 0 clamp(210px,42vw,260px); width:clamp(210px,42vw,260px); min-width:0; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; overflow:hidden; scroll-snap-align:start; }
         .home-video-card-link { display:block; min-width:0; color:inherit; text-decoration:none; }
         .home-video-card img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:var(--bg-body); }
         .home-video-card-info-row { display:flex; align-items:center; gap:5px; min-width:0; margin-top:6px; }
@@ -478,8 +481,6 @@
                 <h3 class="home-title" id="home-videos-title">Новые видео</h3>
                 <div class="home-video-heading-actions">
                     <button type="button" class="home-video-all" onclick="openHomeYouTubeChannels()">Все каналы →</button>
-                    <button type="button" class="home-video-nav" id="home-video-prev" onclick="shiftHomeYouTubeVideos(-1)" aria-label="Предыдущие видео" disabled>‹</button>
-                    <button type="button" class="home-video-nav" id="home-video-next" onclick="shiftHomeYouTubeVideos(1)" aria-label="Следующие видео" disabled>›</button>
                 </div>
             </div>
             <div class="home-video-grid" id="home-video-list" aria-live="polite">
