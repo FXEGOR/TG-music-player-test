@@ -93,6 +93,10 @@ PA_PROXY_SETTING = _setting("PA_PROXY", None)
 MEDIA_GATEWAY_URL = str(_setting("MEDIA_GATEWAY_URL", "") or "").strip().rstrip("/")
 MEDIA_GATEWAY_SECRET = str(_setting("MEDIA_GATEWAY_SECRET", "") or "").strip()
 YOUTUBE_API_KEY = str(_setting("YOUTUBE_API_KEY", "") or "").strip()
+YOUTUBE_CACHE_DB_PATH = Path(str(
+    _setting("FX_YOUTUBE_CACHE_DB_PATH")
+    or (BASE_DIR / "data" / "youtube_cache.db")
+))
 CORS_ALLOWED_ORIGINS = _setting("CORS_ALLOWED_ORIGINS", "*")
 
 if isinstance(CORS_ALLOWED_ORIGINS, str):
@@ -595,7 +599,7 @@ def lookup_collection_public_artists():
 # Public YouTube metadata is cached briefly in this process. Collection membership
 # itself stays in the user's existing cloud-synced savedTracks records.
 _YOUTUBE_API_CACHE: Dict[str, Tuple[float, Any]] = {}
-_YOUTUBE_API_CACHE_TTL_SECONDS = 300
+_YOUTUBE_API_CACHE_TTL_SECONDS = 900
 
 
 class YouTubeApiError(RuntimeError):
@@ -648,18 +652,61 @@ def _youtube_api_get(resource: str, params: Dict[str, Any]) -> Dict[str, Any]:
         response.close()
 
 
+def _youtube_cache_connect():
+    YOUTUBE_CACHE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(YOUTUBE_CACHE_DB_PATH), timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=10000")
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS youtube_public_cache (
+               cache_key TEXT PRIMARY KEY,
+               payload_json TEXT NOT NULL,
+               expires_at REAL NOT NULL,
+               updated_at TEXT NOT NULL
+           )"""
+    )
+    return conn
+
+
 def _youtube_cache_get(key: str):
     cached = _YOUTUBE_API_CACHE.get(key)
-    if not cached:
-        return None
-    expires_at, value = cached
-    if expires_at <= time.monotonic():
+    if cached:
+        expires_at, value = cached
+        if expires_at > time.monotonic():
+            return value
         _YOUTUBE_API_CACHE.pop(key, None)
+
+    try:
+        conn = _youtube_cache_connect()
+        try:
+            row = conn.execute(
+                "SELECT payload_json, expires_at FROM youtube_public_cache WHERE cache_key=?",
+                (str(key)[:500],),
+            ).fetchone()
+            if not row:
+                return None
+            if float(row["expires_at"] or 0) <= time.time():
+                conn.execute(
+                    "DELETE FROM youtube_public_cache WHERE cache_key=?",
+                    (str(key)[:500],),
+                )
+                conn.commit()
+                return None
+            value = json.loads(row["payload_json"])
+            _YOUTUBE_API_CACHE[key] = (
+                time.monotonic() + max(0, float(row["expires_at"]) - time.time()),
+                value,
+            )
+            return value
+        finally:
+            conn.close()
+    except (sqlite3.Error, ValueError, TypeError):
+        logger.warning("YouTube public cache read failed")
         return None
-    return value
 
 
 def _youtube_cache_set(key: str, value):
+    expires_at = time.time() + _YOUTUBE_API_CACHE_TTL_SECONDS
     _YOUTUBE_API_CACHE[key] = (
         time.monotonic() + _YOUTUBE_API_CACHE_TTL_SECONDS,
         value,
@@ -672,6 +719,30 @@ def _youtube_cache_set(key: str, value):
             _YOUTUBE_API_CACHE.pop(item_key, None)
         while len(_YOUTUBE_API_CACHE) > 400:
             _YOUTUBE_API_CACHE.pop(next(iter(_YOUTUBE_API_CACHE)), None)
+
+    try:
+        payload = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        conn = _youtube_cache_connect()
+        try:
+            conn.execute(
+                """INSERT INTO youtube_public_cache(cache_key, payload_json, expires_at, updated_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(cache_key) DO UPDATE SET
+                       payload_json=excluded.payload_json,
+                       expires_at=excluded.expires_at,
+                       updated_at=excluded.updated_at""",
+                (str(key)[:500], payload, expires_at, utc_now()),
+            )
+            # Remove expired entries and keep cache disk usage bounded.
+            conn.execute(
+                "DELETE FROM youtube_public_cache WHERE expires_at<=?",
+                (time.time(),),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    except (sqlite3.Error, TypeError, ValueError):
+        logger.warning("YouTube public cache write failed")
 
 
 @app.post("/api/youtube/channel/resolve")
