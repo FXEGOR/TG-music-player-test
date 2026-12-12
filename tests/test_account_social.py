@@ -113,7 +113,7 @@ class AccountSocialApiTests(unittest.TestCase):
                     return jsonify({"status": "error"}), 401
                 g.telegram_user_id = telegram_id
                 g.telegram_user = {
-                    "first_name": "User " + telegram_id,
+                    "first_name": "Test User",
                     "username": "user" + telegram_id,
                     "photo_url": "",
                 }
