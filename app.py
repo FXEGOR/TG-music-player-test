@@ -3338,8 +3338,13 @@ def resolve_large_media_cover(media_id: int):
         ):
             return jsonify({"status": "error", "message": "Запись не найдена"}), 404
 
+        force_personal_refresh = request.args.get("refresh") == "rename"
         existing_cover = _valid_external_cover(row["cover_url"])
-        if existing_cover:
+
+        if force_personal_refresh and not _media_owner_matches(row, g.telegram_user_id):
+            return jsonify({"status": "error", "message": "Обновлять обложку может только владелец трека"}), 403
+
+        if existing_cover and not force_personal_refresh:
             return jsonify({
                 "status": "ok", "cover_large": existing_cover,
                 "source": row["cover_source"], "cached": True,
@@ -3348,37 +3353,79 @@ def resolve_large_media_cover(media_id: int):
         if row["media_type"] != "tg_audio":
             return jsonify({"status": "ok", "cover_large": None, "cached": True})
 
-        embedded_path = _embedded_media_cover_path(media_id)
-        if embedded_path:
-            token = _stream_token("cover", media_id, g.telegram_user_id)
-            embedded_url = request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
-            return jsonify({"status": "ok", "cover_large": embedded_url, "source": "embedded", "cached": True})
+        lookup_title = row["title"] or ""
+        lookup_artist = row["artist"] or ""
+        if force_personal_refresh:
+            with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                personal_override = load_personal_media_overrides(
+                    catalog_conn,
+                    owner_user_id=str(g.telegram_user_id),
+                    media_ids=[int(media_id)],
+                ).get(int(media_id), {})
+            if personal_override.get("title_override") is not None:
+                lookup_title = personal_override["title_override"]
+            if personal_override.get("artist_override") is not None:
+                lookup_artist = personal_override["artist_override"]
+        else:
+            embedded_path = _embedded_media_cover_path(media_id)
+            if embedded_path:
+                token = _stream_token("cover", media_id, g.telegram_user_id)
+                embedded_url = request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
+                return jsonify({"status": "ok", "cover_large": embedded_url, "source": "embedded", "cached": True})
 
-        if MutagenFile is not None and not row["cover_embedded_checked_at"]:
-            audio_bytes = _download_personal_audio_for_artwork(media_id, g.telegram_user_id)
-            if audio_bytes:
-                artwork = extract_embedded_cover(audio_bytes)
-                saved_path = _save_embedded_media_cover(media_id, artwork) if artwork else None
-                with db_session() as conn:
+            if MutagenFile is not None and not row["cover_embedded_checked_at"]:
+                audio_bytes = _download_personal_audio_for_artwork(media_id, g.telegram_user_id)
+                if audio_bytes:
+                    artwork = extract_embedded_cover(audio_bytes)
+                    saved_path = _save_embedded_media_cover(media_id, artwork) if artwork else None
+                    with db_session() as conn:
+                        conn.execute(
+                            """UPDATE tg_media SET cover_embedded_checked_at=?,
+                                      cover_source=CASE WHEN ? THEN 'embedded' ELSE cover_source END
+                               WHERE id=?""",
+                            (utc_now(), 1 if saved_path else 0, media_id),
+                        )
+                    if saved_path:
+                        token = _stream_token("cover", media_id, g.telegram_user_id)
+                        embedded_url = request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
+                        return jsonify({"status": "ok", "cover_large": embedded_url, "source": "embedded", "cached": False})
+
+            if _cover_lookup_recent(row["cover_checked_at"], row["cover_lookup_status"]):
+                return jsonify({
+                    "status": "ok", "cover_large": None,
+                    "cached": True, "lookup_status": row["cover_lookup_status"],
+                })
+
+        cover_url, source, provider_responded = _find_large_cover(lookup_title, lookup_artist)
+        status = "found" if cover_url else ("not_found" if provider_responded else "error")
+
+        if force_personal_refresh:
+            owner_ids = sorted(expected_legacy_user_ids(g.telegram_user_id))
+            placeholders = ",".join("?" for _ in owner_ids)
+            with db_session() as conn:
+                if cover_url:
                     conn.execute(
-                        """UPDATE tg_media SET cover_embedded_checked_at=?,
-                                  cover_source=CASE WHEN ? THEN 'embedded' ELSE cover_source END
-                           WHERE id=?""",
-                        (utc_now(), 1 if saved_path else 0, media_id),
+                        """UPDATE tg_media
+                           SET cover_url=?, cover_source=?, cover_checked_at=?, cover_lookup_status=?
+                           WHERE id=? AND media_type='tg_audio' AND user_id IN ({})""".format(placeholders),
+                        ("{}".format(cover_url), "personal_rename:" + str(source or "unknown"),
+                         utc_now(), status, int(media_id), *owner_ids),
                     )
-                if saved_path:
-                    token = _stream_token("cover", media_id, g.telegram_user_id)
-                    embedded_url = request.url_root.rstrip("/") + "/api/media-cover/{}?token={}".format(media_id, token)
-                    return jsonify({"status": "ok", "cover_large": embedded_url, "source": "embedded", "cached": False})
-
-        if _cover_lookup_recent(row["cover_checked_at"], row["cover_lookup_status"]):
+                else:
+                    # Do not destroy a working cover when providers have no confident match.
+                    conn.execute(
+                        """UPDATE tg_media SET cover_checked_at=?, cover_lookup_status=?
+                           WHERE id=? AND media_type='tg_audio' AND user_id IN ({})""".format(placeholders),
+                        (utc_now(), status, int(media_id), *owner_ids),
+                    )
+            selected_cover = cover_url or existing_cover
+            selected_source = ("personal_rename:" + str(source or "unknown")) if cover_url else row["cover_source"]
             return jsonify({
-                "status": "ok", "cover_large": None,
-                "cached": True, "lookup_status": row["cover_lookup_status"],
+                "status": "ok", "cover_large": selected_cover,
+                "source": selected_source, "cached": False,
+                "lookup_status": status, "refreshed": bool(cover_url),
             })
 
-        cover_url, source, provider_responded = _find_large_cover(row["title"] or "", row["artist"] or "")
-        status = "found" if cover_url else ("not_found" if provider_responded else "error")
         with db_session() as conn:
             conn.execute(
                 """UPDATE tg_media
@@ -3496,14 +3543,20 @@ def get_tg_media(user_id: str):
                     """UPDATE tg_media
                        SET title=CASE WHEN ? <> '' THEN ? ELSE title END,
                            artist=CASE WHEN ? <> '' THEN ? ELSE artist END,
-                           cover_url=CASE WHEN ? <> '' THEN ? ELSE cover_url END,
-                           cover_source=CASE WHEN ? <> '' THEN 'catalog' ELSE cover_source END
+                           cover_url=CASE
+                               WHEN ? <> '' AND COALESCE(cover_source,'') NOT LIKE 'personal_rename:%'
+                               THEN ? ELSE cover_url END,
+                           cover_source=CASE
+                               WHEN ? <> '' AND COALESCE(cover_source,'') NOT LIKE 'personal_rename:%'
+                               THEN 'catalog' ELSE cover_source END
                        WHERE id=? AND user_id IN ({}) AND media_type='tg_audio'
                          AND (
                              (? <> '' AND COALESCE(title,'') <> ?)
                              OR (? <> '' AND COALESCE(artist,'') <> ?)
-                             OR (? <> '' AND COALESCE(cover_url,'') <> ?)
-                             OR (? <> '' AND COALESCE(cover_source,'') <> 'catalog')
+                             OR (? <> '' AND COALESCE(cover_url,'') <> ?
+                                 AND COALESCE(cover_source,'') NOT LIKE 'personal_rename:%')
+                             OR (? <> '' AND COALESCE(cover_source,'') <> 'catalog'
+                                 AND COALESCE(cover_source,'') NOT LIKE 'personal_rename:%')
                          )""".format(placeholders),
                     (
                         catalog_title, catalog_title,
@@ -3543,15 +3596,22 @@ def get_tg_media(user_id: str):
             f"{base_url}/api/media-cover/{media_id}?token={cover_token}"
             if embedded_path else None
         )
-        cover_small = None
-        if embedded_cover_url:
+        # A cover explicitly found after a personal rename takes priority for
+        # this owner's track card, including over embedded Telegram artwork.
+        personal_rename_cover = (
+            _valid_external_cover(row["cover_url"])
+            if str(row["cover_source"] or "").startswith("personal_rename:")
+            else None
+        )
+        cover_small = personal_rename_cover
+        if not cover_small and embedded_cover_url:
             cover_small = embedded_cover_url
-        elif row["thumb_file_id"] or row["thumb_file_path"]:
+        elif not cover_small and (row["thumb_file_id"] or row["thumb_file_path"]):
             cover_small = f"{base_url}/api/media-cover/{media_id}?token={cover_token}"
-        else:
+        elif not cover_small:
             # Older records without a Telegram thumbnail keep their saved external cover.
             cover_small = _valid_external_cover(row["cover_url"])
-        cover_large = _valid_external_cover(row["cover_url"]) or embedded_cover_url
+        cover_large = personal_rename_cover or _valid_external_cover(row["cover_url"]) or embedded_cover_url
 
         catalog_metadata = catalog_metadata_by_media.get(media_id)
         catalog_cover_used = False
@@ -3579,6 +3639,13 @@ def get_tg_media(user_id: str):
         if personal_override.get("artist_override") is not None:
             display_artist = personal_override["artist_override"]
 
+        # Keep a manually refreshed cover attached to this personal media row,
+        # without changing the linked public catalog release artwork.
+        if personal_rename_cover:
+            cover_small = personal_rename_cover
+            cover_large = personal_rename_cover
+            catalog_cover_used = False
+
         items.append({
             "id": media_id,
             "type": row["media_type"],
@@ -3592,7 +3659,7 @@ def get_tg_media(user_id: str):
             "cover": cover_small,  # Backward-compatible small-cover field.
             "cover_small": cover_small,
             "cover_large": cover_large,
-            "cover_source": "catalog" if catalog_cover_used else ("embedded" if embedded_path else row["cover_source"]),
+            "cover_source": row["cover_source"] if personal_rename_cover else ("catalog" if catalog_cover_used else ("embedded" if embedded_path else row["cover_source"])),
             "stream_url": stream_url,
         })
 
