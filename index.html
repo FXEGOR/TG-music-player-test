@@ -204,6 +204,9 @@
         .account-social-person,.account-post-item,.account-playlist-item { display:flex; align-items:center; gap:10px; min-width:0; padding:9px; border:1px solid var(--border); border-radius:12px; background:var(--bg-body); }
         .account-social-person img { width:38px; height:38px; flex:0 0 38px; border-radius:50%; object-fit:cover; background:var(--bg-card); }
         .account-social-person-info,.account-post-content,.account-playlist-info { flex:1; min-width:0; }
+        .account-social-person-clickable { cursor:pointer; transition:border-color .15s ease,background .15s ease; }
+        .account-social-person-clickable:hover { border-color:var(--accent); }
+        .account-social-person-clickable:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
         .account-social-person-info strong,.account-playlist-info strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
         .account-social-person-info small,.account-playlist-info small { display:block; margin-top:3px; color:var(--text-sub); font-size:10px; }
         .account-social-actions { display:flex; align-items:center; gap:5px; flex:0 0 auto; }
@@ -796,6 +799,7 @@
         </div>
 
         <div id="account-public-view" class="account-public-view" style="display:none;">
+            <button type="button" id="fx-public-back-to-friends" class="account-back-button" onclick="fxReturnToFriends()" style="display:none;margin-bottom:12px;">‹ <span>Назад к друзьям</span></button>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
                 <h2 class="account-public-title" id="fx-public-view-title">Профиль FX</h2>
                 <button type="button" class="account-mini-action" onclick="fxCopyCurrentPublicLink()">Копировать ссылку</button>

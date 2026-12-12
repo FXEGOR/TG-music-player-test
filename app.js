@@ -5808,7 +5808,7 @@ function telegramAuthHeaders(extraHeaders) {
     return headers;
 }
 
-var fxAccountSocialState = { profile: null, loading: false, publicProfileId: '', publicPlaylistId: '', publicOwnerId: '' };
+var fxAccountSocialState = { profile: null, loading: false, publicProfileId: '', publicPlaylistId: '', publicOwnerId: '', returnToFriends: false };
 
 function fxAccountApi(path, options) {
     var opts = options || {};
@@ -6028,6 +6028,23 @@ function fxRenderAccountFriends(profile) {
 function fxCreateSocialPerson(person) {
     var row = document.createElement('div');
     row.className = 'account-social-person';
+    var personFxId = String(person && person.fx_id || '').trim().toUpperCase();
+    if (personFxId) {
+        row.classList.add('account-social-person-clickable');
+        row.setAttribute('role', 'button');
+        row.setAttribute('tabindex', '0');
+        row.setAttribute('aria-label', (fxLanguage === 'en' ? 'Open profile of ' : 'Открыть профиль пользователя ') + (person.name || personFxId));
+        var openProfile = function(event) {
+            if (event && event.target && event.target.closest && event.target.closest('.account-social-actions')) return;
+            if (event && event.type === 'keydown') {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+            }
+            fxOpenFriendProfile(personFxId);
+        };
+        row.addEventListener('click', openProfile);
+        row.addEventListener('keydown', openProfile);
+    }
     var avatar = document.createElement('img');
     avatar.src = person.avatar_url || defaultCover;
     avatar.alt = '';
@@ -6041,6 +6058,32 @@ function fxCreateSocialPerson(person) {
     info.append(name, id);
     row.append(avatar, info);
     return row;
+}
+
+function fxOpenFriendProfile(fxId) {
+    var targetFxId = String(fxId || '').trim().toUpperCase();
+    if (!/^FX-[0-9A-F]{10}$/.test(targetFxId)) return;
+    fxAccountSocialState.returnToFriends = true;
+    fxLoadPublicFxProfile(targetFxId, { fromFriends: true });
+}
+
+function fxReturnToFriends() {
+    if (!fxAccountSocialState.returnToFriends) return;
+    fxAccountSocialState.publicProfileId = '';
+    fxAccountSocialState.publicPlaylistId = '';
+    fxAccountSocialState.publicOwnerId = '';
+    fxAccountSocialState.returnToFriends = false;
+
+    var publicView = document.getElementById('account-public-view');
+    if (publicView) publicView.style.display = 'none';
+    var header = document.querySelector('.header');
+    if (header) header.style.display = 'flex';
+    var headerButtons = document.getElementById('header-btns');
+    if (headerButtons) headerButtons.style.display = 'none';
+
+    fxLastNavPress = '';
+    switchTab('account');
+    fxScrollAccountSection('account-friends-section');
 }
 
 function fxRenderAccountPlaylists() {
@@ -6284,7 +6327,11 @@ function fxRenderPublicPlaylistSummaries(playlists) {
     });
 }
 
-function fxLoadPublicFxProfile(fxId) {
+function fxLoadPublicFxProfile(fxId, options) {
+    var fromFriends = !!(options && options.fromFriends);
+    fxAccountSocialState.returnToFriends = fromFriends;
+    var backButton = document.getElementById('fx-public-back-to-friends');
+    if (backButton) backButton.style.display = fromFriends ? 'inline-flex' : 'none';
     if (!SYNC_URL) {
         fxShowAccountPublicShell();
         var missingStatus = document.getElementById('fx-public-status');
@@ -6347,6 +6394,8 @@ function fxLoadPublicPlaylist(ownerId, playlistId) {
     fxAccountSocialState.publicOwnerId = fxAccountSocialState.publicProfileId;
     fxAccountSocialState.publicPlaylistId = String(playlistId || '');
     fxShowAccountPublicShell();
+    var backButton = document.getElementById('fx-public-back-to-friends');
+    if (backButton) backButton.style.display = 'none';
     document.getElementById('fx-public-profile-content').style.display = 'none';
     document.getElementById('fx-public-playlist-content').style.display = 'block';
     document.getElementById('fx-public-view-title').textContent = fxLanguage === 'en' ? 'Public playlist' : 'Публичный плейлист';
@@ -6392,10 +6441,7 @@ function fxLoadPublicPlaylist(ownerId, playlistId) {
 function fxOpenCurrentPublicProfile() {
     var profileId = fxAccountSocialState.publicOwnerId || fxAccountSocialState.publicProfileId;
     if (!profileId) return;
-    var url = new URL(window.location.href);
-    url.search = '';
-    url.searchParams.set('fx_profile', profileId);
-    window.location.href = url.toString();
+    fxLoadPublicFxProfile(profileId, { fromFriends: !!fxAccountSocialState.returnToFriends });
 }
 
 function fxAddPublicProfileAsFriend() {
