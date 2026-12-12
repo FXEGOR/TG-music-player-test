@@ -5,6 +5,7 @@ from pathlib import Path
 from backend.catalog_db import connect_catalog_db, initialize_catalog_db
 from backend.catalog_index_builder import build_catalog_entities_from_metadata
 from backend.catalog_index_queue import complete_catalog_index_job, enqueue_catalog_media
+from backend.catalog_public_entities import get_public_artist
 
 
 class CatalogIndexBuilderTests(unittest.TestCase):
@@ -207,6 +208,13 @@ class CatalogIndexBuilderTests(unittest.TestCase):
             self.assertEqual(len(genres), 2)
             self.assertEqual(genres[0]["name"], "Indie Rock")
             self.assertEqual(genres[0]["is_primary"], 1)
+
+            public_artist = get_public_artist(conn, artist["public_id"])
+            self.assertIsNotNone(public_artist)
+            self.assertEqual(
+                [item["name"] for item in public_artist["genres"]],
+                ["Indie Rock", "Alternative"],
+            )
 
     def test_artist_profile_is_not_promoted_without_cross_provider_confirmation(self):
         metadata = {
