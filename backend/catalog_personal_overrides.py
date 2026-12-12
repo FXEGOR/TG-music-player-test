@@ -31,6 +31,13 @@ def save_personal_media_override(
     if not owner or media_id <= 0:
         raise ValueError("Invalid owner or media ID")
 
+    title_override = normalize_override_text(
+        title_override, field="title", max_length=300
+    )
+    artist_override = normalize_override_text(
+        artist_override, field="artist", max_length=200
+    )
+
     if title_override is None and artist_override is None:
         conn.execute(
             "DELETE FROM personal_media_metadata_overrides WHERE media_id=? AND owner_user_id=?",
