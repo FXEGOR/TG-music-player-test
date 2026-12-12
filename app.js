@@ -22,7 +22,7 @@ localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 
 var FX_EN_TRANSLATIONS = {
-    "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
+    "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
     "Ссылка на YouTube-канал или @handle":"YouTube channel link or @handle",
@@ -5736,7 +5736,9 @@ function renderProfile() {
     }
 
     var collectionCards = savedTracks.filter(function(item) {
-        return item && item.type === 'note' && item.collectionType !== 'youtube_channel';
+        return item && item.type === 'note' &&
+            item.collectionType !== 'youtube_channel' &&
+            item.collectionType !== 'youtube_video';
     });
     var statusKeys = ['plan', 'listen', 'fav', 'done', 'drop'];
     var statusCounts = { plan: 0, listen: 0, fav: 0, done: 0, drop: 0 };
@@ -6688,6 +6690,7 @@ function loadTgMedia(forceRefresh) {
                 if (typeof refreshCurrentMediaView === 'function') {
                     refreshCurrentMediaView(true);
                 }
+                if (activeTab === 'account') renderProfile();
             }
         })
         .catch(function() { restoreLocalQueuePlayerUI(); })
