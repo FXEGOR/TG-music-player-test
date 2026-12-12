@@ -59,8 +59,10 @@
         .home-empty-copy { min-width: 0; }
         .home-empty-title { font-size: 13px; font-weight: 650; }
         .home-empty-description { margin-top: 3px; color: var(--text-sub); font-size: 11px; line-height: 1.4; }
-        .home-release-scroll { display:flex; gap:12px; overflow-x:auto; padding:1px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; }
+        .home-release-scroll { display:flex; gap:12px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; cursor:grab; user-select:none; -webkit-user-select:none; }
+        .home-release-scroll:active { cursor:grabbing; }
         .home-release-scroll::-webkit-scrollbar { display:none; }
+        .fx-home-mouse-dragging { cursor:grabbing !important; user-select:none !important; -webkit-user-select:none !important; }
         .home-release-card { flex:0 0 142px; width:142px; min-width:0; padding:8px; border:1px solid var(--border); border-radius:13px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; scroll-snap-align:start; }
         .home-release-card img { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:9px; background:var(--bg-body); margin-bottom:8px; }
         .home-release-card-title { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:700; }
@@ -78,10 +80,14 @@
         .home-video-all { padding:0; border:0; background:transparent; color:var(--text-sub); font-size:10px; white-space:nowrap; cursor:pointer; }
         .home-video-nav { width:27px; height:27px; border:1px solid var(--border); border-radius:50%; background:var(--bg-card); color:var(--text-main); font-size:17px; line-height:1; cursor:pointer; }
         .home-video-nav:disabled { opacity:.28; cursor:default; }
-        .home-video-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 10px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; cursor:grab; }
+        .home-video-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 10px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; cursor:grab; user-select:none; -webkit-user-select:none; }
         .home-video-grid:active { cursor:grabbing; }
         .home-video-grid::-webkit-scrollbar { display:none; }
         .home-video-grid .home-empty-state { flex:0 0 100%; }
+        @media (max-width: 600px) {
+            .home-video-nav { display:none; }
+        }
+
         .home-video-card { display:block; flex:0 0 clamp(210px,42vw,260px); width:clamp(210px,42vw,260px); min-width:0; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; overflow:hidden; scroll-snap-align:start; }
         .home-video-card-link { display:block; min-width:0; color:inherit; text-decoration:none; }
         .home-video-card img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:var(--bg-body); }
@@ -463,7 +469,11 @@
         <section class="home-section" aria-labelledby="home-releases-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-releases-title">Новые релизы</h3>
-                <span class="home-section-caption">Альбомы и синглы</span>
+                <div class="home-video-heading-actions">
+                    <button type="button" class="home-video-nav" aria-label="Предыдущие релизы" title="Влево" onclick="fxScrollHomeList('home-release-list', -1)">‹</button>
+                    <button type="button" class="home-video-nav" aria-label="Следующие релизы" title="Вправо" onclick="fxScrollHomeList('home-release-list', 1)">›</button>
+                    <span class="home-section-caption">Альбомы и синглы</span>
+                </div>
             </div>
             <div class="home-release-scroll" id="home-release-list" aria-live="polite">
                 <div class="home-empty-state">
@@ -480,6 +490,8 @@
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-videos-title">Новые видео</h3>
                 <div class="home-video-heading-actions">
+                    <button type="button" class="home-video-nav" aria-label="Предыдущие видео" title="Влево" onclick="fxScrollHomeList('home-video-list', -1)">‹</button>
+                    <button type="button" class="home-video-nav" aria-label="Следующие видео" title="Вправо" onclick="fxScrollHomeList('home-video-list', 1)">›</button>
                     <button type="button" class="home-video-all" onclick="openHomeYouTubeChannels()">Все каналы →</button>
                 </div>
             </div>
