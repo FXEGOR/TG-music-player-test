@@ -43,7 +43,10 @@ from backend.catalog_personal_overrides import (
     save_personal_media_override,
 )
 from backend.catalog_worker_auth import worker_token_is_valid
-from backend.catalog_metadata_queue import enqueue_catalog_metadata_job
+from backend.catalog_metadata_queue import (
+    catalog_metadata_enrichment_status,
+    enqueue_catalog_metadata_job,
+)
 from backend.catalog_index_queue import (
     catalog_indexer_status,
     claim_next_catalog_index_job,
@@ -1362,6 +1365,12 @@ def catalog_indexer_admin_status():
             ).fetchone()[0])
         with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
             counts = catalog_indexer_status(catalog_conn)
+            metadata_counts = catalog_metadata_enrichment_status(catalog_conn)
+            confirmed_artist_count = int(catalog_conn.execute(
+                """SELECT COUNT(*) FROM artists
+                    WHERE verification_status='verified'
+                      AND visibility_status='public'"""
+            ).fetchone()[0])
             backfill_row = catalog_conn.execute(
                 """SELECT last_media_id, scanned_count, is_complete
                      FROM catalog_indexer_backfill_state WHERE id=1"""
@@ -1389,6 +1398,11 @@ def catalog_indexer_admin_status():
         return jsonify({
             "status": "ok",
             "counts": counts,
+            "metadata_enrichment": {
+                "counts": metadata_counts,
+                "total_jobs": sum(metadata_counts.values()),
+                "confirmed_artists": confirmed_artist_count,
+            },
             "backfill": {
                 "total_audio": total_audio_media,
                 "scanned_audio": int(backfill_row["scanned_count"] or 0) if backfill_row else 0,
