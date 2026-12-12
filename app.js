@@ -1549,9 +1549,7 @@ function updateHomeYouTubeSaveButton(button, video) {
     button.title = saved
         ? (fxLanguage === 'en' ? 'Saved in Collection' : 'Уже в Коллекции')
         : (fxLanguage === 'en' ? 'Add to Collection' : 'Добавить в Коллекцию');
-    button.innerHTML = saved
-        ? '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h5v13H4zM10 3.5h5v15h-5zM16 7h4v11h-4z"/><path d="m7.5 11.5 2 2 4-4"/></svg>'
-        : '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h5v13H4zM10 3.5h5v15h-5zM16 7h4v11h-4z"/><path d="M2.5 20.5h19"/></svg>';
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h5v13H4zM10 3.5h5v15h-5zM16 7h4v11h-4z"/><path d="M2.5 20.5h19"/></svg>';
 }
 
 function saveYouTubeVideoToCollection(video) {
@@ -1613,14 +1611,23 @@ function renderHomeYouTubeVideos(options) {
     if (!box) return;
     var opts = options || {};
     var items = Array.isArray(fxHomeYouTube.items) ? fxHomeYouTube.items : [];
-    var start = Math.max(0, fxHomeYouTube.page * 2);
-    var visible = items.slice(start, start + 2);
+    var visible = items;
+    if (!box.dataset.horizontalWheelBound) {
+        box.dataset.horizontalWheelBound = '1';
+        box.addEventListener('wheel', function(event) {
+            if (box.scrollWidth <= box.clientWidth) return;
+            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+                event.preventDefault();
+                box.scrollLeft += event.deltaY;
+            }
+        }, { passive: false });
+    }
     box.replaceChildren();
 
     function addEmpty(title, description, showAdd) {
         var state = document.createElement('div');
         state.className = 'home-empty-state';
-        state.style.gridColumn = '1 / -1';
+        state.style.flex = '0 0 100%';
         var icon = document.createElement('div');
         icon.className = 'home-empty-icon';
         icon.textContent = '▷';
@@ -1639,7 +1646,7 @@ function renderHomeYouTubeVideos(options) {
             var add = document.createElement('button');
             add.type = 'button';
             add.className = 'home-shortcut';
-            add.style.gridColumn = '1 / -1';
+            add.style.flex = '0 0 100%';
             add.textContent = fxLanguage === 'en' ? '＋ Add YouTube channel' : '＋ Добавить YouTube-канал';
             add.addEventListener('click', openAddYouTubeChannel);
             box.appendChild(add);
@@ -1683,7 +1690,7 @@ function renderHomeYouTubeVideos(options) {
         var retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'home-shortcut';
-        retry.style.gridColumn = '1 / -1';
+        retry.style.flex = '0 0 100%';
         retry.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
         retry.addEventListener('click', function() { loadHomeYouTubeVideos(true); });
         box.appendChild(retry);
@@ -1766,24 +1773,6 @@ function renderHomeYouTubeVideos(options) {
         });
     }
 
-    var previous = document.getElementById('home-video-prev');
-    var next = document.getElementById('home-video-next');
-    var pageCount = Math.max(1, Math.ceil(items.length / 2));
-    if (previous) {
-        previous.disabled = !items.length || fxHomeYouTube.page <= 0;
-        previous.style.display = items.length > 2 ? 'inline-flex' : 'none';
-    }
-    if (next) {
-        next.disabled = !items.length || fxHomeYouTube.page >= pageCount - 1;
-        next.style.display = items.length > 2 ? 'inline-flex' : 'none';
-    }
-}
-
-function shiftHomeYouTubeVideos(direction) {
-    var count = Math.ceil((fxHomeYouTube.items || []).length / 2);
-    if (!count) return;
-    fxHomeYouTube.page = Math.max(0, Math.min(count - 1, fxHomeYouTube.page + (Number(direction) || 0)));
-    renderHomeYouTubeVideos();
 }
 
 function loadHomeYouTubeVideos(forceRefresh) {
