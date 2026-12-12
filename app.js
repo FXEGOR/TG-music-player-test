@@ -1506,9 +1506,28 @@ function renderHomeYouTubeVideos(options) {
             false
         );
     } else if (opts.error) {
-        var message = opts.error === 'YOUTUBE_API_NOT_CONFIGURED'
-            ? (fxLanguage === 'en' ? 'YouTube API key is not configured on the server.' : 'На сервере ещё не настроен ключ YouTube API.')
-            : (fxLanguage === 'en' ? 'Could not load YouTube videos. Try again later.' : 'Не удалось загрузить видео YouTube. Попробуй позже.');
+        var message = '';
+        if (opts.error === 'YOUTUBE_API_NOT_CONFIGURED') {
+            message = fxLanguage === 'en'
+                ? 'YouTube API key is not configured on the server.'
+                : 'На сервере ещё не настроен ключ YouTube API.';
+        } else if (opts.error === 'YOUTUBE_DAILY_BUDGET_REACHED' || opts.error === 'YOUTUBE_QUOTA_EXCEEDED') {
+            message = fxLanguage === 'en'
+                ? 'YouTube daily request quota has been reached. It will refresh after the quota reset.'
+                : 'Дневной лимит YouTube API исчерпан. Он обновится после сброса квоты.';
+        } else if (opts.error === 'YOUTUBE_API_KEY_INVALID') {
+            message = fxLanguage === 'en'
+                ? 'The YouTube API key is invalid or restricted incorrectly.'
+                : 'Ключ YouTube API недействителен или неправильно ограничен.';
+        } else if (opts.error === 'YOUTUBE_USER_RATE_LIMIT') {
+            message = fxLanguage === 'en'
+                ? 'YouTube was checked recently. Please try again in a moment.'
+                : 'YouTube недавно проверялся. Попробуй ещё раз немного позже.';
+        } else {
+            message = fxLanguage === 'en'
+                ? 'Could not load YouTube videos. Try again later.'
+                : 'Не удалось загрузить видео YouTube. Попробуй позже.';
+        }
         addEmpty(
             fxLanguage === 'en' ? 'YouTube updates unavailable' : 'Обновления YouTube недоступны',
             message,
