@@ -19,6 +19,13 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
             CREATE TABLE artist_aliases (
                 id INTEGER PRIMARY KEY, artist_id INTEGER, alias TEXT, locale TEXT, alias_type TEXT
             );
+            CREATE TABLE genres (
+                id INTEGER PRIMARY KEY, name TEXT, slug TEXT
+            );
+            CREATE TABLE artist_genres (
+                artist_id INTEGER, genre_id INTEGER, is_primary INTEGER,
+                confidence REAL, source_note TEXT
+            );
             CREATE TABLE artist_external_ids (
                 id INTEGER PRIMARY KEY, artist_id INTEGER, provider TEXT, external_id TEXT,
                 external_url TEXT, match_status TEXT
@@ -104,6 +111,8 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.conn.execute(
             "INSERT INTO artist_aliases VALUES (1,1,'СМ','ru','short_name')"
         )
+        self.conn.execute("INSERT INTO genres VALUES (1,'Indie Rock','indie-rock')")
+        self.conn.execute("INSERT INTO artist_genres VALUES (1,1,1,0.7,'MusicBrainz')")
         self.conn.execute(
             "INSERT INTO artist_external_ids VALUES (1,1,'VK','artist-1','https://vk.com/artist1','confirmed')"
         )
@@ -139,6 +148,7 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.assertEqual(artist["image_url"], "https://img.example/licensed.jpg")
         self.assertEqual([x["provider"] for x in artist["external_links"]], ["VK"])
         self.assertEqual([x["alias"] for x in artist["aliases"]], ["СМ"])
+        self.assertEqual([x["name"] for x in artist["genres"]], ["Indie Rock"])
         self.assertEqual([x["public_id"] for x in artist["releases"]], ["release-public"])
         self.assertEqual([x["public_id"] for x in artist["tracks"]], ["track-public"])
         self.assertNotIn("PRIVATE_TELEGRAM_FILE_ID", repr(artist))
