@@ -597,8 +597,8 @@ def lookup_collection_public_artists():
         return jsonify({"status": "error", "message": "Не удалось найти исполнителей в каталоге"}), 500
 
 
-# Public YouTube metadata is cached briefly in this process. Collection membership
-# itself stays in the user's existing cloud-synced savedTracks records.
+# Public YouTube metadata is cached in a shared SQLite file plus a small
+# process-local L1 cache. Collection membership stays in the user's cloud backup.
 _YOUTUBE_API_CACHE: Dict[str, Tuple[float, Any]] = {}
 _YOUTUBE_API_CACHE_TTL_SECONDS = 900
 _YOUTUBE_API_DAILY_BUDGET = 4000
