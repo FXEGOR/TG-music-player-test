@@ -120,7 +120,7 @@ CORS(
     resources={r"/api/.*": {"origins": CORS_ALLOWED_ORIGINS}},
     allow_headers=["Content-Type", "X-Telegram-Init-Data", "Range"],
     expose_headers=["Content-Length", "Content-Range", "Accept-Ranges", "Server-Timing"],
-    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
 )
 
 logging.basicConfig(level=logging.INFO)
