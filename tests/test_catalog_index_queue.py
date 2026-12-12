@@ -8,6 +8,7 @@ from backend.catalog_index_queue import (
     complete_catalog_index_job,
     enqueue_catalog_media,
     enqueue_catalog_media_page,
+    enqueue_catalog_backfill_batch,
     fail_catalog_index_job,
     skip_catalog_index_job,
 )
@@ -48,6 +49,43 @@ class CatalogIndexQueueTests(unittest.TestCase):
         result = enqueue_catalog_media_page(self.conn, [11, 12, 0, None, "bad"])
         self.assertEqual(result, {"examined": 5, "queued": 2})
         self.assertEqual(catalog_indexer_status(self.conn)["pending"], 3)
+
+    def test_automatic_backfill_advances_cursor_and_skips_existing_jobs(self):
+        legacy = sqlite3.connect(":memory:")
+        legacy.row_factory = sqlite3.Row
+        legacy.execute(
+            "CREATE TABLE tg_media (id INTEGER PRIMARY KEY, media_type TEXT NOT NULL)"
+        )
+        legacy.executemany(
+            "INSERT INTO tg_media(id, media_type) VALUES (?, ?)",
+            [
+                (1, "tg_audio"),
+                (2, "tg_audio"),
+                (3, "tg_audio"),
+                (4, "tg_video"),
+                (5, "tg_audio"),
+            ],
+        )
+        enqueue_catalog_media(self.conn, 2)
+        self.conn.commit()
+
+        first = enqueue_catalog_backfill_batch(
+            legacy, self.conn, cursor=0, queue_capacity=2
+        )
+        self.assertEqual(first["queued"], 2)
+        self.assertEqual(first["next_cursor"], 3)
+        self.assertFalse(first["complete"])
+        self.assertEqual(catalog_indexer_status(self.conn)["pending"], 3)
+
+        second = enqueue_catalog_backfill_batch(
+            legacy, self.conn, cursor=first["next_cursor"], queue_capacity=2
+        )
+        self.assertEqual(second["queued"], 1)
+        self.assertEqual(second["next_cursor"], 5)
+        self.assertTrue(second["complete"])
+        self.assertEqual(catalog_indexer_status(self.conn)["pending"], 4)
+
+        legacy.close()
 
     def test_claim_complete_and_store_metadata_without_owner_fields(self):
         enqueue_catalog_media(self.conn, 25)

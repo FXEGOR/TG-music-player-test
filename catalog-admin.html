@@ -83,9 +83,8 @@
         <button type="button" id="indexer-refresh">Обновить</button>
       </div>
       <div class="sub" style="margin:10px 0 14px">
-        Новые аудиозаписи автоматически попадают в очередь после получения ботом.
-        Старую медиатеку можно добавить в очередь отдельно. Само чтение тегов выполняется небольшими порциями;
-        личные файлы и записи в backups.db не изменяются.
+        Новые аудиозаписи попадают в очередь сразу. Старую медиатеку фоновый worker сам добавляет порциями и обрабатывает без нажатия кнопок.
+        Ручные кнопки ниже оставлены только для диагностики и повторного запуска. Личные файлы и записи в backups.db не изменяются.
       </div>
       <section class="stats" style="grid-template-columns:repeat(3,1fr)">
         <div class="stat"><b id="indexer-pending">—</b><span>Ожидают</span></div>
@@ -94,6 +93,7 @@
         <div class="stat"><b id="indexer-skipped">—</b><span>Пропущено</span></div>
         <div class="stat"><b id="indexer-artists">—</b><span>Исполнители-кандидаты</span></div>
         <div class="stat"><b id="indexer-releases">—</b><span>Релизы-кандидаты</span></div>
+        <div class="stat"><b id="indexer-library-progress">—</b><span>Проверено из всей медиатеки</span></div>
       </section>
       <div id="indexer-summary" class="sub" style="margin:8px 0 14px" aria-live="polite">Индексация ещё не запускалась.</div>
       <h3 style="margin:14px 0 8px">Найденные альбомы</h3>
@@ -443,7 +443,13 @@
       $('indexer-skipped').textContent=String(counts.skipped||0);
       $('indexer-artists').textContent=String(data.candidate_artists_sampled||0);
       $('indexer-releases').textContent=String(data.candidate_releases_sampled||0);
-      $('indexer-summary').textContent='Сохранено тегов: '+(counts.results||0)+'. Для группировки просмотрено последних записей: '+(data.tagged_rows_sampled||0)+'.';
+      var backfill=data.backfill||{};
+      var totalAudio=Number(backfill.total_audio||0);
+      var scannedAudio=Number(backfill.scanned_audio||0);
+      $('indexer-library-progress').textContent=backfill.complete
+        ? String(totalAudio)+' / '+String(totalAudio)
+        : String(Math.min(scannedAudio,totalAudio))+' / '+String(totalAudio);
+      $('indexer-summary').textContent='Сохранено тегов: '+(counts.results||0)+'. Просмотрено старых аудиозаписей: '+scannedAudio+' из '+totalAudio+'. Для группировки просмотрено последних записей: '+(data.tagged_rows_sampled||0)+'.';
       var list=$('indexer-candidates');list.replaceChildren();
       (data.release_candidates||[]).forEach(function(item){
         var card=document.createElement('div');card.className='item';

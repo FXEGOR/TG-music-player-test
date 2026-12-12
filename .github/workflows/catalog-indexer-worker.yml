@@ -1,9 +1,18 @@
 name: Catalog audio indexer worker
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "app.py"
+      - "backend/catalog_index_queue.py"
+      - "backend/catalog_index_builder.py"
+      - "backend/catalog_metadata_*.py"
+      - "database/catalog_schema_v*.sql"
+      - ".github/workflows/catalog-indexer-worker.yml"
   schedule:
-    # Every 10 minutes, offset from the top of the hour to reduce schedule contention.
-    - cron: "7,17,27,37,47,57 * * * *"
+    # Every 5 minutes, offset from the top of the hour.
+    - cron: "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +25,7 @@ concurrency:
 jobs:
   process-queue:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Process a small batch on PythonAnywhere
         shell: bash
