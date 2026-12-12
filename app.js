@@ -5910,6 +5910,61 @@ function syncFromBot(options) {
 }
 
 // --- ЭКРАН ДЕТАЛЬНОЙ КАРТОЧКИ RYM ---
+function renderDescriptionWithLinks(container, value) {
+    if (!container) return;
+    container.replaceChildren();
+
+    var text = String(value || '');
+    var pattern = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+    var punctuation = /[.,!?;:)}\]»”’]+$/;
+    var cursor = 0;
+    var match;
+
+    while ((match = pattern.exec(text)) !== null) {
+        var raw = match[0];
+        var urlText = raw;
+        var trailing = '';
+        var punctuationMatch = urlText.match(punctuation);
+        if (punctuationMatch) {
+            trailing = punctuationMatch[0];
+            urlText = urlText.slice(0, -trailing.length);
+        }
+
+        if (!urlText) continue;
+        if (match.index > cursor) {
+            container.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+        }
+
+        var href = /^www\./i.test(urlText) ? 'https://' + urlText : urlText;
+        var parsedUrl = null;
+        try {
+            parsedUrl = new URL(href);
+        } catch (e) {}
+
+        if (parsedUrl && (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') && parsedUrl.hostname) {
+            var anchor = document.createElement('a');
+            anchor.href = parsedUrl.href;
+            anchor.target = '_blank';
+            anchor.rel = 'noopener noreferrer';
+            anchor.textContent = urlText;
+            anchor.style.color = 'var(--accent)';
+            anchor.style.textDecoration = 'underline';
+            anchor.style.overflowWrap = 'anywhere';
+            anchor.addEventListener('click', function(event) { event.stopPropagation(); });
+            container.appendChild(anchor);
+        } else {
+            container.appendChild(document.createTextNode(urlText));
+        }
+
+        if (trailing) container.appendChild(document.createTextNode(trailing));
+        cursor = match.index + raw.length;
+    }
+
+    if (cursor < text.length) {
+        container.appendChild(document.createTextNode(text.slice(cursor)));
+    }
+}
+
 function openReleaseDetails(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
     if (!item) return;
@@ -5968,7 +6023,7 @@ function openReleaseDetails(id) {
         var videoDescription = String(item.youtubeVideoDescription || item.review || '').trim();
         if (videoDescriptionTitle) videoDescriptionTitle.textContent = fxLanguage === 'en' ? 'VIDEO DESCRIPTION' : 'ОПИСАНИЕ ВИДЕО';
         if (videoDescriptionEl) {
-            videoDescriptionEl.textContent = videoDescription || (fxLanguage === 'en' ? 'No description provided.' : 'Описание отсутствует.');
+            renderDescriptionWithLinks(videoDescriptionEl, videoDescription || (fxLanguage === 'en' ? 'No description provided.' : 'Описание отсутствует.'));
             videoDescriptionEl.style.color = videoDescription ? 'var(--text-main)' : 'var(--text-sub)';
             videoDescriptionEl.style.fontStyle = videoDescription ? 'normal' : 'italic';
         }
