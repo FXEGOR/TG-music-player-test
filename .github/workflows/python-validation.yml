@@ -49,6 +49,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_worker_auth.py' -v
       - name: Test GitHub-hosted Telegram audio worker
         run: python -m unittest discover -s tests -p 'test_catalog_github_indexer.py' -v
+      - name: Test YouTube channel parsing and feed normalization
+        run: python -m unittest discover -s tests -p 'test_youtube_channels.py' -v
       - name: Test provider metadata matching
         run: python -m unittest discover -s tests -p 'test_catalog_metadata_providers.py' -v
       - name: Test provider metadata queue
