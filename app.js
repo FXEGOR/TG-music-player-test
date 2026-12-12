@@ -139,6 +139,7 @@ var fxCatalogReturnSection = null;
 var fxCatalogReturnTab = null;
 var fxHomeReleases = { items: [], loadedAt: 0, loading: false, error: '' };
 var fxHomeFollowedArtists = { items: [], releases: [], loadedAt: 0, signature: '', loading: false, error: '' };
+var fxHomeYouTube = { items: [], page: 0, loadedAt: 0, signature: '', loading: false, error: '' };
 
 function applyLanguage(lang) {
     lang = lang === 'ru' ? 'ru' : 'en';
@@ -806,7 +807,7 @@ function cleanName(name) {
 
 function refreshViewsAfterDeviceRestore() {
     tracks = tgMediaTracks.concat(myMusic, savedTracks);
-    if (activeTab === 'home') loadHomeFollowedArtists(true);
+    if (activeTab === 'home') { loadHomeFollowedArtists(true); loadHomeYouTubeVideos(true); }
     if (activeTab === 'notes') renderNotesList();
     else if (activeTab === 'media') {
         var openedPlaylist = userPlaylists.find(function(pl) { return String(pl.id) === String(currentPl); });
@@ -1433,6 +1434,218 @@ function openHomeCatalogArtist(publicId) {
     openFxCatalogArtist(publicId);
 }
 
+
+function getHomeYouTubeChannels() {
+    var seen = Object.create(null);
+    return (Array.isArray(savedTracks) ? savedTracks : []).filter(function(item) {
+        if (!item || item.type !== 'note' || item.collectionType !== 'youtube_channel') return false;
+        var id = String(item.youtubeChannelId || '').trim();
+        if (!/^UC[A-Za-z0-9_-]{22}$/.test(id) || seen[id]) return false;
+        seen[id] = true;
+        return true;
+    }).slice(0, 20);
+}
+
+function openHomeYouTubeChannels() {
+    switchTab('notes');
+    setCollectionFilter('youtube_channel');
+}
+
+function openAddYouTubeChannel() {
+    switchTab('notes');
+    setCollectionFilter('youtube_channel');
+    openNoteModal();
+}
+
+function renderHomeYouTubeVideos(options) {
+    var box = document.getElementById('home-video-list');
+    if (!box) return;
+    var opts = options || {};
+    var items = Array.isArray(fxHomeYouTube.items) ? fxHomeYouTube.items : [];
+    var start = Math.max(0, fxHomeYouTube.page * 2);
+    var visible = items.slice(start, start + 2);
+    box.replaceChildren();
+
+    function addEmpty(title, description, showAdd) {
+        var state = document.createElement('div');
+        state.className = 'home-empty-state';
+        state.style.gridColumn = '1 / -1';
+        var icon = document.createElement('div');
+        icon.className = 'home-empty-icon';
+        icon.textContent = '▷';
+        var copy = document.createElement('div');
+        copy.className = 'home-empty-copy';
+        var heading = document.createElement('div');
+        heading.className = 'home-empty-title';
+        heading.textContent = title;
+        var detail = document.createElement('div');
+        detail.className = 'home-empty-description';
+        detail.textContent = description;
+        copy.append(heading, detail);
+        state.append(icon, copy);
+        box.appendChild(state);
+        if (showAdd) {
+            var add = document.createElement('button');
+            add.type = 'button';
+            add.className = 'home-shortcut';
+            add.style.gridColumn = '1 / -1';
+            add.textContent = fxLanguage === 'en' ? '＋ Add YouTube channel' : '＋ Добавить YouTube-канал';
+            add.addEventListener('click', openAddYouTubeChannel);
+            box.appendChild(add);
+        }
+    }
+
+    if (opts.loading) {
+        addEmpty(
+            fxLanguage === 'en' ? 'Loading new videos…' : 'Загружаем новые видео…',
+            fxLanguage === 'en' ? 'Checking the latest uploads from your channels.' : 'Проверяем последние публикации твоих каналов.',
+            false
+        );
+    } else if (opts.error) {
+        var message = opts.error === 'YOUTUBE_API_NOT_CONFIGURED'
+            ? (fxLanguage === 'en' ? 'YouTube API key is not configured on the server.' : 'На сервере ещё не настроен ключ YouTube API.')
+            : (fxLanguage === 'en' ? 'Could not load YouTube videos. Try again later.' : 'Не удалось загрузить видео YouTube. Попробуй позже.');
+        addEmpty(
+            fxLanguage === 'en' ? 'YouTube updates unavailable' : 'Обновления YouTube недоступны',
+            message,
+            false
+        );
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'home-shortcut';
+        retry.style.gridColumn = '1 / -1';
+        retry.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
+        retry.addEventListener('click', function() { loadHomeYouTubeVideos(true); });
+        box.appendChild(retry);
+    } else if (!getHomeYouTubeChannels().length) {
+        addEmpty(
+            fxLanguage === 'en' ? 'Follow YouTube channels' : 'Добавь любимые YouTube-каналы',
+            fxLanguage === 'en'
+                ? 'The newest two videos will appear here. Add a channel to your Collection.'
+                : 'Здесь будут две последние публикации каналов, которые ты добавишь в Коллекцию.',
+            true
+        );
+    } else if (!items.length) {
+        addEmpty(
+            fxLanguage === 'en' ? 'No recent videos found' : 'Новых видео пока нет',
+            fxLanguage === 'en' ? 'New uploads from your channels will appear here.' : 'Новые публикации твоих каналов появятся здесь.',
+            false
+        );
+    } else {
+        visible.forEach(function(video) {
+            var card = document.createElement('a');
+            card.className = 'home-video-card';
+            card.href = video.video_url || ('https://www.youtube.com/watch?v=' + encodeURIComponent(video.video_id || ''));
+            card.target = '_blank';
+            card.rel = 'noopener noreferrer';
+
+            var image = document.createElement('img');
+            image.loading = 'lazy';
+            image.alt = '';
+            image.src = video.thumbnail_url || defaultCover;
+            image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+
+            var title = document.createElement('span');
+            title.className = 'home-video-card-title';
+            title.textContent = video.title || (fxLanguage === 'en' ? 'YouTube video' : 'Видео YouTube');
+
+            var meta = document.createElement('span');
+            meta.className = 'home-video-card-meta';
+            var dateLabel = '';
+            if (video.published_at) {
+                var parsedDate = new Date(video.published_at);
+                if (!isNaN(parsedDate.getTime())) {
+                    dateLabel = parsedDate.toLocaleDateString(fxLanguage === 'en' ? 'en' : 'ru', {
+                        day: 'numeric', month: 'short'
+                    });
+                }
+            }
+            meta.textContent = [video.channel_title, dateLabel].filter(Boolean).join(' · ');
+            card.append(image, title, meta);
+            box.appendChild(card);
+        });
+    }
+
+    var previous = document.getElementById('home-video-prev');
+    var next = document.getElementById('home-video-next');
+    var pageCount = Math.max(1, Math.ceil(items.length / 2));
+    if (previous) {
+        previous.disabled = !items.length || fxHomeYouTube.page <= 0;
+        previous.style.display = items.length > 2 ? 'inline-flex' : 'none';
+    }
+    if (next) {
+        next.disabled = !items.length || fxHomeYouTube.page >= pageCount - 1;
+        next.style.display = items.length > 2 ? 'inline-flex' : 'none';
+    }
+}
+
+function shiftHomeYouTubeVideos(direction) {
+    var count = Math.ceil((fxHomeYouTube.items || []).length / 2);
+    if (!count) return;
+    fxHomeYouTube.page = Math.max(0, Math.min(count - 1, fxHomeYouTube.page + (Number(direction) || 0)));
+    renderHomeYouTubeVideos();
+}
+
+function loadHomeYouTubeVideos(forceRefresh) {
+    var channels = getHomeYouTubeChannels();
+    var channelIds = channels.map(function(item) { return String(item.youtubeChannelId || '').trim(); });
+    var signature = JSON.stringify(channelIds);
+    var now = Date.now();
+
+    if (!channels.length) {
+        fxHomeYouTube.items = [];
+        fxHomeYouTube.page = 0;
+        fxHomeYouTube.signature = signature;
+        fxHomeYouTube.loadedAt = now;
+        fxHomeYouTube.error = '';
+        renderHomeYouTubeVideos();
+        return;
+    }
+    if (fxHomeYouTube.loading) return;
+    if (!forceRefresh && fxHomeYouTube.signature === signature &&
+        fxHomeYouTube.loadedAt && now - fxHomeYouTube.loadedAt < 300000) {
+        renderHomeYouTubeVideos();
+        return;
+    }
+    if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+        fxHomeYouTube.error = 'auth_required';
+        renderHomeYouTubeVideos({ error: 'auth_required' });
+        return;
+    }
+
+    fxHomeYouTube.loading = true;
+    fxHomeYouTube.error = '';
+    renderHomeYouTubeVideos({ loading: true });
+    var serverBase = SYNC_URL.replace(/\/$/, '');
+    fetch(serverBase + '/api/youtube/collection-videos', {
+        method: 'POST',
+        headers: telegramAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ channel_ids: channelIds }),
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(result) {
+            if (!response.ok || !result || result.status !== 'ok' || !Array.isArray(result.items)) {
+                var error = new Error((result && result.message) || ('HTTP ' + response.status));
+                error.code = result && result.code ? result.code : '';
+                throw error;
+            }
+            return result;
+        });
+    }).then(function(result) {
+        fxHomeYouTube.items = result.items || [];
+        fxHomeYouTube.page = 0;
+        fxHomeYouTube.signature = signature;
+        fxHomeYouTube.loadedAt = Date.now();
+        fxHomeYouTube.error = '';
+        renderHomeYouTubeVideos();
+    }).catch(function(error) {
+        fxHomeYouTube.error = String(error && (error.code || error.message) ? (error.code || error.message) : error);
+        renderHomeYouTubeVideos({ error: fxHomeYouTube.error });
+    }).finally(function() {
+        fxHomeYouTube.loading = false;
+    });
+}
+
 function renderHomeReleaseState(title, description, retry) {
     var box = document.getElementById('home-release-list');
     if (!box) return;
@@ -1606,6 +1819,7 @@ function switchTab(tab, options) {
         if (mainHeader) mainHeader.style.display = 'flex';
         loadHomeReleases(false);
         loadHomeFollowedArtists(false);
+        loadHomeYouTubeVideos(false);
     }
 
     if (tab === 'media') {
