@@ -14,13 +14,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = PROJECT_ROOT / "database" / "catalog_schema_v1.sql"
 PUBLICATION_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v2.sql"
 INDEXER_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v3.sql"
+PERSONAL_OVERRIDES_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v4.sql"
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "catalog.db"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 MIGRATIONS = (
     (1, "catalog-core-v1", SCHEMA_PATH),
     (2, "catalog-public-visibility-v2", PUBLICATION_MIGRATION_PATH),
     (3, "catalog-audio-indexer-v3", INDEXER_MIGRATION_PATH),
+    (4, "catalog-personal-media-overrides-v4", PERSONAL_OVERRIDES_MIGRATION_PATH),
 )
 
 

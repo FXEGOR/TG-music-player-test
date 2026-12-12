@@ -869,6 +869,21 @@
             <button class="modal-action-btn" id="ta-go-release" onclick="taGoToRelease()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6"/></svg> Перейти к релизу
             </button>
+            <button class="modal-action-btn" id="ta-rename-track" onclick="taStartRenameTrack()" style="display:none;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 4 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16z"/></svg> Переименовать
+            </button>
+            <div id="ta-rename-editor" style="display:none; padding:12px; margin:4px 0 12px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card);">
+                <div style="font-size:13px;font-weight:700;margin-bottom:8px;">Название в вашей медиатеке</div>
+                <label for="ta-rename-title" style="display:block;font-size:12px;color:var(--text-sub);margin:8px 0 4px;">Название трека</label>
+                <input id="ta-rename-title" type="text" maxlength="300" autocomplete="off" style="width:100%;box-sizing:border-box;">
+                <label for="ta-rename-artist" style="display:block;font-size:12px;color:var(--text-sub);margin:8px 0 4px;">Исполнитель</label>
+                <input id="ta-rename-artist" type="text" maxlength="200" autocomplete="off" style="width:100%;box-sizing:border-box;">
+                <div style="display:flex;gap:8px;margin-top:12px;">
+                    <button type="button" class="btn-accent" id="ta-rename-save" onclick="taSaveRenameTrack()" style="flex:1;padding:11px;">Сохранить</button>
+                    <button type="button" class="btn-dark" onclick="taCancelRenameTrack()" style="flex:1;padding:11px;">Отмена</button>
+                </div>
+                <div id="ta-rename-status" style="font-size:12px;color:var(--text-sub);margin-top:8px;" role="status"></div>
+            </div>
            <button class="modal-action-btn" style="color:#ef4444;" onclick="taDeleteTrack()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg><span id="ta-delete-track-label">Удалить трек</span>
 </button>

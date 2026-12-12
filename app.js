@@ -6085,6 +6085,15 @@ function openTrackActions(track, sourceList, sourceIndex, context) {
     if (artistAction) artistAction.disabled = !track.catalogArtistPublicId;
     if (releaseAction) releaseAction.disabled = !track.catalogReleasePublicId;
 
+    var renameAction = document.getElementById('ta-rename-track');
+    var renameEditor = document.getElementById('ta-rename-editor');
+    if (renameAction) {
+        renameAction.style.display = track && track.type === 'tg_audio' &&
+            Number.isFinite(Number(track.id)) && Number(track.id) > 0 ? '' : 'none';
+    }
+    if (renameEditor) renameEditor.style.display = 'none';
+    var renameStatus = document.getElementById('ta-rename-status');
+    if (renameStatus) renameStatus.textContent = '';
 
     var deleteLabel = document.getElementById('ta-delete-track-label');
     var deleteAction = deleteLabel ? deleteLabel.closest('button') : null;
@@ -6109,6 +6118,78 @@ if (addNextButton) {
     applyLanguage(fxLanguage);
 }
 
+function taStartRenameTrack() {
+    var track = currentActionTrack;
+    var editor = document.getElementById('ta-rename-editor');
+    var titleInput = document.getElementById('ta-rename-title');
+    var artistInput = document.getElementById('ta-rename-artist');
+    var status = document.getElementById('ta-rename-status');
+    if (!track || track.type !== 'tg_audio' || !editor || !titleInput || !artistInput) return;
+
+    titleInput.value = String(track.title || '');
+    artistInput.value = String(track.artist || '');
+    if (status) status.textContent = '';
+    editor.style.display = 'block';
+    titleInput.focus();
+}
+
+function taCancelRenameTrack() {
+    var editor = document.getElementById('ta-rename-editor');
+    if (editor) editor.style.display = 'none';
+    var status = document.getElementById('ta-rename-status');
+    if (status) status.textContent = '';
+}
+
+function taSaveRenameTrack() {
+    var track = currentActionTrack;
+    var saveButton = document.getElementById('ta-rename-save');
+    var status = document.getElementById('ta-rename-status');
+    var titleInput = document.getElementById('ta-rename-title');
+    var artistInput = document.getElementById('ta-rename-artist');
+    var webApp = window.Telegram && Telegram.WebApp;
+    var userId = webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user
+        ? webApp.initDataUnsafe.user.id : null;
+
+    if (!track || track.type !== 'tg_audio' || !userId || !SYNC_URL) {
+        if (status) status.textContent = 'Не удалось определить личный трек или пользователя.';
+        return;
+    }
+
+    var title = String(titleInput && titleInput.value || '').trim();
+    var artist = String(artistInput && artistInput.value || '').trim();
+    if (!title) {
+        if (status) status.textContent = 'Укажи название трека.';
+        if (titleInput) titleInput.focus();
+        return;
+    }
+
+    if (saveButton) saveButton.disabled = true;
+    if (status) status.textContent = 'Сохраняем…';
+
+    fetch(SYNC_URL.replace(/\/$/, '') + '/api/tg_media/' +
+        encodeURIComponent(userId) + '/' + encodeURIComponent(track.id) + '/metadata', {
+        method: 'PATCH',
+        headers: telegramAuthHeaders({'Content-Type': 'application/json'}),
+        body: JSON.stringify({title: title, artist: artist}),
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(result) {
+            if (!response.ok || !result || result.status !== 'ok') {
+                throw new Error((result && result.message) || ('HTTP ' + response.status));
+            }
+            return result;
+        });
+    }).then(function() {
+        closeTrackActions();
+        loadTgMedia(true);
+        fxHaptic('success');
+    }).catch(function(error) {
+        if (status) status.textContent = String(error && error.message || 'Не удалось сохранить название.');
+    }).then(function() {
+        if (saveButton) saveButton.disabled = false;
+    });
+}
+
 function taAddNext() {
     if (!currentActionTrack) return;
     enqueueTrackNext(currentActionTrack);
@@ -6126,6 +6207,9 @@ function taStartOtherQueue() {
 
 function closeTrackActions() {
     document.getElementById('track-actions-modal').style.display = 'none';
+    taCancelRenameTrack();
+    var saveButton = document.getElementById('ta-rename-save');
+    if (saveButton) saveButton.disabled = false;
     currentActionTrack = null;
     currentActionSourceList = [];
     currentActionSourceIndex = -1;

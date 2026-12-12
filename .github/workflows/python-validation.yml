@@ -49,6 +49,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_worker_auth.py' -v
       - name: Test automatic catalog draft builder
         run: python -m unittest discover -s tests -p 'test_catalog_index_builder.py' -v
+      - name: Test personal media display overrides
+        run: python -m unittest discover -s tests -p 'test_catalog_personal_overrides.py' -v
       - name: Test public artist and release cards
         run: python -m unittest discover -s tests -p 'test_catalog_public_entities.py' -v
       - name: Test artist and release admin flow
