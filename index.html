@@ -59,11 +59,8 @@
         .home-empty-copy { min-width: 0; }
         .home-empty-title { font-size: 13px; font-weight: 650; }
         .home-empty-description { margin-top: 3px; color: var(--text-sub); font-size: 11px; line-height: 1.4; }
-        .home-release-scroll { display:flex; gap:12px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; cursor:grab; user-select:none; -webkit-user-select:none; }
-        .home-release-scroll:active { cursor:grabbing; }
+        .home-release-scroll { display:flex; gap:12px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
         .home-release-scroll::-webkit-scrollbar { display:none; }
-        .fx-home-mouse-dragging { cursor:grabbing !important; user-select:none !important; -webkit-user-select:none !important; }
-        .home-video-card-link, .home-video-card img, .home-video-card-info-link { -webkit-user-drag:none; user-drag:none; }
         .home-release-card { flex:0 0 142px; width:142px; min-width:0; padding:8px; border:1px solid var(--border); border-radius:13px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; scroll-snap-align:start; }
         .home-release-card img { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:9px; background:var(--bg-body); margin-bottom:8px; }
         .home-release-card-title { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:700; }
@@ -81,8 +78,7 @@
         .home-video-all { padding:0; border:0; background:transparent; color:var(--text-sub); font-size:10px; white-space:nowrap; cursor:pointer; }
         .home-video-nav { width:27px; height:27px; border:1px solid var(--border); border-radius:50%; background:var(--bg-card); color:var(--text-main); font-size:17px; line-height:1; cursor:pointer; }
         .home-video-nav:disabled { opacity:.28; cursor:default; }
-        .home-video-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 10px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; cursor:grab; user-select:none; -webkit-user-select:none; }
-        .home-video-grid:active { cursor:grabbing; }
+        .home-video-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 10px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
         .home-video-grid::-webkit-scrollbar { display:none; }
         .home-video-grid .home-empty-state { flex:0 0 100%; }
         @media (hover: none) and (pointer: coarse) {
@@ -172,6 +168,52 @@
         .profile-info { flex: 1; min-width: 0; }
         .profile-name { font-size: 16px; font-weight: 700; margin: 0 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .profile-stats { font-size: 12px; color: var(--text-sub); }
+
+        .account-page-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:4px 0 16px; }
+        .account-kicker { color:var(--accent); font-size:9px; font-weight:800; letter-spacing:.16em; }
+        .account-page-title { margin:3px 0 0; font-size:22px; line-height:1.15; }
+        .account-gear-button { width:42px; height:42px; display:flex; align-items:center; justify-content:center; flex:0 0 42px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); color:var(--text-main); cursor:pointer; }
+        .account-gear-button svg { width:21px; height:21px; }
+        .account-profile-card { display:flex; align-items:center; gap:16px; padding:18px; margin-bottom:12px; border:1px solid var(--border); border-radius:18px; background:var(--bg-card); }
+        .account-profile-card .profile-avatar { width:92px; height:92px; border-radius:16px; object-fit:cover; background:var(--bg-body); }
+        .account-profile-info { flex:1; min-width:0; }
+        .account-profile-info .profile-name { margin-bottom:5px; font-size:20px; white-space:normal; overflow-wrap:anywhere; }
+        .account-username { margin-bottom:5px; color:var(--accent); font-size:13px; font-weight:650; overflow-wrap:anywhere; }
+        .account-overview-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin-bottom:12px; }
+        .account-overview-card { min-width:0; padding:13px 10px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); }
+        .account-overview-label { color:var(--text-sub); font-size:11px; }
+        .account-overview-value { margin-top:5px; font-size:25px; line-height:1.05; font-weight:800; font-variant-numeric:tabular-nums; }
+        .account-overview-caption { margin-top:4px; color:var(--text-sub); font-size:10px; }
+        .account-status-card { padding:16px; margin-bottom:20px; border:1px solid var(--border); border-radius:16px; background:var(--bg-card); }
+        .account-status-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
+        .account-status-heading h3 { margin:0; font-size:15px; }
+        .account-status-heading p { margin:4px 0 0; color:var(--text-sub); font-size:11px; }
+        .account-status-bar { display:flex; width:100%; height:12px; overflow:hidden; gap:2px; margin-bottom:14px; border-radius:999px; background:var(--bg-body); }
+        .account-status-segment { display:none; min-width:0; height:100%; transition:width .25s ease; }
+        .account-status-segment.plan,.account-status-dot.plan { background:#9299a8; }
+        .account-status-segment.listen,.account-status-dot.listen { background:#4d9ce8; }
+        .account-status-segment.fav,.account-status-dot.fav { background:#e9b34d; }
+        .account-status-segment.done,.account-status-dot.done { background:#48b78a; }
+        .account-status-segment.drop,.account-status-dot.drop { background:#e16f72; }
+        .account-status-legend { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; }
+        .account-status-item { display:grid; grid-template-columns:9px minmax(0,1fr) auto auto; align-items:center; gap:7px; min-width:0; font-size:12px; }
+        .account-status-dot { width:8px; height:8px; border-radius:50%; }
+        .account-status-label { min-width:0; color:var(--text-sub); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .account-status-item strong { font-size:12px; font-variant-numeric:tabular-nums; }
+        .account-status-item small { color:var(--text-sub); font-size:10px; text-align:right; font-variant-numeric:tabular-nums; }
+        .account-status-note { margin:13px 0 0; color:var(--text-sub); font-size:10px; line-height:1.45; }
+        .account-settings-heading { display:flex; align-items:center; gap:12px; margin:4px 0 16px; }
+        .account-settings-heading h2 { margin:0; font-size:20px; }
+        .account-back-button { display:flex; align-items:center; gap:5px; padding:7px 10px 7px 4px; border:0; background:transparent; color:var(--accent); font-size:13px; font-weight:650; cursor:pointer; }
+        @media (max-width: 430px) {
+            .account-profile-card { gap:12px; padding:14px; }
+            .account-profile-card .profile-avatar { width:76px; height:76px; }
+            .account-overview-grid { gap:7px; }
+            .account-overview-card { padding:11px 8px; }
+            .account-overview-value { font-size:22px; }
+            .account-status-card { padding:13px; }
+        }
+
 
         /* Плеер и нижнее меню */
                 .mini-player { display: none; position: fixed; bottom: 58px; left: 0; right: 0; max-width: 480px; margin: 0 auto; height: 52px; background: var(--bg-card); border-top: 1px solid var(--border); padding: 0 12px; align-items: center; gap: 10px; z-index: 400; }
@@ -435,22 +477,6 @@
 
         <!-- ГЛАВНОЕ -->
     <main id="tab-home" class="home-page" style="display:none;" aria-label="Главное">
-        <section class="home-section" aria-labelledby="home-followed-title">
-            <div class="home-section-heading">
-                <h3 class="home-title" id="home-followed-title">Мои исполнители</h3>
-                <span class="home-section-caption">Из личной Коллекции</span>
-            </div>
-            <div class="home-artist-scroll" id="home-followed-artist-list" aria-live="polite">
-                <div class="home-empty-state home-release-empty">
-                    <div class="home-empty-icon">♫</div>
-                    <div class="home-empty-copy">
-                        <div class="home-empty-title">Загружаем исполнителей…</div>
-                        <div class="home-empty-description">Берём их из твоей Коллекции.</div>
-                    </div>
-                </div>
-            </div>
-        </section>
-
         <section class="home-section" aria-labelledby="home-followed-releases-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-followed-releases-title">Новое у моих исполнителей</h3>
@@ -467,27 +493,7 @@
             </div>
         </section>
 
-        <section class="home-section" aria-labelledby="home-releases-title">
-            <div class="home-section-heading">
-                <h3 class="home-title" id="home-releases-title">Новые релизы</h3>
-                <div class="home-video-heading-actions">
-                    <button type="button" class="home-video-nav" aria-label="Предыдущие релизы" title="Влево" onclick="fxScrollHomeList('home-release-list', -1)">‹</button>
-                    <button type="button" class="home-video-nav" aria-label="Следующие релизы" title="Вправо" onclick="fxScrollHomeList('home-release-list', 1)">›</button>
-                    <span class="home-section-caption">Альбомы и синглы</span>
-                </div>
-            </div>
-            <div class="home-release-scroll" id="home-release-list" aria-live="polite">
-                <div class="home-empty-state">
-                    <div class="home-empty-icon">♫</div>
-                    <div class="home-empty-copy">
-                        <div class="home-empty-title">Загружаем релизы…</div>
-                        <div class="home-empty-description">Проверяем опубликованные карточки FX.</div>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <section class="home-section" aria-labelledby="home-videos-title">
+<section class="home-section" aria-labelledby="home-videos-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-videos-title">Новые видео</h3>
                 <div class="home-video-heading-actions">
@@ -507,7 +513,7 @@
             </div>
         </section>
 
-        <section class="home-section" aria-labelledby="home-feed-title">
+<section class="home-section" aria-labelledby="home-feed-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-feed-title">Музыкальная лента</h3>
                 <span class="home-section-caption">Подборки и новости FX</span>
@@ -517,6 +523,26 @@
                 <div class="home-empty-copy">
                     <div class="home-empty-title">Лента пока готовит свою сцену</div>
                     <div class="home-empty-description">Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.</div>
+                </div>
+            </div>
+        </section>
+
+<section class="home-section" aria-labelledby="home-releases-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-releases-title">Новые релизы</h3>
+                <div class="home-video-heading-actions">
+                    <button type="button" class="home-video-nav" aria-label="Предыдущие релизы" title="Влево" onclick="fxScrollHomeList('home-release-list', -1)">‹</button>
+                    <button type="button" class="home-video-nav" aria-label="Следующие релизы" title="Вправо" onclick="fxScrollHomeList('home-release-list', 1)">›</button>
+                    <span class="home-section-caption">Альбомы и синглы</span>
+                </div>
+            </div>
+            <div class="home-release-scroll" id="home-release-list" aria-live="polite">
+                <div class="home-empty-state">
+                    <div class="home-empty-icon">♫</div>
+                    <div class="home-empty-copy">
+                        <div class="home-empty-title">Загружаем релизы…</div>
+                        <div class="home-empty-description">Проверяем опубликованные карточки FX.</div>
+                    </div>
                 </div>
             </div>
         </section>
@@ -591,17 +617,95 @@
         <div class="items-list" id="notes-list"></div>
     </div>
 
-    <!-- НАСТРОЙКИ -->
-    <div id="tab-settings" style="display:none;">
-        <div class="profile-card">
-            <img id="prof-avatar" class="profile-avatar" src="" alt="Avatar">
-            <div class="profile-info">
-                <div class="profile-name" id="prof-name">Пользователь</div>
-                <div class="profile-stats" id="prof-stats">Заметок: 0 • Плейлистов: 0</div>
+    <!-- АККАУНТ -->
+    <div id="tab-account" style="display:none;">
+        <div id="account-profile-view">
+            <div class="account-page-heading">
+                <div>
+                    <div class="account-kicker">FX MUSIC PLAYER</div>
+                    <h2 class="account-page-title">Профиль</h2>
+                </div>
+                <button type="button" class="account-gear-button" onclick="toggleAccountSettings(true)" aria-label="Настройки" title="Настройки">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.6 2.8-.2-.1a1.7 1.7 0 0 0-1.9.2l-.2.1h-3.2l-.1-.2a1.7 1.7 0 0 0-1.5-1.1l-.2-.1-1.6-2.8.1-.2a1.7 1.7 0 0 0-.3-1.8l-.1-.2v-3.2l.2-.1a1.7 1.7 0 0 0 .2-1.9l-.1-.2 1.6-2.8.2.1a1.7 1.7 0 0 0 1.8-.3l.2-.1h3.2l.1.2a1.7 1.7 0 0 0 1.9.2l.2-.1 1.6 2.8-.1.2a1.7 1.7 0 0 0 .3 1.8l.1.2v3.2z"/>
+                    </svg>
+                </button>
             </div>
+
+            <div class="account-profile-card">
+                <img id="prof-avatar" class="profile-avatar" src="" alt="Аватар профиля">
+                <div class="account-profile-info">
+                    <div class="profile-name" id="prof-name">Пользователь</div>
+                    <div class="account-username" id="account-username">Аккаунт Telegram</div>
+                    <div class="profile-stats" id="prof-stats">Личный профиль FX</div>
+                </div>
+            </div>
+
+            <div class="account-overview-grid">
+                <div class="account-overview-card">
+                    <div class="account-overview-label">Медиатека</div>
+                    <div class="account-overview-value" id="account-audio-count">0</div>
+                    <div class="account-overview-caption">аудиозаписей</div>
+                </div>
+                <div class="account-overview-card">
+                    <div class="account-overview-label">Коллекция</div>
+                    <div class="account-overview-value" id="account-card-count">0</div>
+                    <div class="account-overview-caption">личных карточек</div>
+                </div>
+                <div class="account-overview-card">
+                    <div class="account-overview-label">Плейлисты</div>
+                    <div class="account-overview-value" id="account-playlist-count">0</div>
+                    <div class="account-overview-caption">мои подборки</div>
+                </div>
+            </div>
+
+            <section class="account-status-card" aria-labelledby="account-status-title">
+                <div class="account-status-heading">
+                    <div>
+                        <h3 id="account-status-title">Активность в Коллекции</h3>
+                        <p id="account-status-total">0 карточек</p>
+                    </div>
+                </div>
+                <div class="account-status-bar" id="account-status-bar" role="img" aria-label="Распределение карточек по статусам">
+                    <span id="account-status-bar-plan" class="account-status-segment plan"></span>
+                    <span id="account-status-bar-listen" class="account-status-segment listen"></span>
+                    <span id="account-status-bar-fav" class="account-status-segment fav"></span>
+                    <span id="account-status-bar-done" class="account-status-segment done"></span>
+                    <span id="account-status-bar-drop" class="account-status-segment drop"></span>
+                </div>
+                <div class="account-status-legend">
+                    <div class="account-status-item" data-account-status="plan">
+                        <span class="account-status-dot plan"></span><span class="account-status-label">В планах</span>
+                        <strong id="account-status-plan-count">0</strong><small id="account-status-plan-percent">0%</small>
+                    </div>
+                    <div class="account-status-item" data-account-status="listen">
+                        <span class="account-status-dot listen"></span><span class="account-status-label">Слушаю</span>
+                        <strong id="account-status-listen-count">0</strong><small id="account-status-listen-percent">0%</small>
+                    </div>
+                    <div class="account-status-item" data-account-status="fav">
+                        <span class="account-status-dot fav"></span><span class="account-status-label">Любимое</span>
+                        <strong id="account-status-fav-count">0</strong><small id="account-status-fav-percent">0%</small>
+                    </div>
+                    <div class="account-status-item" data-account-status="done">
+                        <span class="account-status-dot done"></span><span class="account-status-label">Прослушано</span>
+                        <strong id="account-status-done-count">0</strong><small id="account-status-done-percent">0%</small>
+                    </div>
+                    <div class="account-status-item" data-account-status="drop">
+                        <span class="account-status-dot drop"></span><span class="account-status-label">Брошено</span>
+                        <strong id="account-status-drop-count">0</strong><small id="account-status-drop-percent">0%</small>
+                    </div>
+                </div>
+                <p class="account-status-note">Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.</p>
+            </section>
         </div>
 
-        <div class="set-group" id="catalog-admin-entry" style="display:none;">
+        <div id="account-settings-view" style="display:none;">
+            <div class="account-settings-heading">
+                <button type="button" class="account-back-button" onclick="toggleAccountSettings(false)" aria-label="Назад к профилю">‹ <span>Назад к профилю</span></button>
+                <h2>Настройки</h2>
+            </div>
+                    <div class="set-group" id="catalog-admin-entry" style="display:none;">
             <p class="set-title">Администрирование</p>
             <button type="button" class="seg-btn" style="width:100%;" onclick="openCatalogAdmin()">🎚 Управление каталогом FX</button>
         </div>
@@ -667,6 +771,7 @@
             <a href="https://t.me/FXEGOR" target="_blank" class="btn-accent" style="text-decoration:none;">@FXEGOR</a>
         </div>
         <div style="text-align:center; color:var(--text-sub); font-size:12px; margin-top:16px;"><span>Версия интерфейса: v=2.2</span> (<span id="fx-build-revision" style="font-family:monospace;letter-spacing:.04em;" title="Короткий SHA последнего коммита основной ветки проекта">загрузка…</span>)</div>
+        </div>
     </div>
 
     <!-- НИЖНЕЕ МЕНЮ -->
@@ -674,7 +779,7 @@
         <button class="tab-item" id="nav-home" onclick="switchTab('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg><span>Главное</span></button>
         <button class="tab-item" id="nav-notes" onclick="switchTab('notes')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h5v13H4zM10 3.5h5v15h-5zM16 7h4v11h-4z"/><path d="M2.5 20.5h19"/></svg><span>Коллекция</span></button>
         <button class="tab-item" id="nav-media" onclick="switchTab('media')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16l14-8z"/></svg><span>Медиа</span></button>
-        <button class="tab-item" id="nav-settings" onclick="switchTab('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.6 2.8-.2-.1a1.7 1.7 0 0 0-1.9.2l-.2.1h-3.2l-.1-.2a1.7 1.7 0 0 0-1.5-1.1l-.2-.1-1.6-2.8.1-.2a1.7 1.7 0 0 0-.3-1.8l-.1-.2v-3.2l.2-.1a1.7 1.7 0 0 0 .2-1.9l-.1-.2 1.6-2.8.2.1a1.7 1.7 0 0 0 1.8-.3l.2-.1h3.2l.1.2a1.7 1.7 0 0 0 1.9.2l.2-.1 1.6 2.8-.1.2a1.7 1.7 0 0 0 .3 1.8l.1.2v3.2z"/></svg><span>Настройки</span></button>
+        <button class="tab-item" id="nav-account" onclick="switchTab('account')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg><span>Аккаунт</span></button>
     </div>
 
         <!-- ПЛЕЕР -->
