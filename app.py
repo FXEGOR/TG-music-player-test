@@ -781,6 +781,7 @@ def resolve_youtube_collection_channel():
                 "message": "Не удалось найти публичный YouTube-канал.",
             }), 404
         _youtube_cache_set(cache_key, channel)
+        _youtube_cache_set("youtube_channel:" + channel["channel_id"], channel)
         response = jsonify({"status": "ok", "item": channel})
         response.headers["Cache-Control"] = "private, no-store"
         return response
@@ -825,47 +826,82 @@ def list_youtube_collection_videos():
     if not channel_ids:
         return jsonify({"status": "ok", "items": [], "channels": []})
 
-    cache_key = "videos:" + ",".join(sorted(channel_ids))
-    cached = _youtube_cache_get(cache_key)
-    if cached:
-        response = jsonify({"status": "ok", **cached})
-        response.headers["Cache-Control"] = "private, no-store"
-        return response
-
     try:
-        channel_result = _youtube_api_get(
-            "channels",
-            {
-                "part": "snippet,contentDetails",
-                "id": ",".join(channel_ids),
-                "maxResults": min(50, len(channel_ids)),
-            },
-        )
-        channels = []
-        raw_channels = channel_result.get("items") if isinstance(channel_result, dict) else []
-        for raw_channel in raw_channels or []:
-            channel = channel_resource_to_collection_item(raw_channel)
-            if channel:
-                channels.append(channel)
+        # Cache each public channel/feed independently so users with overlapping
+        # channel subscriptions reuse the same public metadata and quota.
+        channels_by_id = {}
+        feeds_by_id = {}
+        uncached_channel_ids = []
+        uncached_feed_ids = []
 
-        videos = []
-        # Each uploads-playlist request costs one API unit. Keep this bounded
-        # and cache the combined response for five minutes.
-        for channel in channels:
-            uploads_id = str(channel.get("uploads_playlist_id") or "")
-            if not uploads_id:
-                continue
-            playlist = _youtube_api_get(
-                "playlistItems",
+        for channel_id in channel_ids:
+            channel = _youtube_cache_get("youtube_channel:" + channel_id)
+            feed = _youtube_cache_get("youtube_feed:" + channel_id)
+            if channel:
+                channels_by_id[channel_id] = channel
+            else:
+                uncached_channel_ids.append(channel_id)
+            if feed:
+                feeds_by_id[channel_id] = feed
+            else:
+                uncached_feed_ids.append(channel_id)
+
+        if uncached_channel_ids:
+            channel_result = _youtube_api_get(
+                "channels",
                 {
                     "part": "snippet,contentDetails",
-                    "playlistId": uploads_id,
-                    "maxResults": 5,
+                    "id": ",".join(uncached_channel_ids),
+                    "maxResults": min(50, len(uncached_channel_ids)),
                 },
             )
-            videos.extend(
-                playlist_items_to_videos(playlist, fallback_channel=channel)
-            )
+            raw_channels = channel_result.get("items") if isinstance(channel_result, dict) else []
+            for raw_channel in raw_channels or []:
+                channel = channel_resource_to_collection_item(raw_channel)
+                if channel:
+                    channels_by_id[channel["channel_id"]] = channel
+                    _youtube_cache_set("youtube_channel:" + channel["channel_id"], channel)
+
+        for channel_id in uncached_feed_ids:
+            channel = channels_by_id.get(channel_id)
+            if not channel:
+                continue
+            uploads_id = str(channel.get("uploads_playlist_id") or "")
+            if not uploads_id:
+                feeds_by_id[channel_id] = []
+                _youtube_cache_set("youtube_feed:" + channel_id, [])
+                continue
+            try:
+                playlist = _youtube_api_get(
+                    "playlistItems",
+                    {
+                        "part": "snippet,contentDetails",
+                        "playlistId": uploads_id,
+                        "maxResults": 5,
+                    },
+                )
+            except YouTubeApiError as exc:
+                # A deleted/disabled uploads playlist should not hide videos
+                # from other followed channels. Quota/key/network errors still
+                # abort the response so the UI can report them.
+                if exc.code in {"YOUTUBE_API_HTTP_404", "YOUTUBE_API_FORBIDDEN"}:
+                    feeds_by_id[channel_id] = []
+                    _youtube_cache_set("youtube_feed:" + channel_id, [])
+                    continue
+                raise
+
+            feed = playlist_items_to_videos(playlist, fallback_channel=channel)
+            feeds_by_id[channel_id] = feed
+            _youtube_cache_set("youtube_feed:" + channel_id, feed)
+
+        channels = [
+            channels_by_id[channel_id]
+            for channel_id in channel_ids
+            if channel_id in channels_by_id
+        ]
+        videos = []
+        for channel_id in channel_ids:
+            videos.extend(feeds_by_id.get(channel_id) or [])
 
         videos.sort(
             key=lambda item: str(item.get("published_at") or ""),
@@ -883,7 +919,6 @@ def list_youtube_collection_videos():
                 for channel in channels
             ],
         }
-        _youtube_cache_set(cache_key, result)
         response = jsonify({"status": "ok", **result})
         response.headers["Cache-Control"] = "private, no-store"
         return response
