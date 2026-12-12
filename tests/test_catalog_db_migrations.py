@@ -43,9 +43,11 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
             backups_v2 = list(Path(folder).glob("catalog-test.before_migration_v2_*.db"))
             backups_v3 = list(Path(folder).glob("catalog-test.before_migration_v3_*.db"))
             backups_v4 = list(Path(folder).glob("catalog-test.before_migration_v4_*.db"))
+            backups_v5 = list(Path(folder).glob("catalog-test.before_migration_v5_*.db"))
             self.assertEqual(len(backups_v2), 1)
             self.assertEqual(len(backups_v3), 1)
             self.assertEqual(len(backups_v4), 1)
+            self.assertEqual(len(backups_v5), 1)
 
             with connect_catalog_db(db_path) as migrated:
                 versions = [
@@ -53,7 +55,7 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
                         "SELECT version FROM catalog_schema_migrations ORDER BY version"
                     )
                 ]
-                self.assertEqual(versions, [1, 2, 3, 4])
+                self.assertEqual(versions, [1, 2, 3, 4, 5])
                 self.assertIsNotNone(migrated.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_index_jobs'"
                 ).fetchone())
@@ -63,6 +65,15 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
                 self.assertIsNotNone(migrated.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='personal_media_metadata_overrides'"
                 ).fetchone())
+                for table in (
+                    "catalog_metadata_enrichment_jobs",
+                    "catalog_provider_cache",
+                    "catalog_provider_request_state",
+                ):
+                    self.assertIsNotNone(migrated.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                        (table,),
+                    ).fetchone())
                 for table in ("artists", "tracks", "releases"):
                     value = migrated.execute(
                         "SELECT visibility_status FROM {} WHERE id=1".format(table)
@@ -74,12 +85,56 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
                         "UPDATE tracks SET visibility_status='unlisted' WHERE id=1"
                     )
 
+    def test_v5_queues_existing_completed_metadata_results(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db_path = Path(folder) / "catalog-test.db"
+            connection = sqlite3.connect(str(db_path))
+
+            # Build a valid v4 database to model a deployment with an existing
+            # first-stage indexer queue before provider enrichment is installed.
+            for version, name, schema_path in MIGRATIONS[:4]:
+                schema_text = schema_path.read_text(encoding="utf-8")
+                checksum = hashlib.sha256(schema_text.encode("utf-8")).hexdigest()
+                connection.executescript(
+                    "BEGIN IMMEDIATE;\n"
+                    + schema_text
+                    + "\nINSERT INTO catalog_schema_migrations(version,name,checksum) "
+                      "VALUES ({}, '{}', '{}');\nCOMMIT;".format(
+                          version, name, checksum
+                      )
+                )
+
+            connection.execute(
+                """INSERT INTO catalog_index_jobs(media_id, status, attempts)
+                   VALUES (901, 'completed', 1)"""
+            )
+            connection.execute(
+                """INSERT INTO catalog_index_results
+                   (media_id, metadata_json, confidence, entity_build_status)
+                   VALUES (901, '{"title":"Track","artist":"Artist"}', 1, 'created')"""
+            )
+            connection.commit()
+            connection.close()
+
+            initialize_catalog_db(db_path)
+
+            with connect_catalog_db(db_path) as migrated:
+                queued = migrated.execute(
+                    """SELECT status, attempts
+                         FROM catalog_metadata_enrichment_jobs
+                        WHERE media_id=901"""
+                ).fetchone()
+                self.assertIsNotNone(queued)
+                self.assertEqual(queued["status"], "pending")
+                self.assertEqual(queued["attempts"], 0)
+
     def test_migration_registry_has_immutable_sequential_versions(self):
-        self.assertEqual([item[0] for item in MIGRATIONS], [1, 2, 3, 4])
+        self.assertEqual([item[0] for item in MIGRATIONS], [1, 2, 3, 4, 5])
         self.assertEqual(MIGRATIONS[0][1], "catalog-core-v1")
         self.assertEqual(MIGRATIONS[1][1], "catalog-public-visibility-v2")
         self.assertEqual(MIGRATIONS[2][1], "catalog-audio-indexer-v3")
         self.assertEqual(MIGRATIONS[3][1], "catalog-personal-media-overrides-v4")
+        self.assertEqual(MIGRATIONS[4][1], "catalog-provider-metadata-enrichment-v5")
 
 
 if __name__ == "__main__":

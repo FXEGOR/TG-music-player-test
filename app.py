@@ -42,6 +42,7 @@ from backend.catalog_personal_overrides import (
     save_personal_media_override,
 )
 from backend.catalog_worker_auth import worker_token_is_valid
+from backend.catalog_metadata_queue import enqueue_catalog_metadata_job
 from backend.catalog_index_queue import (
     catalog_indexer_status,
     claim_next_catalog_index_job,
@@ -1004,6 +1005,11 @@ def process_catalog_index_batch(actor_telegram_id: str, limit: int = 1) -> Dict[
                 entities = build_catalog_entities_from_metadata(
                     catalog_conn, media_id, metadata
                 )
+                if (
+                    str(metadata.get("title") or "").strip()
+                    and str(metadata.get("artist") or metadata.get("album_artist") or "").strip()
+                ):
+                    enqueue_catalog_metadata_job(catalog_conn, media_id)
             processed += 1
             results.append({
                 "media_id": media_id,
@@ -1109,6 +1115,40 @@ def catalog_indexer_worker_process():
     except Exception:
         logger.exception("External catalog indexer worker batch failed")
         return jsonify({"status": "error", "message": "Indexer batch failed"}), 500
+
+
+@app.post("/api/internal/catalog/metadata/enrich")
+def catalog_metadata_enrichment_worker_process():
+    """Run a bounded provider-enrichment batch using the dedicated worker token."""
+    expected_token = _setting("FX_INDEXER_WORKER_TOKEN", "")
+    if not worker_token_is_valid(request.headers.get("Authorization", ""), expected_token):
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        limit = max(1, min(int(payload.get("limit") or 2), 2))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Invalid batch limit"}), 400
+
+    try:
+        from backend.catalog_metadata_worker import process_catalog_metadata_enrichment_batch
+
+        result = process_catalog_metadata_enrichment_batch(
+            db_path=CATALOG_DB_PATH,
+            limit=limit,
+            proxies=HTTP_PROXIES,
+            itunes_country=str(_setting("FX_ITUNES_COUNTRY", "US") or "US"),
+        )
+        return jsonify({
+            "status": "ok",
+            "processed": int(result.get("processed") or 0),
+            "skipped": int(result.get("skipped") or 0),
+            "failed": int(result.get("failed") or 0),
+            "counts": result.get("counts") or {},
+        })
+    except Exception:
+        logger.exception("External catalog metadata enrichment worker batch failed")
+        return jsonify({"status": "error", "message": "Metadata enrichment failed"}), 500
 
 
 @app.get("/api/catalog/admin/incoming-media")

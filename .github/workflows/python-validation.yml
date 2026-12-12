@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install backend test dependency
-        run: python -m pip install Flask
+        run: python -m pip install Flask requests
       - name: Compile backend modules
         run: python -m compileall -q app.py backend
       - name: Check frontend JavaScript syntax
@@ -47,6 +47,12 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_index_queue.py' -v
       - name: Test indexer worker authentication
         run: python -m unittest discover -s tests -p 'test_catalog_worker_auth.py' -v
+      - name: Test provider metadata matching
+        run: python -m unittest discover -s tests -p 'test_catalog_metadata_providers.py' -v
+      - name: Test provider metadata queue
+        run: python -m unittest discover -s tests -p 'test_catalog_metadata_queue.py' -v
+      - name: Test provider metadata worker
+        run: python -m unittest discover -s tests -p 'test_catalog_metadata_worker.py' -v
       - name: Test automatic catalog draft builder
         run: python -m unittest discover -s tests -p 'test_catalog_index_builder.py' -v
       - name: Test personal media display overrides

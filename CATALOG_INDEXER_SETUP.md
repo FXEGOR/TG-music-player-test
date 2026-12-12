@@ -1,6 +1,6 @@
 # Catalog indexer worker setup
 
-This workflow drains the catalog audio-indexing queue on a schedule. It processes at most two audio files per run and does not expose user IDs, Telegram file IDs, or audio metadata in the workflow response.
+This workflow runs two independent background stages. Stage 1 reads tags from at most two personal Telegram audio files; stage 2 enriches at most two completed tag snapshots using Apple/iTunes and MusicBrainz. Both stages run outside the Telegram upload request, and the workflow response exposes aggregate counters only.
 
 ## One-time secret setup
 
@@ -22,7 +22,10 @@ Do not commit `private_config.py`, paste the token into chat, or put it in workf
 ## Operation
 
 - The scheduled workflow runs every 10 minutes (UTC).
-- Each run processes at most two queue jobs.
+- Each run processes up to two audio-tag jobs, then up to two provider-enrichment jobs.
+- Provider responses are cached; provider calls use shared per-provider rate-limit slots and retry/backoff.
+- The provider stage does not download the personal audio again.
+- The original Telegram audio remains personal. Provider matches create or enrich private catalog candidates; they do not automatically publish a track or album.
 - A concurrency group prevents overlapping worker runs.
 - The worker endpoint requires the dedicated Bearer token and returns aggregate counters only.
 - Failed transient jobs use the queue's existing retry/backoff rules.

@@ -34,3 +34,20 @@ jobs:
             --header "Content-Type: application/json" \
             --data '{"limit":2}' \
             "https://cute1world.pythonanywhere.com/api/internal/catalog/indexer/process"
+
+      - name: Enrich indexed tracks from Apple and MusicBrainz
+        shell: bash
+        env:
+          FX_INDEXER_WORKER_TOKEN: ${{ secrets.FX_INDEXER_WORKER_TOKEN }}
+        run: |
+          if [ -z "$FX_INDEXER_WORKER_TOKEN" ]; then
+            echo "::error::Repository secret FX_INDEXER_WORKER_TOKEN is not configured."
+            exit 1
+          fi
+
+          curl --fail-with-body --silent --show-error --max-time 240 \
+            --request POST \
+            --header "Authorization: Bearer $FX_INDEXER_WORKER_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"limit":2}' \
+            "https://cute1world.pythonanywhere.com/api/internal/catalog/metadata/enrich"
