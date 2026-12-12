@@ -15,7 +15,7 @@ This workflow runs two independent background stages. Before stage 1, the worker
 3. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**.
 4. Create a secret named `FX_INDEXER_WORKER_TOKEN` and paste the same value.
 5. Reload the PythonAnywhere web app so the WSGI process imports the new setting.
-6. After this workflow is merged into `main`, open **Actions → Catalog audio indexer worker** and run it once with **Run workflow**. Confirm that the request succeeds. The scheduled runs then continue automatically.
+6. After the code is merged into `main` and deployed to PythonAnywhere, a relevant push starts the worker automatically; its five-minute schedule continues the work. **Run workflow** is optional and is only for diagnostics.
 
 Do not commit `private_config.py`, paste the token into chat, or put it in workflow YAML.
 
