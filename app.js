@@ -2339,8 +2339,12 @@ function updateNoteKindControls() {
     if (apiResults) apiResults.style.display = (isChannel || isVideo) ? 'none' : apiResults.style.display;
     if (statusWrap) statusWrap.style.display = isChannel ? 'none' : 'flex';
     var score = document.getElementById('note-score');
-    if (score) score.style.display = isVideo ? 'none' : '';
+    if (score) score.style.display = '';
     if (tag) tag.style.display = (isChannel || isVideo) ? 'none' : '';
+    var reviewLabel = document.getElementById('note-review-label');
+    if (reviewLabel) reviewLabel.textContent = isVideo
+        ? (fxLanguage === 'en' ? 'VIDEO DESCRIPTION' : 'ОПИСАНИЕ ВИДЕО')
+        : (fxLanguage === 'en' ? 'YOUR REVIEW' : 'ТВОЯ РЕЦЕНЗИЯ');
     if (review) {
         review.style.display = isChannel ? 'none' : '';
         review.placeholder = isVideo
@@ -5955,24 +5959,40 @@ function openReleaseDetails(id) {
     document.getElementById('rel-status').style.color = isYouTubeChannel ? '#ff0033' : displayStatus.color;
     
     var reviewEl = document.getElementById('rel-review');
-    if (isYouTubeChannel) {
-        reviewEl.textContent = fxLanguage === 'en'
-            ? 'The newest public uploads from this channel are shown in the New videos section on Home.'
-            : 'Последние публичные видео этого канала появляются в блоке «Новые видео» на Главной.';
-        reviewEl.style.fontStyle = 'normal';
-        reviewEl.style.color = 'var(--text-sub)';
-    } else if (isYouTubeVideo && (item.youtubeVideoDescription || item.review)) {
-        reviewEl.textContent = item.youtubeVideoDescription || item.review;
-        reviewEl.style.fontStyle = 'normal';
-        reviewEl.style.color = 'var(--text-main)';
-    } else if (item.review) {
-        reviewEl.textContent = item.review;
-        reviewEl.style.fontStyle = 'normal';
-        reviewEl.style.color = 'var(--text-main)';
+    var reviewWrap = document.getElementById('rel-review-wrap');
+    var videoDescriptionWrap = document.getElementById('rel-video-description-wrap');
+    var videoDescriptionTitle = document.getElementById('rel-video-description-title');
+    var videoDescriptionEl = document.getElementById('rel-video-description');
+
+    if (isYouTubeVideo) {
+        var videoDescription = String(item.youtubeVideoDescription || item.review || '').trim();
+        if (videoDescriptionTitle) videoDescriptionTitle.textContent = fxLanguage === 'en' ? 'VIDEO DESCRIPTION' : 'ОПИСАНИЕ ВИДЕО';
+        if (videoDescriptionEl) {
+            videoDescriptionEl.textContent = videoDescription || (fxLanguage === 'en' ? 'No description provided.' : 'Описание отсутствует.');
+            videoDescriptionEl.style.color = videoDescription ? 'var(--text-main)' : 'var(--text-sub)';
+            videoDescriptionEl.style.fontStyle = videoDescription ? 'normal' : 'italic';
+        }
+        if (videoDescriptionWrap) videoDescriptionWrap.style.display = 'block';
+        if (reviewWrap) reviewWrap.style.display = 'none';
+        reviewEl.textContent = '';
     } else {
-        reviewEl.textContent = 'Вы еще не написали рецензию...';
-        reviewEl.style.fontStyle = 'italic';
-        reviewEl.style.color = 'var(--text-sub)';
+        if (videoDescriptionWrap) videoDescriptionWrap.style.display = 'none';
+        if (reviewWrap) reviewWrap.style.display = 'block';
+        if (isYouTubeChannel) {
+            reviewEl.textContent = fxLanguage === 'en'
+                ? 'The newest public uploads from this channel are shown in the New videos section on Home.'
+                : 'Последние публичные видео этого канала появляются в блоке «Новые видео» на Главной.';
+            reviewEl.style.fontStyle = 'normal';
+            reviewEl.style.color = 'var(--text-sub)';
+        } else if (item.review) {
+            reviewEl.textContent = item.review;
+            reviewEl.style.fontStyle = 'normal';
+            reviewEl.style.color = 'var(--text-main)';
+        } else {
+            reviewEl.textContent = fxLanguage === 'en' ? 'You have not written a review yet...' : 'Вы еще не написали рецензию...';
+            reviewEl.style.fontStyle = 'italic';
+            reviewEl.style.color = 'var(--text-sub)';
+        }
     }
 
     var qTitle = cleanName(item.title);
