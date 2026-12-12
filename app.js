@@ -1606,22 +1606,89 @@ function openAddYouTubeChannel() {
     openNoteModal();
 }
 
+function fxScrollHomeList(targetId, direction) {
+    var box = document.getElementById(targetId);
+    if (!box) return;
+    var step = Math.max(220, Math.round(box.clientWidth * 0.82));
+    box.scrollBy({ left: step * (direction < 0 ? -1 : 1), behavior: 'smooth' });
+}
+
+function fxBindHomeHorizontalScroll(box) {
+    if (!box || box.dataset.fxHorizontalScrollBound === '1') return;
+    box.dataset.fxHorizontalScrollBound = '1';
+
+    box.addEventListener('wheel', function(event) {
+        if (box.scrollWidth <= box.clientWidth) return;
+        if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+            event.preventDefault();
+            box.scrollLeft += event.deltaY;
+        }
+    }, { passive: false });
+
+    var mouseDown = false;
+    var dragStarted = false;
+    var startX = 0;
+    var startScrollLeft = 0;
+    var suppressNextClick = false;
+
+    box.addEventListener('mousedown', function(event) {
+        if (event.button !== 0 || box.scrollWidth <= box.clientWidth) return;
+        mouseDown = true;
+        dragStarted = false;
+        startX = event.clientX;
+        startScrollLeft = box.scrollLeft;
+    });
+
+    document.addEventListener('mousemove', function(event) {
+        if (!mouseDown) return;
+        var deltaX = event.clientX - startX;
+        if (!dragStarted && Math.abs(deltaX) < 5) return;
+
+        if (!dragStarted) {
+            dragStarted = true;
+            box.classList.add('fx-home-mouse-dragging');
+            if (document.body) document.body.classList.add('fx-home-mouse-dragging');
+        }
+
+        box.scrollLeft = startScrollLeft - deltaX;
+        event.preventDefault();
+    });
+
+    document.addEventListener('mouseup', function() {
+        if (!mouseDown) return;
+        mouseDown = false;
+
+        if (dragStarted) {
+            suppressNextClick = true;
+            box.classList.remove('fx-home-mouse-dragging');
+            if (document.body) document.body.classList.remove('fx-home-mouse-dragging');
+            window.setTimeout(function() {
+                suppressNextClick = false;
+            }, 300);
+        }
+        dragStarted = false;
+    });
+
+    box.addEventListener('click', function(event) {
+        if (!suppressNextClick) return;
+        suppressNextClick = false;
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+    }, true);
+
+    box.addEventListener('dragstart', function(event) {
+        event.preventDefault();
+    });
+}
+
 function renderHomeYouTubeVideos(options) {
     var box = document.getElementById('home-video-list');
     if (!box) return;
     var opts = options || {};
     var items = Array.isArray(fxHomeYouTube.items) ? fxHomeYouTube.items : [];
     var visible = items;
-    if (!box.dataset.horizontalWheelBound) {
-        box.dataset.horizontalWheelBound = '1';
-        box.addEventListener('wheel', function(event) {
-            if (box.scrollWidth <= box.clientWidth) return;
-            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-                event.preventDefault();
-                box.scrollLeft += event.deltaY;
-            }
-        }, { passive: false });
-    }
+    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
 
     function addEmpty(title, description, showAdd) {
@@ -1838,6 +1905,7 @@ function loadHomeYouTubeVideos(forceRefresh) {
 function renderHomeReleaseState(title, description, retry) {
     var box = document.getElementById('home-release-list');
     if (!box) return;
+    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
     var state = document.createElement('div');
     state.className = 'home-empty-state home-release-empty';
@@ -1869,6 +1937,7 @@ function renderHomeReleaseState(title, description, retry) {
 function renderHomeReleases(items, targetId) {
     var box = document.getElementById(targetId || 'home-release-list');
     if (!box) return;
+    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
     if (!Array.isArray(items) || !items.length) {
         renderHomeReleaseState(
