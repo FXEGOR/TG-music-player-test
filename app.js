@@ -2353,6 +2353,14 @@ function updateNoteKindControls() {
     }
     updateNoteSourceControls();
     updateNoteSourcePreview();
+    if (isVideo) {
+        if (link) link.style.display = 'none';
+        if (linkLabel) linkLabel.style.display = 'none';
+        if (sourcePreview) sourcePreview.style.display = 'none';
+        if (quickTools) quickTools.style.display = 'none';
+        if (extras) extras.style.display = 'none';
+        if (addSource) addSource.style.display = 'none';
+    }
 }
 
 function resolveYouTubeChannelFromForm() {
@@ -2506,6 +2514,7 @@ function saveNote() {
     var cover = String((coverInput && coverInput.value) || document.getElementById('note-cover').value || '').trim();
     var review = document.getElementById('note-review').value.trim();
     var isYouTubeChannel = collectionType === 'youtube_channel';
+    var isYouTubeVideo = collectionType === 'youtube_video';
     var sourceInfo = sourceEntries.length ? getCollectionSourceInfo(sourceEntries[0].url, sourceEntries[0].provider) : null;
 
     if (!name) {
@@ -2523,6 +2532,24 @@ function saveNote() {
             ? 'Every source must be an HTTPS link.'
             : 'Каждый источник должен быть HTTPS-ссылкой.');
         return;
+    }
+
+    if (isYouTubeVideo) {
+        var existingVideo = editId ? savedTracks.find(function(item) {
+            return item && String(item.id) === String(editId) &&
+                item.collectionType === 'youtube_video' &&
+                /^[A-Za-z0-9_-]{11}$/.test(String(item.youtubeVideoId || ''));
+        }) : null;
+        if (!existingVideo) {
+            alert(fxLanguage === 'en'
+                ? 'Save a video from the New videos section on Home first.'
+                : 'Сначала сохрани видео из блока «Новые видео» на Главной.');
+            return;
+        }
+        sourceEntries = getCollectionSourceEntries(existingVideo);
+        link = existingVideo.url || link;
+        cover = existingVideo.cover || cover;
+        sourceInfo = getCollectionSourceInfo(link, 'youtube');
     }
 
     if (isYouTubeChannel) {
@@ -2590,6 +2617,8 @@ function saveNote() {
                 t.youtubeChannelId = youtubeChannelId;
                 t.youtubeHandle = youtubeHandle;
                 t.youtubeDescription = youtubeDescription;
+            } else if (isYouTubeVideo) {
+                t.youtubeVideoDescription = review;
             } else {
                 delete t.youtubeChannelId;
                 delete t.youtubeHandle;
