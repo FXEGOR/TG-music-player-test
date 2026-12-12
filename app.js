@@ -4029,6 +4029,150 @@ function fxRenderReleaseCollectionAction(parent, release) {
     parent.appendChild(wrap);
 }
 
+function fxFindCollectionArtistEntry(artist) {
+    if (!artist || !artist.public_id) return null;
+    var publicId = String(artist.public_id);
+    var entries = (Array.isArray(savedTracks) ? savedTracks : []).filter(function(item) {
+        return item && item.type === 'note' &&
+            String(item.collectionType || 'artist') === 'artist';
+    });
+    var exact = entries.find(function(item) {
+        return String(item.catalogArtistPublicId || '') === publicId;
+    });
+    if (exact) return { item: exact, linked: true };
+
+    var name = String(artist.name || '').trim().toLocaleLowerCase();
+    if (!name) return null;
+    var byName = entries.find(function(item) {
+        var existingId = String(item.catalogArtistPublicId || '');
+        return (!existingId || existingId === publicId) &&
+            String(item.title || '').trim().toLocaleLowerCase() === name;
+    });
+    return byName ? { item: byName, linked: false } : null;
+}
+
+function fxSaveCatalogArtistToCollection(artist) {
+    if (!artist || !artist.public_id || !artist.name) return null;
+    var match = fxFindCollectionArtistEntry(artist);
+    var sources = [];
+    (Array.isArray(artist.external_links) ? artist.external_links : []).forEach(function(link) {
+        var url = String(link && link.url || '').trim();
+        if (!/^https:\/\/\S+$/i.test(url)) return;
+        var providerInfo = getCollectionSourceInfo(url, link.provider || '');
+        sources.push({
+            url: url,
+            provider: providerInfo ? providerInfo.id : String(link.provider || '')
+        });
+    });
+    sources = sources.slice(0, 4);
+    var now = Date.now();
+
+    if (match && match.item) {
+        var existing = match.item;
+        existing.catalogArtistPublicId = String(artist.public_id);
+        if (!existing.artist) existing.artist = String(artist.name);
+        if (!existing.cover && artist.image_url) existing.cover = String(artist.image_url);
+
+        var merged = getCollectionSourceEntries(existing).concat(sources);
+        var mergedSources = [];
+        var seen = Object.create(null);
+        merged.forEach(function(source) {
+            var url = String(source && source.url || '').trim();
+            var key = url.toLowerCase();
+            if (!url || seen[key] || mergedSources.length >= 4) return;
+            seen[key] = true;
+            var providerInfo = getCollectionSourceInfo(url, source.provider || '');
+            mergedSources.push({
+                url: url,
+                provider: providerInfo ? providerInfo.id : String(source.provider || '')
+            });
+        });
+        if (mergedSources.length) {
+            existing.sources = mergedSources;
+            existing.url = mergedSources[0].url;
+            existing.sourceProvider = mergedSources[0].provider;
+        }
+        existing.updatedAt = now;
+        saveCloudTracks();
+        scheduleServerBackup();
+        tracks = tgMediaTracks.concat(myMusic, savedTracks);
+        return { item: existing, linked: true, added: false };
+    }
+
+    var firstSource = sources[0] || null;
+    var item = {
+        id: now,
+        type: 'note',
+        collectionType: 'artist',
+        title: String(artist.name),
+        status: 'plan',
+        score: '',
+        artist: String(artist.name),
+        pl: 'notes',
+        url: firstSource ? firstSource.url : '',
+        sources: sources,
+        cover: String(artist.image_url || ''),
+        review: '',
+        sourceProvider: firstSource ? firstSource.provider : '',
+        visibility: 'private',
+        catalogArtistPublicId: String(artist.public_id),
+        createdAt: now,
+        updatedAt: now
+    };
+    savedTracks.unshift(item);
+    saveCloudTracks();
+    scheduleServerBackup();
+    tracks = tgMediaTracks.concat(myMusic, savedTracks);
+    return { item: item, linked: true, added: true };
+}
+
+function fxRenderArtistCollectionAction(parent, artist) {
+    var wrap = document.createElement('div');
+    wrap.className = 'fx-catalog-collection-action-wrap';
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'fx-catalog-collection-action';
+    var hint = document.createElement('div');
+    hint.className = 'fx-catalog-collection-hint';
+    hint.setAttribute('role', 'status');
+
+    function updateState(entry) {
+        if (entry && entry.item) {
+            button.disabled = !!entry.linked;
+            button.classList.toggle('added', !!entry.linked);
+            if (entry.linked) {
+                button.textContent = fxLanguage === 'en' ? '✓ In Collection' : '✓ Уже в Коллекции';
+                var state = statusMap[entry.item.status || 'plan'];
+                hint.textContent = fxLanguage === 'en'
+                    ? 'Your status, rating and comment stay in your Collection.'
+                    : 'Твой статус, оценка и комментарий сохраняются в Коллекции.';
+            } else {
+                button.textContent = fxLanguage === 'en' ? 'Link my Collection card' : 'Связать с моей карточкой';
+                hint.textContent = fxLanguage === 'en'
+                    ? 'The existing status, rating and comment will be preserved.'
+                    : 'Существующие статус, оценка и комментарий сохранятся.';
+            }
+            return;
+        }
+        button.disabled = false;
+        button.classList.remove('added');
+        button.textContent = fxLanguage === 'en' ? '＋ Add to Collection' : '＋ Добавить в Коллекцию';
+        hint.textContent = fxLanguage === 'en'
+            ? 'Add this artist to your personal Collection.'
+            : 'Добавить этого исполнителя в личную Коллекцию.';
+    }
+
+    updateState(fxFindCollectionArtistEntry(artist));
+    button.addEventListener('click', function() {
+        var result = fxSaveCatalogArtistToCollection(artist);
+        if (!result || !result.item) return;
+        updateState({ item: result.item, linked: true });
+        fxHaptic('success');
+    });
+    wrap.append(button, hint);
+    parent.appendChild(wrap);
+}
+
 function renderFxCatalogEntityPage() {
     var box = document.getElementById('media-list');
     if (!box || !fxCatalogPage) return;
@@ -4082,6 +4226,12 @@ function renderFxCatalogEntityPage() {
         var description = fxCatalogCreateText('div', 'fx-catalog-description', data.description);
         page.appendChild(description);
     }
+    if (fxCatalogPage.type === 'artist' && Array.isArray(data.genres) && data.genres.length) {
+        var genres = fxCatalogSection(page, fxLanguage === 'en' ? 'Genres' : 'Жанры');
+        data.genres.forEach(function(genre) {
+            genres.appendChild(fxCatalogCreateText('span', 'fx-catalog-pill', genre.name));
+        });
+    }
     fxCatalogRenderLinks(page, data.external_links);
 
     if (fxCatalogPage.type === 'release') {
@@ -4089,6 +4239,7 @@ function renderFxCatalogEntityPage() {
     }
 
     if (fxCatalogPage.type === 'artist') {
+        fxRenderArtistCollectionAction(page, data);
         if (Array.isArray(data.aliases) && data.aliases.length) {
             var aliases = fxCatalogSection(page, fxLanguage === 'en' ? 'Also known as' : 'Другие имена');
             data.aliases.forEach(function(alias) {
