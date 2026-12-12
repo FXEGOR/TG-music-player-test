@@ -117,8 +117,8 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
         raise ValueError("Формат аудио не распознан")
 
     tags = getattr(audio, "tags", None)
-    title_tag = _first(tags, "title", "TIT2", "\\xa9nam")
-    artist_tag = _first(tags, "artist", "TPE1", "\\xa9ART")
+    title_tag = _first(tags, "title", "TIT2", "\xa9nam")
+    artist_tag = _first(tags, "artist", "TPE1", "\xa9ART")
     album_artist_tag = _first(tags, "albumartist", "album artist", "TPE2", "aART")
     filename_artist, filename_title, filename_track_number = _parse_filename_metadata(filename)
     fallback_title = re.sub(
@@ -128,9 +128,9 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
     title = title_tag or filename_title or fallback_title[:300]
     artist = artist_tag or filename_artist
     album_artist = album_artist_tag or artist
-    album = _first(tags, "album", "TALB", "\\xa9alb")
-    date = _first(tags, "date", "originaldate", "year", "TDRC", "TYER", "\\xa9day")
-    genre = _first(tags, "genre", "TCON", "\\xa9gen")
+    album = _first(tags, "album", "TALB", "\xa9alb")
+    date = _first(tags, "date", "originaldate", "year", "TDRC", "TYER", "\xa9day")
+    genre = _first(tags, "genre", "TCON", "\xa9gen")
     track_raw = _first(tags, "tracknumber", "track", "TRCK", "trkn")
     disc_raw = _first(tags, "discnumber", "disc", "TPOS", "disk")
     info = getattr(audio, "info", None)
