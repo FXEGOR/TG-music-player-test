@@ -133,6 +133,106 @@ class CatalogIndexBuilderTests(unittest.TestCase):
             )
             self.assertTrue(all(row["match_status"] == "confirmed" for row in links))
 
+    def test_cross_provider_confirmed_artist_is_public_but_audio_and_release_stay_private(self):
+        metadata = {
+            "title": "Track One",
+            "artist": "Test Artist",
+            "album_artist": "Test Artist",
+            "album": "Test Album",
+            "year": "2024",
+            "track_number": 1,
+            "disc_number": 1,
+            "duration_ms": 190000,
+            "index_confidence": 1.0,
+            "provider_enrichment": {
+                "artist_profile_verified": True,
+                "artist_profile": {
+                    "musicbrainz_id": "musicbrainz-artist-123",
+                    "musicbrainz_url": "https://musicbrainz.org/artist/musicbrainz-artist-123",
+                    "name": "Test Artist",
+                    "sort_name": "Artist, Test",
+                    "type": "Group",
+                    "country_code": "GB",
+                    "begin_date": "2010",
+                    "disambiguation": "Independent music project",
+                    "aliases": [{"name": "Test A", "locale": "en", "type": "Artist name"}],
+                    "genres": [{"name": "Indie Rock", "count": 60}, {"name": "Alternative", "count": 20}],
+                    "links": [{"type": "official homepage", "url": "https://artist.example/"}],
+                },
+                "apple": {
+                    "artist_id": "apple-artist-456",
+                    "artist_name": "Test Artist",
+                    "artist_url": "https://music.apple.com/gb/artist/test-artist/456",
+                },
+            },
+        }
+        self._index(100, metadata)
+
+        with connect_catalog_db(self.db_path) as conn:
+            artist = conn.execute("SELECT * FROM artists").fetchone()
+            track = conn.execute("SELECT * FROM tracks").fetchone()
+            release = conn.execute("SELECT * FROM releases").fetchone()
+            source = conn.execute("SELECT * FROM audio_sources").fetchone()
+            self.assertEqual(artist["verification_status"], "verified")
+            self.assertEqual(artist["visibility_status"], "public")
+            self.assertEqual(artist["artist_type"], "group")
+            self.assertEqual(artist["country_code"], "GB")
+            self.assertEqual(artist["begin_date"], "2010")
+            self.assertEqual(track["verification_status"], "needs_review")
+            self.assertEqual(track["visibility_status"], "private")
+            self.assertEqual(release["verification_status"], "needs_review")
+            self.assertEqual(release["visibility_status"], "private")
+            self.assertEqual(source["rights_status"], "personal")
+
+            artist_id = int(artist["id"])
+            external = conn.execute(
+                "SELECT provider, match_status FROM artist_external_ids WHERE artist_id=?",
+                (artist_id,),
+            ).fetchall()
+            self.assertEqual(
+                {row["provider"] for row in external},
+                {"MusicBrainz", "Apple Music", "MusicBrainz · official homepage"},
+            )
+            self.assertTrue(all(row["match_status"] == "confirmed" for row in external))
+            aliases = conn.execute(
+                "SELECT alias FROM artist_aliases WHERE artist_id=?", (artist_id,)
+            ).fetchall()
+            self.assertEqual([row["alias"] for row in aliases], ["Test A"])
+            genres = conn.execute(
+                """SELECT g.name, ag.is_primary FROM artist_genres ag
+                   JOIN genres g ON g.id=ag.genre_id WHERE ag.artist_id=?
+                   ORDER BY ag.is_primary DESC, g.name""",
+                (artist_id,),
+            ).fetchall()
+            self.assertEqual(len(genres), 2)
+            self.assertEqual(genres[0]["name"], "Indie Rock")
+            self.assertEqual(genres[0]["is_primary"], 1)
+
+    def test_artist_profile_is_not_promoted_without_cross_provider_confirmation(self):
+        metadata = {
+            "title": "Track One",
+            "artist": "Unconfirmed Artist",
+            "album_artist": "Unconfirmed Artist",
+            "index_confidence": 1.0,
+            "provider_enrichment": {
+                "artist_profile_verified": False,
+                "artist_profile": {
+                    "musicbrainz_id": "unverified-id",
+                    "name": "Unconfirmed Artist",
+                },
+                "apple": {
+                    "artist_id": "apple-unverified-id",
+                    "artist_name": "Unconfirmed Artist",
+                },
+            },
+        }
+        self._index(100, metadata)
+        with connect_catalog_db(self.db_path) as conn:
+            artist = conn.execute("SELECT * FROM artists").fetchone()
+            self.assertEqual(artist["verification_status"], "needs_review")
+            self.assertEqual(artist["visibility_status"], "private")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM artist_external_ids").fetchone()[0], 0)
+
     def test_ambiguous_artist_is_not_merged_or_published(self):
         metadata = {
             "title": "Track One", "artist": "Same Name", "album_artist": "Same Name",
