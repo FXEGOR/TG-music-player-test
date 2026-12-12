@@ -22,6 +22,7 @@ localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 
 var FX_EN_TRANSLATIONS = {
+    "Друзья":"Friends","Записи профиля":"Profile posts","Мои плейлисты":"My playlists","Публичные плейлисты":"Public playlists","Юзернейм Telegram: не указан":"Telegram username: not set","ID профиля FX":"FX profile ID","Копировать":"Copy","Поделиться профилем":"Share profile","Добавить":"Add","Добавить друга":"Add friend","Моя лента":"My wall","О чём хочешь рассказать?":"What would you like to share?","Опубликовать":"Post","Запись не найдена":"Post not found","Лента":"Feed","Новости FX":"FX news",
     "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
@@ -1214,6 +1215,11 @@ function initializeTelegramLaunchMode() {
 
 function init() {
     initializeLanguagePreference();
+    var postComposer = document.getElementById('account-post-composer');
+    if (postComposer) postComposer.addEventListener('input', function() {
+        var counter = document.getElementById('account-post-char-count');
+        if (counter) counter.textContent = String(postComposer.value.length) + ' / 2000';
+    });
     refreshCatalogAdminAccess();
     initializeMediaSessionControls();
     if (window.Telegram && Telegram.WebApp) { Telegram.WebApp.ready(); initializeTelegramContentSafeArea(); initializeTelegramLaunchMode(); }
@@ -1252,7 +1258,7 @@ if (savedVol !== null) {
     persistDualQueues();
     loadCloudTracks(function() {
         tracks = tracks = tgMediaTracks.concat(myMusic, savedTracks);
-        openConfiguredStartTab(startTab);
+        if (!fxOpenSharedRouteFromUrl()) openConfiguredStartTab(startTab);
     });
 }
 
@@ -1613,37 +1619,37 @@ function fxScrollHomeList(targetId, direction) {
     box.scrollBy({ left: step * (direction < 0 ? -1 : 1), behavior: 'smooth' });
 }
 
-var fxHomeWheelHandlerBound = false;
+var fxHomeWheelBoundElements = typeof WeakSet === 'function' ? new WeakSet() : null;
 
 function fxBindHomeHorizontalScroll(box) {
-    if (fxHomeWheelHandlerBound || !document) return;
-    fxHomeWheelHandlerBound = true;
+    if (!box || !document) return;
+    if (fxHomeWheelBoundElements && fxHomeWheelBoundElements.has(box)) return;
+    if (box.dataset && box.dataset.fxWheelBound === '1') return;
+    if (fxHomeWheelBoundElements) fxHomeWheelBoundElements.add(box);
+    if (box.dataset) box.dataset.fxWheelBound = '1';
 
-    // Capture wheel events before nested video links and save buttons see them.
-    document.addEventListener('wheel', function(event) {
-        var target = event.target && event.target.nodeType === 1
-            ? event.target
-            : (event.target && event.target.parentElement ? event.target.parentElement : null);
-        if (!target || typeof target.closest !== 'function') return;
-
-        var scroller = target.closest('#home-video-list, .home-release-scroll');
-        if (!scroller) return;
-
-        var maxScroll = scroller.scrollWidth - scroller.clientWidth;
+    // Bind to each carousel itself. This keeps the wheel gesture inside the
+    // selected list even when the pointer is over a nested video link/button.
+    box.style.overflowX = 'auto';
+    box.style.overflowY = 'hidden';
+    box.style.maxWidth = '100%';
+    box.addEventListener('wheel', function(event) {
+        var maxScroll = box.scrollWidth - box.clientWidth;
         if (maxScroll <= 1) return;
 
         var delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX)
             ? event.deltaY : event.deltaX;
         if (!delta) return;
         if (event.deltaMode === 1) delta *= 16;
-        else if (event.deltaMode === 2) delta *= Math.max(1, scroller.clientHeight);
+        else if (event.deltaMode === 2) delta *= Math.max(1, box.clientHeight);
 
-        var current = scroller.scrollLeft;
+        var current = box.scrollLeft;
         var next = Math.max(0, Math.min(maxScroll, current + delta));
         if (Math.abs(next - current) < 1) return;
 
         event.preventDefault();
-        scroller.scrollLeft = next;
+        event.stopPropagation();
+        box.scrollLeft = next;
     }, { passive: false, capture: true });
 }
 
@@ -5699,6 +5705,12 @@ function refreshFxBuildRevision() {
 
 function renderProfile() {
     refreshFxBuildRevision();
+    var ownView = document.getElementById('account-profile-view');
+    var settingsView = document.getElementById('account-settings-view');
+    var publicView = document.getElementById('account-public-view');
+    if (ownView) ownView.style.display = 'block';
+    if (settingsView && settingsView.style.display === 'block') settingsView.style.display = 'none';
+    if (publicView) publicView.style.display = 'none';
 
     var nameEl = document.getElementById('prof-name');
     var avatarEl = document.getElementById('prof-avatar');
@@ -5712,8 +5724,8 @@ function renderProfile() {
         var fullName = ((user.first_name || '') + (user.last_name ? ' ' + user.last_name : '')).trim();
         if (nameEl) nameEl.textContent = fullName || user.username || (fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram');
         if (usernameEl) usernameEl.textContent = user.username
-            ? '@' + user.username
-            : (fxLanguage === 'en' ? 'Telegram account' : 'Аккаунт Telegram');
+            ? (fxLanguage === 'en' ? 'Telegram username: @' : 'Юзернейм Telegram: @') + user.username
+            : (fxLanguage === 'en' ? 'Telegram username: not set' : 'Юзернейм Telegram: не указан');
         if (avatarEl) {
             if (user.photo_url) {
                 avatarEl.src = user.photo_url;
@@ -5729,8 +5741,8 @@ function renderProfile() {
     } else {
         if (nameEl) nameEl.textContent = fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram';
         if (usernameEl) usernameEl.textContent = fxLanguage === 'en'
-            ? 'Open FX from the Telegram bot'
-            : 'Открой FX через Telegram';
+            ? 'Telegram username: unavailable outside Telegram'
+            : 'Юзернейм Telegram: недоступен вне Telegram';
         if (avatarEl) avatarEl.src = 'https://ui-avatars.com/api/?name=FX&background=252832&color=fff&rounded=true';
         if (statsEl) statsEl.textContent = fxLanguage === 'en' ? 'Telegram profile' : 'Профиль Telegram';
     }
@@ -5782,6 +5794,7 @@ function renderProfile() {
         }
         if (row) row.setAttribute('aria-label', key + ': ' + count + ', ' + percent.toFixed(1) + '%');
     });
+    fxLoadAccountSocialProfile();
 }
 
 // --- СИНХРОНИЗАЦИЯ ЧЕРЕЗ PYTHONANYWHERE (ТЕСТОВЫЙ КОНТУР) ---
@@ -5793,6 +5806,603 @@ function telegramAuthHeaders(extraHeaders) {
     var initData = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp.initData : '';
     if (initData) headers['X-Telegram-Init-Data'] = initData;
     return headers;
+}
+
+var fxAccountSocialState = { profile: null, loading: false, publicProfileId: '', publicPlaylistId: '', publicOwnerId: '' };
+
+function fxAccountApi(path, options) {
+    var opts = options || {};
+    if (!SYNC_URL) return Promise.reject(new Error(fxLanguage === 'en' ? 'FX server is not configured.' : 'Сервер FX не настроен.'));
+    var requestOptions = {
+        method: opts.method || 'GET',
+        headers: telegramAuthHeaders(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        cache: 'no-store'
+    };
+    if (opts.body !== undefined) requestOptions.body = JSON.stringify(opts.body);
+    return fetch(SYNC_URL.replace(/\\/$/, '') + path, requestOptions).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(data) {
+            if (!response.ok || !data || data.status !== 'ok') {
+                throw new Error((data && data.message) || ('HTTP ' + response.status));
+            }
+            return data;
+        });
+    });
+}
+
+function fxShowAccountToast(message, isError) {
+    var target = document.getElementById('account-copy-toast');
+    if (!target) return;
+    target.textContent = message || '';
+    target.style.color = isError ? '#e16f72' : 'var(--accent)';
+    if (target._fxToastTimer) window.clearTimeout(target._fxToastTimer);
+    target._fxToastTimer = window.setTimeout(function() {
+        target.textContent = '';
+    }, 3500);
+}
+
+function fxCopyText(text, label) {
+    var value = String(text || '');
+    if (!value) {
+        fxShowAccountToast(fxLanguage === 'en' ? 'The link is not ready yet.' : 'Ссылка ещё не готова.', true);
+        return Promise.resolve(false);
+    }
+    function copied() {
+        fxShowAccountToast(label || (fxLanguage === 'en' ? 'Copied' : 'Скопировано'));
+        return true;
+    }
+    function failed() {
+        fxShowAccountToast(fxLanguage === 'en' ? 'Could not copy. Select the text manually.' : 'Не удалось скопировать. Выдели ссылку вручную.', true);
+        return false;
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(value).then(copied).catch(function() {
+            return fxCopyFallback(value) ? copied() : failed();
+        });
+    }
+    return Promise.resolve(fxCopyFallback(value) ? copied() : failed());
+}
+
+function fxCopyFallback(value) {
+    var input = document.createElement('textarea');
+    input.value = value;
+    input.setAttribute('readonly', '');
+    input.style.position = 'fixed';
+    input.style.opacity = '0';
+    input.style.pointerEvents = 'none';
+    document.body.appendChild(input);
+    input.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    input.remove();
+    return ok;
+}
+
+function fxBuildShareUrl(params) {
+    var url = new URL(window.location.origin + window.location.pathname);
+    Object.keys(params || {}).forEach(function(key) {
+        if (params[key] !== undefined && params[key] !== null && String(params[key])) {
+            url.searchParams.set(key, String(params[key]));
+        }
+    });
+    return url.toString();
+}
+
+function fxCopyAccountId() {
+    var profile = fxAccountSocialState.profile;
+    return fxCopyText(profile && profile.fx_id, fxLanguage === 'en' ? 'FX ID copied' : 'FX ID скопирован');
+}
+
+function fxCopyProfileLink() {
+    var profile = fxAccountSocialState.profile;
+    if (!profile || !profile.fx_id) {
+        fxShowAccountToast(fxLanguage === 'en' ? 'Profile is still loading.' : 'Профиль ещё загружается.', true);
+        return Promise.resolve(false);
+    }
+    return fxCopyText(fxBuildShareUrl({ fx_profile: profile.fx_id }),
+        fxLanguage === 'en' ? 'Profile link copied' : 'Ссылка на профиль скопирована');
+}
+
+function fxCopyCurrentPublicLink() {
+    if (fxAccountSocialState.publicPlaylistId && fxAccountSocialState.publicOwnerId) {
+        return fxCopyText(
+            fxBuildShareUrl({ fx_playlist: fxAccountSocialState.publicPlaylistId, owner: fxAccountSocialState.publicOwnerId }),
+            fxLanguage === 'en' ? 'Playlist link copied' : 'Ссылка на плейлист скопирована'
+        );
+    }
+    if (fxAccountSocialState.publicProfileId) {
+        return fxCopyText(
+            fxBuildShareUrl({ fx_profile: fxAccountSocialState.publicProfileId }),
+            fxLanguage === 'en' ? 'Profile link copied' : 'Ссылка на профиль скопирована'
+        );
+    }
+    return Promise.resolve(false);
+}
+
+function fxScrollAccountSection(id) {
+    var target = document.getElementById(id);
+    if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function fxFormatSocialDate(value) {
+    var date = value ? new Date(value) : null;
+    if (!date || isNaN(date.getTime())) return '';
+    return date.toLocaleString(fxLanguage === 'en' ? 'en-US' : 'ru-RU', {
+        day: 'numeric', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+    });
+}
+
+function fxRenderPostList(containerId, posts, allowDelete) {
+    var box = document.getElementById(containerId);
+    if (!box) return;
+    box.replaceChildren();
+    if (!Array.isArray(posts) || !posts.length) {
+        var empty = document.createElement('div');
+        empty.className = 'account-social-empty';
+        empty.textContent = fxLanguage === 'en' ? 'No posts yet.' : 'Записей пока нет.';
+        box.appendChild(empty);
+        return;
+    }
+    posts.forEach(function(post) {
+        var card = document.createElement('article');
+        card.className = 'account-post-item';
+        var content = document.createElement('div');
+        content.className = 'account-post-content';
+        var body = document.createElement('p');
+        body.textContent = String(post.body || '');
+        var date = document.createElement('small');
+        date.textContent = fxFormatSocialDate(post.created_at);
+        content.append(body, date);
+        card.appendChild(content);
+        if (allowDelete) {
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = '×';
+            remove.title = fxLanguage === 'en' ? 'Delete post' : 'Удалить запись';
+            remove.setAttribute('aria-label', remove.title);
+            remove.addEventListener('click', function() { fxDeleteAccountPost(post.id); });
+            card.appendChild(remove);
+        }
+        box.appendChild(card);
+    });
+}
+
+function fxRenderAccountFriends(profile) {
+    var requestsBox = document.getElementById('account-friend-requests');
+    var friendsBox = document.getElementById('account-friends-list');
+    if (requestsBox) requestsBox.replaceChildren();
+    if (friendsBox) friendsBox.replaceChildren();
+
+    var requests = Array.isArray(profile.incoming_requests) ? profile.incoming_requests : [];
+    if (requestsBox && requests.length) {
+        var heading = document.createElement('div');
+        heading.style.cssText = 'font-size:11px;font-weight:700;margin:12px 0 6px;';
+        heading.textContent = fxLanguage === 'en' ? 'Friend requests' : 'Заявки в друзья';
+        requestsBox.appendChild(heading);
+        requests.forEach(function(person) {
+            var row = fxCreateSocialPerson(person);
+            var actions = document.createElement('div');
+            actions.className = 'account-social-actions';
+            var accept = document.createElement('button');
+            accept.type = 'button';
+            accept.textContent = fxLanguage === 'en' ? 'Accept' : 'Принять';
+            accept.addEventListener('click', function() { fxAcceptFriendRequest(person.fx_id); });
+            var decline = document.createElement('button');
+            decline.type = 'button';
+            decline.textContent = fxLanguage === 'en' ? 'Decline' : 'Отклонить';
+            decline.addEventListener('click', function() { fxRemoveFriend(person.fx_id); });
+            actions.append(accept, decline);
+            row.appendChild(actions);
+            requestsBox.appendChild(row);
+        });
+    }
+
+    var friends = Array.isArray(profile.friends) ? profile.friends : [];
+    if (friendsBox) {
+        if (!friends.length) {
+            var empty = document.createElement('div');
+            empty.className = 'account-social-empty';
+            empty.textContent = fxLanguage === 'en' ? 'Your friends will appear here.' : 'Здесь появятся твои друзья.';
+            friendsBox.appendChild(empty);
+        } else {
+            friends.forEach(function(person) {
+                var row = fxCreateSocialPerson(person);
+                var actions = document.createElement('div');
+                actions.className = 'account-social-actions';
+                var remove = document.createElement('button');
+                remove.type = 'button';
+                remove.textContent = fxLanguage === 'en' ? 'Remove' : 'Убрать';
+                remove.addEventListener('click', function() { fxRemoveFriend(person.fx_id); });
+                var copy = document.createElement('button');
+                copy.type = 'button';
+                copy.textContent = 'FX ID';
+                copy.addEventListener('click', function() { fxCopyText(person.fx_id, fxLanguage === 'en' ? 'Friend ID copied' : 'ID друга скопирован'); });
+                actions.append(remove, copy);
+                row.appendChild(actions);
+                friendsBox.appendChild(row);
+            });
+        }
+    }
+}
+
+function fxCreateSocialPerson(person) {
+    var row = document.createElement('div');
+    row.className = 'account-social-person';
+    var avatar = document.createElement('img');
+    avatar.src = person.avatar_url || defaultCover;
+    avatar.alt = '';
+    avatar.onerror = function() { this.onerror = null; this.src = defaultCover; };
+    var info = document.createElement('div');
+    info.className = 'account-social-person-info';
+    var name = document.createElement('strong');
+    name.textContent = person.name || 'Пользователь FX';
+    var id = document.createElement('small');
+    id.textContent = person.fx_id || '';
+    info.append(name, id);
+    row.append(avatar, info);
+    return row;
+}
+
+function fxRenderAccountPlaylists() {
+    var box = document.getElementById('account-playlists-list');
+    if (!box) return;
+    box.replaceChildren();
+    var playlists = Array.isArray(userPlaylists) ? userPlaylists : [];
+    if (!playlists.length) {
+        var empty = document.createElement('div');
+        empty.className = 'account-social-empty';
+        empty.textContent = fxLanguage === 'en' ? 'You do not have playlists yet.' : 'Плейлистов пока нет.';
+        box.appendChild(empty);
+        return;
+    }
+    playlists.forEach(function(pl) {
+        var row = document.createElement('div');
+        row.className = 'account-playlist-item';
+        var image = document.createElement('img');
+        image.src = pl.cover || defaultCover;
+        image.alt = '';
+        image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+        var info = document.createElement('div');
+        info.className = 'account-playlist-info';
+        var title = document.createElement('strong');
+        title.textContent = pl.name || (fxLanguage === 'en' ? 'Untitled playlist' : 'Без названия');
+        var detail = document.createElement('small');
+        var isPublic = String(pl.visibility || 'private') === 'public';
+        detail.textContent = (Array.isArray(pl.tracks) ? pl.tracks.length : 0) +
+            (fxLanguage === 'en' ? ' tracks · ' : ' треков · ') +
+            (isPublic ? (fxLanguage === 'en' ? 'Public' : 'Публичный') : (fxLanguage === 'en' ? 'Private' : 'Приватный'));
+        info.append(title, detail);
+        row.append(image, info);
+        var tools = document.createElement('div');
+        tools.className = 'account-playlist-tools';
+        var toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.textContent = isPublic
+            ? (fxLanguage === 'en' ? 'Make private' : 'Закрыть')
+            : (fxLanguage === 'en' ? 'Make public' : 'Открыть доступ');
+        toggle.addEventListener('click', function() { fxSetPlaylistVisibility(pl.id, isPublic ? 'private' : 'public'); });
+        tools.appendChild(toggle);
+        if (isPublic) {
+            var share = document.createElement('button');
+            share.type = 'button';
+            share.textContent = fxLanguage === 'en' ? 'Copy link' : 'Скопировать ссылку';
+            share.addEventListener('click', function() { fxSharePlaylist(pl.id); });
+            tools.appendChild(share);
+        }
+        row.appendChild(tools);
+        box.appendChild(row);
+    });
+}
+
+function fxLoadAccountSocialProfile() {
+    if (fxAccountSocialState.loading) return;
+    var publicIdEl = document.getElementById('fx-account-public-id');
+    if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+        if (publicIdEl) publicIdEl.textContent = '—';
+        fxShowAccountToast(fxLanguage === 'en' ? 'Open FX from its Telegram bot to load your social profile.' : 'Открой FX через Telegram, чтобы загрузить социальный профиль.');
+        return;
+    }
+    fxAccountSocialState.loading = true;
+    fxAccountApi('/api/account/profile').then(function(profile) {
+        fxAccountSocialState.profile = profile;
+        if (publicIdEl) publicIdEl.textContent = profile.fx_id || '—';
+        var username = document.getElementById('account-username');
+        if (username) username.textContent = profile.telegram_username
+            ? (fxLanguage === 'en' ? 'Telegram username: @' : 'Юзернейм Telegram: @') + profile.telegram_username
+            : (fxLanguage === 'en' ? 'Telegram username: not set' : 'Юзернейм Telegram: не указан');
+        var friendCount = document.getElementById('account-friends-count');
+        var postCount = document.getElementById('account-posts-count');
+        if (friendCount) friendCount.textContent = String(profile.counts && profile.counts.friends || 0);
+        if (postCount) postCount.textContent = String(profile.counts && profile.counts.posts || 0);
+        fxRenderAccountFriends(profile);
+        fxRenderPostList('account-posts-list', profile.posts, true);
+        fxRenderAccountPlaylists();
+    }).catch(function(error) {
+        fxShowAccountToast(String(error && error.message ? error.message : error), true);
+    }).finally(function() {
+        fxAccountSocialState.loading = false;
+    });
+}
+
+function fxSendFriendRequest() {
+    var input = document.getElementById('account-friend-fx-id');
+    var status = document.getElementById('account-friend-status');
+    var fxId = String(input && input.value || '').trim().toUpperCase();
+    if (!fxId) {
+        if (status) status.textContent = fxLanguage === 'en' ? 'Enter an FX profile ID.' : 'Введи FX ID профиля.';
+        return;
+    }
+    fxAccountApi('/api/account/friends', { method: 'POST', body: { fx_id: fxId } }).then(function(result) {
+        if (status) status.textContent = result.already_friends
+            ? (fxLanguage === 'en' ? 'You are already friends.' : 'Вы уже друзья.')
+            : result.accepted_mutual_request
+                ? (fxLanguage === 'en' ? 'Friend request accepted.' : 'Встречная заявка принята.')
+                : result.already_pending
+                    ? (fxLanguage === 'en' ? 'Request already sent.' : 'Заявка уже отправлена.')
+                    : (fxLanguage === 'en' ? 'Friend request sent.' : 'Заявка в друзья отправлена.');
+        if (input) input.value = '';
+        fxLoadAccountSocialProfile();
+    }).catch(function(error) {
+        if (status) status.textContent = String(error && error.message ? error.message : error);
+    });
+}
+
+function fxAcceptFriendRequest(fxId) {
+    fxAccountApi('/api/account/friends/' + encodeURIComponent(fxId) + '/accept', { method: 'POST', body: {} })
+        .then(function() { fxLoadAccountSocialProfile(); })
+        .catch(function(error) { fxShowAccountToast(String(error && error.message ? error.message : error), true); });
+}
+
+function fxRemoveFriend(fxId) {
+    if (!window.confirm(fxLanguage === 'en' ? 'Remove this friend/request?' : 'Удалить этого друга или заявку?')) return;
+    fxAccountApi('/api/account/friends/' + encodeURIComponent(fxId), { method: 'DELETE' })
+        .then(function() { fxLoadAccountSocialProfile(); })
+        .catch(function(error) { fxShowAccountToast(String(error && error.message ? error.message : error), true); });
+}
+
+function fxCreateAccountPost() {
+    var input = document.getElementById('account-post-composer');
+    var status = document.getElementById('account-post-status');
+    var body = String(input && input.value || '').trim();
+    if (!body) {
+        if (status) status.textContent = fxLanguage === 'en' ? 'Write something first.' : 'Сначала напиши текст записи.';
+        return;
+    }
+    fxAccountApi('/api/account/posts', { method: 'POST', body: { body: body } }).then(function() {
+        if (input) input.value = '';
+        var count = document.getElementById('account-post-char-count');
+        if (count) count.textContent = '0 / 2000';
+        if (status) status.textContent = fxLanguage === 'en' ? 'Post published.' : 'Запись опубликована.';
+        fxLoadAccountSocialProfile();
+    }).catch(function(error) {
+        if (status) status.textContent = String(error && error.message ? error.message : error);
+    });
+}
+
+function fxDeleteAccountPost(postId) {
+    if (!window.confirm(fxLanguage === 'en' ? 'Delete this post?' : 'Удалить эту запись?')) return;
+    fxAccountApi('/api/account/posts/' + encodeURIComponent(postId), { method: 'DELETE' })
+        .then(function() { fxLoadAccountSocialProfile(); })
+        .catch(function(error) { fxShowAccountToast(String(error && error.message ? error.message : error), true); });
+}
+
+function fxSetPlaylistVisibility(playlistId, visibility) {
+    var playlist = userPlaylists.find(function(item) { return String(item.id) === String(playlistId); });
+    if (!playlist) return;
+    playlist.visibility = visibility === 'public' ? 'public' : 'private';
+    persistPlaylistChanges();
+    fxRenderAccountPlaylists();
+    fxAccountApi('/api/account/profile').then(function(profile) {
+        fxAccountSocialState.profile = profile;
+        fxShowAccountToast(playlist.visibility === 'public'
+            ? (fxLanguage === 'en' ? 'Playlist set to public. It is now shareable.' : 'Плейлист стал публичным. Теперь его можно отправить по ссылке.')
+            : (fxLanguage === 'en' ? 'Playlist is private.' : 'Плейлист снова приватный.'));
+    }).catch(function(error) {
+        // The regular verified backup write below is the persistence path; do
+        // not claim public visibility until that write is confirmed.
+        fxShowAccountToast(String(error && error.message ? error.message : error), true);
+    });
+    syncToBot({ silent: true }).then(function(ok) {
+        if (!ok) {
+            fxShowAccountToast(fxLanguage === 'en' ? 'Could not verify the playlist privacy change.' : 'Не удалось проверить изменение приватности плейлиста.', true);
+            return;
+        }
+        fxLoadAccountSocialProfile();
+    });
+}
+
+function fxSharePlaylist(playlistId) {
+    var profile = fxAccountSocialState.profile;
+    var playlist = userPlaylists.find(function(item) { return String(item.id) === String(playlistId); });
+    if (!profile || !profile.fx_id || !playlist || String(playlist.visibility || 'private') !== 'public') return;
+    syncToBot({ silent: true }).then(function(ok) {
+        if (!ok) {
+            fxShowAccountToast(fxLanguage === 'en' ? 'Cloud sync is not verified yet. Try again.' : 'Синхронизация не подтверждена. Попробуй ещё раз.', true);
+            return;
+        }
+        fxCopyText(
+            fxBuildShareUrl({ fx_playlist: playlist.id, owner: profile.fx_id }),
+            fxLanguage === 'en' ? 'Playlist link copied' : 'Ссылка на плейлист скопирована'
+        );
+    });
+}
+
+function fxShowAccountPublicShell() {
+    var tabs = ['home', 'notes', 'media', 'account'];
+    tabs.forEach(function(tab) {
+        var panel = document.getElementById('tab-' + tab);
+        if (panel) panel.style.display = tab === 'account' ? 'block' : 'none';
+        var nav = document.getElementById('nav-' + tab);
+        if (nav) nav.classList.toggle('active', tab === 'account');
+    });
+    var header = document.querySelector('.header');
+    if (header) header.style.display = 'none';
+    var pageTitle = document.getElementById('page-title');
+    if (pageTitle) {
+        pageTitle.style.display = 'block';
+        pageTitle.textContent = fxLanguage === 'en' ? 'FX profile' : 'Профиль FX';
+    }
+    var headerButtons = document.getElementById('header-btns');
+    if (headerButtons) headerButtons.style.display = 'none';
+    var profileView = document.getElementById('account-profile-view');
+    var settingsView = document.getElementById('account-settings-view');
+    var publicView = document.getElementById('account-public-view');
+    if (profileView) profileView.style.display = 'none';
+    if (settingsView) settingsView.style.display = 'none';
+    if (publicView) publicView.style.display = 'block';
+}
+
+function fxRenderPublicPlaylistSummaries(playlists) {
+    var box = document.getElementById('fx-public-playlists');
+    if (!box) return;
+    box.replaceChildren();
+    if (!Array.isArray(playlists) || !playlists.length) {
+        var empty = document.createElement('div');
+        empty.className = 'account-social-empty';
+        empty.textContent = fxLanguage === 'en' ? 'No public playlists.' : 'Публичных плейлистов пока нет.';
+        box.appendChild(empty);
+        return;
+    }
+    playlists.forEach(function(pl) {
+        var item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'account-playlist-item';
+        item.style.width = '100%';
+        item.style.textAlign = 'left';
+        var cover = document.createElement('img');
+        cover.src = pl.cover || defaultCover;
+        cover.alt = '';
+        var info = document.createElement('div');
+        info.className = 'account-playlist-info';
+        var name = document.createElement('strong');
+        name.textContent = pl.name || 'Плейлист';
+        var count = document.createElement('small');
+        count.textContent = String(pl.track_count || 0) + (fxLanguage === 'en' ? ' tracks' : ' треков');
+        info.append(name, count);
+        item.append(cover, info);
+        item.addEventListener('click', function() { fxLoadPublicPlaylist(fxAccountSocialState.publicProfileId, pl.id); });
+        box.appendChild(item);
+    });
+}
+
+function fxLoadPublicFxProfile(fxId) {
+    fxAccountSocialState.publicProfileId = String(fxId || '').toUpperCase();
+    fxAccountSocialState.publicPlaylistId = '';
+    fxAccountSocialState.publicOwnerId = fxAccountSocialState.publicProfileId;
+    fxShowAccountPublicShell();
+    var status = document.getElementById('fx-public-status');
+    if (status) status.textContent = fxLanguage === 'en' ? 'Loading profile…' : 'Загружаем профиль…';
+    fetch(SYNC_URL.replace(/\\/$/, '') + '/api/profiles/' + encodeURIComponent(fxAccountSocialState.publicProfileId), { cache: 'no-store' })
+        .then(function(response) {
+            return response.json().catch(function() { return {}; }).then(function(data) {
+                if (!response.ok || !data || data.status !== 'ok') throw new Error((data && data.message) || ('HTTP ' + response.status));
+                return data;
+            });
+        }).then(function(profile) {
+            document.getElementById('fx-public-view-title').textContent = fxLanguage === 'en' ? 'FX profile' : 'Профиль FX';
+            document.getElementById('fx-public-name').textContent = profile.display_name || 'Пользователь FX';
+            document.getElementById('fx-public-id').textContent = profile.fx_id || fxAccountSocialState.publicProfileId;
+            var avatar = document.getElementById('fx-public-avatar');
+            avatar.src = profile.avatar_url || defaultCover;
+            avatar.onerror = function() { this.onerror = null; this.src = defaultCover; };
+            document.getElementById('fx-public-friends-count').textContent = String(profile.counts && profile.counts.friends || 0);
+            document.getElementById('fx-public-posts-count').textContent = String(profile.counts && profile.counts.posts || 0);
+            fxRenderPublicPlaylistSummaries(profile.playlists);
+            fxRenderPostList('fx-public-posts', profile.posts, false);
+            var addFriend = document.getElementById('fx-public-add-friend');
+            var own = fxAccountSocialState.profile && fxAccountSocialState.profile.fx_id === profile.fx_id;
+            if (addFriend) addFriend.style.display = (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData && !own) ? 'inline-flex' : 'none';
+            if (status) status.textContent = '';
+        }).catch(function(error) {
+            if (status) status.textContent = String(error && error.message ? error.message : error);
+        });
+}
+
+function fxLoadPublicPlaylist(ownerId, playlistId) {
+    fxAccountSocialState.publicProfileId = String(ownerId || '').toUpperCase();
+    fxAccountSocialState.publicOwnerId = fxAccountSocialState.publicProfileId;
+    fxAccountSocialState.publicPlaylistId = String(playlistId || '');
+    fxShowAccountPublicShell();
+    document.getElementById('fx-public-profile-content').style.display = 'none';
+    document.getElementById('fx-public-playlist-content').style.display = 'block';
+    document.getElementById('fx-public-view-title').textContent = fxLanguage === 'en' ? 'Public playlist' : 'Публичный плейлист';
+    fetch(SYNC_URL.replace(/\\/$/, '') + '/api/playlists/' +
+        encodeURIComponent(fxAccountSocialState.publicOwnerId) + '/' + encodeURIComponent(fxAccountSocialState.publicPlaylistId),
+        { cache: 'no-store' })
+        .then(function(response) {
+            return response.json().catch(function() { return {}; }).then(function(data) {
+                if (!response.ok || !data || data.status !== 'ok') throw new Error((data && data.message) || ('HTTP ' + response.status));
+                return data;
+            });
+        }).then(function(data) {
+            var playlist = data.playlist || {};
+            var owner = data.owner || {};
+            document.getElementById('fx-public-playlist-name').textContent = playlist.name || 'Плейлист';
+            document.getElementById('fx-public-playlist-owner').textContent = (owner.display_name || 'Пользователь FX') + ' · ' + (owner.fx_id || '');
+            document.getElementById('fx-public-playlist-description').textContent = playlist.description || '';
+            var box = document.getElementById('fx-public-playlist-tracks');
+            box.replaceChildren();
+            (playlist.tracks || []).forEach(function(track, index) {
+                var row = document.createElement('div');
+                row.className = 'account-public-playlist-track';
+                var cover = document.createElement('img');
+                cover.src = track.cover || defaultCover;
+                cover.alt = '';
+                var info = document.createElement('div');
+                var title = document.createElement('strong');
+                title.textContent = (index + 1) + '. ' + (track.title || 'Без названия');
+                var artist = document.createElement('small');
+                artist.textContent = track.artist || '';
+                info.append(title, artist);
+                row.append(cover, info);
+                box.appendChild(row);
+            });
+        }).catch(function(error) {
+            document.getElementById('fx-public-playlist-name').textContent =
+                fxLanguage === 'en' ? 'Playlist unavailable' : 'Плейлист недоступен';
+            document.getElementById('fx-public-playlist-description').textContent =
+                String(error && error.message ? error.message : error);
+        });
+}
+
+function fxOpenCurrentPublicProfile() {
+    var profileId = fxAccountSocialState.publicOwnerId || fxAccountSocialState.publicProfileId;
+    if (!profileId) return;
+    var url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('fx_profile', profileId);
+    window.location.href = url.toString();
+}
+
+function fxAddPublicProfileAsFriend() {
+    var fxId = fxAccountSocialState.publicProfileId;
+    if (!fxId) return;
+    fxAccountApi('/api/account/friends', { method: 'POST', body: { fx_id: fxId } })
+        .then(function() {
+            var status = document.getElementById('fx-public-status');
+            if (status) status.textContent = fxLanguage === 'en' ? 'Friend request sent.' : 'Заявка в друзья отправлена.';
+            fxLoadAccountSocialProfile();
+        })
+        .catch(function(error) {
+            var status = document.getElementById('fx-public-status');
+            if (status) status.textContent = String(error && error.message ? error.message : error);
+        });
+}
+
+function fxOpenSharedRouteFromUrl() {
+    var params = new URLSearchParams(window.location.search || '');
+    var playlistId = params.get('fx_playlist');
+    var ownerId = params.get('owner');
+    var profileId = params.get('fx_profile');
+    if (playlistId && ownerId) {
+        fxLoadPublicPlaylist(ownerId, playlistId);
+        return true;
+    }
+    if (profileId) {
+        fxLoadPublicFxProfile(profileId);
+        return true;
+    }
+    return false;
 }
 
 function resetFxPublicCatalogSearch() {
