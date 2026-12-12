@@ -50,6 +50,7 @@ def _get_or_create_profile(conn, internal_id: str, telegram_user: Dict[str, Any]
     if not FX_ID_RE.fullmatch(public_id):
         # The unique index is the final collision guard; UUID entropy makes a
         # collision practically impossible, while the loop handles it safely.
+        public_id = ""
         for _ in range(5):
             candidate = "FX-" + uuid.uuid4().hex[:10].upper()
             exists = conn.execute(
@@ -133,7 +134,10 @@ def _playlist_summaries(payload: Dict[str, Any], *, public_only: bool):
             "id": playlist_id,
             "name": _safe_text(playlist.get("name"), 160, "Без названия"),
             "description": _safe_text(playlist.get("description"), 500),
-            "cover": _safe_avatar(playlist.get("cover")),
+            "cover": (
+                _safe_public_cover(playlist.get("cover"))
+                if public_only else _safe_avatar(playlist.get("cover"))
+            ),
             "visibility": "public" if visibility == "public" else "private",
             "track_count": len(tracks) if isinstance(tracks, list) else 0,
         })
