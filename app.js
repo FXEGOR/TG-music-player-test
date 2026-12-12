@@ -5819,7 +5819,7 @@ function fxAccountApi(path, options) {
         cache: 'no-store'
     };
     if (opts.body !== undefined) requestOptions.body = JSON.stringify(opts.body);
-    return fetch(SYNC_URL.replace(/\\/$/, '') + path, requestOptions).then(function(response) {
+    return fetch(SYNC_URL.replace(/\/$/, '') + path, requestOptions).then(function(response) {
         return response.json().catch(function() { return {}; }).then(function(data) {
             if (!response.ok || !data || data.status !== 'ok') {
                 throw new Error((data && data.message) || ('HTTP ' + response.status));
@@ -6192,21 +6192,14 @@ function fxSetPlaylistVisibility(playlistId, visibility) {
     playlist.visibility = visibility === 'public' ? 'public' : 'private';
     persistPlaylistChanges();
     fxRenderAccountPlaylists();
-    fxAccountApi('/api/account/profile').then(function(profile) {
-        fxAccountSocialState.profile = profile;
-        fxShowAccountToast(playlist.visibility === 'public'
-            ? (fxLanguage === 'en' ? 'Playlist set to public. It is now shareable.' : 'Плейлист стал публичным. Теперь его можно отправить по ссылке.')
-            : (fxLanguage === 'en' ? 'Playlist is private.' : 'Плейлист снова приватный.'));
-    }).catch(function(error) {
-        // The regular verified backup write below is the persistence path; do
-        // not claim public visibility until that write is confirmed.
-        fxShowAccountToast(String(error && error.message ? error.message : error), true);
-    });
     syncToBot({ silent: true }).then(function(ok) {
         if (!ok) {
             fxShowAccountToast(fxLanguage === 'en' ? 'Could not verify the playlist privacy change.' : 'Не удалось проверить изменение приватности плейлиста.', true);
             return;
         }
+        fxShowAccountToast(playlist.visibility === 'public'
+            ? (fxLanguage === 'en' ? 'Playlist set to public. It is now shareable.' : 'Плейлист стал публичным. Теперь его можно отправить по ссылке.')
+            : (fxLanguage === 'en' ? 'Playlist is private.' : 'Плейлист снова приватный.'));
         fxLoadAccountSocialProfile();
     });
 }
@@ -6286,13 +6279,21 @@ function fxRenderPublicPlaylistSummaries(playlists) {
 }
 
 function fxLoadPublicFxProfile(fxId) {
+    if (!SYNC_URL) {
+        fxShowAccountPublicShell();
+        var missingStatus = document.getElementById('fx-public-status');
+        if (missingStatus) missingStatus.textContent = fxLanguage === 'en' ? 'FX server is not configured.' : 'Сервер FX не настроен.';
+        return;
+    }
+    document.getElementById('fx-public-profile-content').style.display = 'block';
+    document.getElementById('fx-public-playlist-content').style.display = 'none';
     fxAccountSocialState.publicProfileId = String(fxId || '').toUpperCase();
     fxAccountSocialState.publicPlaylistId = '';
     fxAccountSocialState.publicOwnerId = fxAccountSocialState.publicProfileId;
     fxShowAccountPublicShell();
     var status = document.getElementById('fx-public-status');
     if (status) status.textContent = fxLanguage === 'en' ? 'Loading profile…' : 'Загружаем профиль…';
-    fetch(SYNC_URL.replace(/\\/$/, '') + '/api/profiles/' + encodeURIComponent(fxAccountSocialState.publicProfileId), { cache: 'no-store' })
+    fetch(SYNC_URL.replace(/\/$/, '') + '/api/profiles/' + encodeURIComponent(fxAccountSocialState.publicProfileId), { cache: 'no-store' })
         .then(function(response) {
             return response.json().catch(function() { return {}; }).then(function(data) {
                 if (!response.ok || !data || data.status !== 'ok') throw new Error((data && data.message) || ('HTTP ' + response.status));
@@ -6319,6 +6320,12 @@ function fxLoadPublicFxProfile(fxId) {
 }
 
 function fxLoadPublicPlaylist(ownerId, playlistId) {
+    if (!SYNC_URL) {
+        fxShowAccountPublicShell();
+        var missingStatus = document.getElementById('fx-public-status');
+        if (missingStatus) missingStatus.textContent = fxLanguage === 'en' ? 'FX server is not configured.' : 'Сервер FX не настроен.';
+        return;
+    }
     fxAccountSocialState.publicProfileId = String(ownerId || '').toUpperCase();
     fxAccountSocialState.publicOwnerId = fxAccountSocialState.publicProfileId;
     fxAccountSocialState.publicPlaylistId = String(playlistId || '');
@@ -6326,7 +6333,7 @@ function fxLoadPublicPlaylist(ownerId, playlistId) {
     document.getElementById('fx-public-profile-content').style.display = 'none';
     document.getElementById('fx-public-playlist-content').style.display = 'block';
     document.getElementById('fx-public-view-title').textContent = fxLanguage === 'en' ? 'Public playlist' : 'Публичный плейлист';
-    fetch(SYNC_URL.replace(/\\/$/, '') + '/api/playlists/' +
+    fetch(SYNC_URL.replace(/\/$/, '') + '/api/playlists/' +
         encodeURIComponent(fxAccountSocialState.publicOwnerId) + '/' + encodeURIComponent(fxAccountSocialState.publicPlaylistId),
         { cache: 'no-store' })
         .then(function(response) {
