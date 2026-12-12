@@ -73,6 +73,55 @@ class CatalogIndexBuilderTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 1)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM audio_sources").fetchone()[0], 2)
 
+    def test_confirmed_apple_artwork_is_attached_but_not_publicly_cleared(self):
+        metadata = {
+            "title": "Track One",
+            "artist": "Test Artist",
+            "album_artist": "Test Artist",
+            "album": "Test Album",
+            "year": "2024",
+            "track_number": 1,
+            "disc_number": 1,
+            "duration_ms": 190000,
+            "index_confidence": 1.0,
+            "provider_enrichment": {
+                "status": "confirmed",
+                "provider_verified": True,
+                "apple": {
+                    "collection_id": "apple-album-123",
+                    "collection_name": "Test Album",
+                    "collection_url": "https://music.apple.com/us/album/test-album/123",
+                    "artwork_url": "https://is1-ssl.mzstatic.com/image/thumb/Music/test/100x100bb.jpg",
+                },
+                "musicbrainz": {
+                    "release_id": "musicbrainz-release-123",
+                    "release_title": "Test Album",
+                    "release_url": "https://musicbrainz.org/release/musicbrainz-release-123",
+                },
+            },
+        }
+        self._index(100, metadata)
+
+        with connect_catalog_db(self.db_path) as conn:
+            artwork = conn.execute(
+                "SELECT * FROM artwork_assets WHERE provider='Apple iTunes'"
+            ).fetchone()
+            self.assertIsNotNone(artwork)
+            self.assertIn("600x600bb", artwork["source_url"])
+            self.assertEqual(artwork["rights_status"], "not_cleared")
+            self.assertIsNotNone(conn.execute(
+                """SELECT 1 FROM release_artworks ra
+                     JOIN releases r ON r.id=ra.release_id
+                    WHERE ra.artwork_id=? AND r.title='Test Album'""",
+                (artwork["id"],),
+            ).fetchone())
+            self.assertIsNotNone(conn.execute(
+                """SELECT 1 FROM track_artworks ta
+                     JOIN tracks t ON t.id=ta.track_id
+                    WHERE ta.artwork_id=? AND t.title='Track One'""",
+                (artwork["id"],),
+            ).fetchone())
+
     def test_ambiguous_artist_is_not_merged_or_published(self):
         metadata = {
             "title": "Track One", "artist": "Same Name", "album_artist": "Same Name",
