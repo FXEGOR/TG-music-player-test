@@ -58,6 +58,11 @@ from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
 from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
+from backend.youtube_channels import (
+    channel_resource_to_collection_item,
+    parse_youtube_channel_reference,
+    playlist_items_to_videos,
+)
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -87,6 +92,7 @@ TELEGRAM_PROXY_URL = str(_setting("TELEGRAM_PROXY_URL", "") or "").strip()
 PA_PROXY_SETTING = _setting("PA_PROXY", None)
 MEDIA_GATEWAY_URL = str(_setting("MEDIA_GATEWAY_URL", "") or "").strip().rstrip("/")
 MEDIA_GATEWAY_SECRET = str(_setting("MEDIA_GATEWAY_SECRET", "") or "").strip()
+YOUTUBE_API_KEY = str(_setting("YOUTUBE_API_KEY", "") or "").strip()
 CORS_ALLOWED_ORIGINS = _setting("CORS_ALLOWED_ORIGINS", "*")
 
 if isinstance(CORS_ALLOWED_ORIGINS, str):
@@ -584,6 +590,246 @@ def lookup_collection_public_artists():
     except Exception:
         logger.exception("Collection artist lookup failed")
         return jsonify({"status": "error", "message": "Не удалось найти исполнителей в каталоге"}), 500
+
+
+# Public YouTube metadata is cached briefly in this process. Collection membership
+# itself stays in the user's existing cloud-synced savedTracks records.
+_YOUTUBE_API_CACHE: Dict[str, Tuple[float, Any]] = {}
+_YOUTUBE_API_CACHE_TTL_SECONDS = 300
+
+
+class YouTubeApiError(RuntimeError):
+    def __init__(self, code: str, status_code: int = 502):
+        super().__init__(code)
+        self.code = code
+        self.status_code = status_code
+
+
+def _youtube_api_get(resource: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    if not YOUTUBE_API_KEY:
+        raise YouTubeApiError("YOUTUBE_API_NOT_CONFIGURED", 503)
+
+    query = dict(params)
+    query["key"] = YOUTUBE_API_KEY
+    url = "https://www.googleapis.com/youtube/v3/{}".format(resource)
+    try:
+        response = requests.get(
+            url,
+            params=query,
+            proxies=HTTP_PROXIES,
+            timeout=(5, 15),
+        )
+    except requests.RequestException:
+        raise YouTubeApiError("YOUTUBE_API_UNAVAILABLE", 502) from None
+
+    try:
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {}
+        if response.status_code != 200:
+            reason = ""
+            error = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(error, dict):
+                errors = error.get("errors") or []
+                if errors and isinstance(errors[0], dict):
+                    reason = str(errors[0].get("reason") or "")
+            if reason in {"keyInvalid", "ipRefererBlocked", "accessNotConfigured"}:
+                raise YouTubeApiError("YOUTUBE_API_KEY_INVALID", 503)
+            if reason in {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"}:
+                raise YouTubeApiError("YOUTUBE_QUOTA_EXCEEDED", 503)
+            if response.status_code == 403:
+                raise YouTubeApiError("YOUTUBE_API_FORBIDDEN", 503)
+            raise YouTubeApiError("YOUTUBE_API_HTTP_{}".format(response.status_code), 502)
+        if not isinstance(payload, dict):
+            raise YouTubeApiError("YOUTUBE_API_BAD_RESPONSE", 502)
+        return payload
+    finally:
+        response.close()
+
+
+def _youtube_cache_get(key: str):
+    cached = _YOUTUBE_API_CACHE.get(key)
+    if not cached:
+        return None
+    expires_at, value = cached
+    if expires_at <= time.monotonic():
+        _YOUTUBE_API_CACHE.pop(key, None)
+        return None
+    return value
+
+
+def _youtube_cache_set(key: str, value):
+    _YOUTUBE_API_CACHE[key] = (
+        time.monotonic() + _YOUTUBE_API_CACHE_TTL_SECONDS,
+        value,
+    )
+    # Bound process memory if many different public channels are queried.
+    if len(_YOUTUBE_API_CACHE) > 500:
+        now = time.monotonic()
+        expired = [item_key for item_key, item in _YOUTUBE_API_CACHE.items() if item[0] <= now]
+        for item_key in expired:
+            _YOUTUBE_API_CACHE.pop(item_key, None)
+        while len(_YOUTUBE_API_CACHE) > 400:
+            _YOUTUBE_API_CACHE.pop(next(iter(_YOUTUBE_API_CACHE)), None)
+
+
+@app.post("/api/youtube/channel/resolve")
+@require_telegram_user
+def resolve_youtube_collection_channel():
+    """Resolve a public YouTube channel URL/handle to a safe Collection card."""
+    payload = request.get_json(silent=True) or {}
+    reference = parse_youtube_channel_reference(payload.get("url") if isinstance(payload, dict) else "")
+    if not reference:
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_CHANNEL_URL_INVALID",
+            "message": "Укажи ссылку на YouTube-канал, @handle или ID канала.",
+        }), 400
+
+    cache_key = "channel:{}:{}".format(reference["filter"], reference["value"].casefold())
+    cached = _youtube_cache_get(cache_key)
+    if cached:
+        return jsonify({"status": "ok", "item": cached})
+
+    try:
+        result = _youtube_api_get(
+            "channels",
+            {
+                "part": "snippet,contentDetails",
+                reference["filter"]: reference["value"],
+                "maxResults": 1,
+            },
+        )
+        raw_items = result.get("items") if isinstance(result, dict) else None
+        channel = channel_resource_to_collection_item(raw_items[0]) if raw_items else None
+        if not channel:
+            return jsonify({
+                "status": "error",
+                "code": "YOUTUBE_CHANNEL_NOT_FOUND",
+                "message": "Не удалось найти публичный YouTube-канал.",
+            }), 404
+        _youtube_cache_set(cache_key, channel)
+        response = jsonify({"status": "ok", "item": channel})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except YouTubeApiError as exc:
+        logger.warning("YouTube channel resolve failed (%s)", exc.code)
+        return jsonify({
+            "status": "error",
+            "code": exc.code,
+            "message": "Не удалось получить данные YouTube. Проверь API-ключ или попробуй позже.",
+        }), exc.status_code
+    except Exception:
+        logger.exception("YouTube channel resolve failed unexpectedly")
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_CHANNEL_RESOLVE_FAILED",
+            "message": "Не удалось определить YouTube-канал.",
+        }), 502
+
+
+@app.post("/api/youtube/collection-videos")
+@require_telegram_user
+def list_youtube_collection_videos():
+    """Return recent public uploads for channel IDs from the current user's Collection."""
+    payload = request.get_json(silent=True) or {}
+    raw_ids = payload.get("channel_ids") if isinstance(payload, dict) else []
+    if not isinstance(raw_ids, list) or len(raw_ids) > 20:
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_CHANNEL_LIMIT",
+            "message": "Можно запросить не более 20 каналов за раз.",
+        }), 400
+
+    channel_ids = []
+    seen = set()
+    for raw_id in raw_ids:
+        channel_id = str(raw_id or "").strip()
+        if not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", channel_id):
+            continue
+        if channel_id not in seen:
+            seen.add(channel_id)
+            channel_ids.append(channel_id)
+    if not channel_ids:
+        return jsonify({"status": "ok", "items": [], "channels": []})
+
+    cache_key = "videos:" + ",".join(sorted(channel_ids))
+    cached = _youtube_cache_get(cache_key)
+    if cached:
+        response = jsonify({"status": "ok", **cached})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    try:
+        channel_result = _youtube_api_get(
+            "channels",
+            {
+                "part": "snippet,contentDetails",
+                "id": ",".join(channel_ids),
+                "maxResults": min(50, len(channel_ids)),
+            },
+        )
+        channels = []
+        raw_channels = channel_result.get("items") if isinstance(channel_result, dict) else []
+        for raw_channel in raw_channels or []:
+            channel = channel_resource_to_collection_item(raw_channel)
+            if channel:
+                channels.append(channel)
+
+        videos = []
+        # Each uploads-playlist request costs one API unit. Keep this bounded
+        # and cache the combined response for five minutes.
+        for channel in channels:
+            uploads_id = str(channel.get("uploads_playlist_id") or "")
+            if not uploads_id:
+                continue
+            playlist = _youtube_api_get(
+                "playlistItems",
+                {
+                    "part": "snippet,contentDetails",
+                    "playlistId": uploads_id,
+                    "maxResults": 5,
+                },
+            )
+            videos.extend(
+                playlist_items_to_videos(playlist, fallback_channel=channel)
+            )
+
+        videos.sort(
+            key=lambda item: str(item.get("published_at") or ""),
+            reverse=True,
+        )
+        result = {
+            "items": videos[:40],
+            "channels": [
+                {
+                    "channel_id": channel["channel_id"],
+                    "title": channel["title"],
+                    "image_url": channel["image_url"],
+                    "channel_url": channel["channel_url"],
+                }
+                for channel in channels
+            ],
+        }
+        _youtube_cache_set(cache_key, result)
+        response = jsonify({"status": "ok", **result})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except YouTubeApiError as exc:
+        logger.warning("YouTube Collection videos failed (%s)", exc.code)
+        return jsonify({
+            "status": "error",
+            "code": exc.code,
+            "message": "Не удалось загрузить новые видео YouTube. Попробуй позже.",
+        }), exc.status_code
+    except Exception:
+        logger.exception("YouTube Collection video lookup failed unexpectedly")
+        return jsonify({
+            "status": "error",
+            "code": "YOUTUBE_VIDEOS_UNAVAILABLE",
+            "message": "Не удалось загрузить новые видео.",
+        }), 502
 
 
 @app.get("/api/catalog/releases")
