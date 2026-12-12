@@ -45,6 +45,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_indexer.py' -v
       - name: Test audio index queue
         run: python -m unittest discover -s tests -p 'test_catalog_index_queue.py' -v
+      - name: Test indexer worker authentication
+        run: python -m unittest discover -s tests -p 'test_catalog_worker_auth.py' -v
       - name: Test automatic catalog draft builder
         run: python -m unittest discover -s tests -p 'test_catalog_index_builder.py' -v
       - name: Test public artist and release cards

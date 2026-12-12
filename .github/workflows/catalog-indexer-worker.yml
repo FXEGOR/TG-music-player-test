@@ -1,0 +1,36 @@
+name: Catalog audio indexer worker
+
+on:
+  schedule:
+    # Every 10 minutes, offset from the top of the hour to reduce schedule contention.
+    - cron: "7,17,27,37,47,57 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fx-catalog-audio-indexer
+  cancel-in-progress: false
+
+jobs:
+  process-queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Process a small batch on PythonAnywhere
+        shell: bash
+        env:
+          FX_INDEXER_WORKER_TOKEN: ${{ secrets.FX_INDEXER_WORKER_TOKEN }}
+        run: |
+          if [ -z "$FX_INDEXER_WORKER_TOKEN" ]; then
+            echo "::error::Repository secret FX_INDEXER_WORKER_TOKEN is not configured."
+            exit 1
+          fi
+
+          curl --fail-with-body --silent --show-error --max-time 240 \
+            --request POST \
+            --header "Authorization: Bearer $FX_INDEXER_WORKER_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"limit":2}' \
+            "https://cute1world.pythonanywhere.com/api/internal/catalog/indexer/process"
