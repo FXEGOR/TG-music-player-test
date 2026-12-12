@@ -34,3 +34,11 @@ CREATE TABLE IF NOT EXISTS catalog_provider_request_state (
     provider        TEXT PRIMARY KEY,
     next_slot_at    REAL NOT NULL DEFAULT 0
 );
+
+-- Existing first-stage results must also enter the new enrichment queue.
+-- This is metadata-only work; no Telegram audio is downloaded by this migration.
+INSERT OR IGNORE INTO catalog_metadata_enrichment_jobs (media_id, status, attempts)
+SELECT j.media_id, 'pending', 0
+  FROM catalog_index_jobs j
+  JOIN catalog_index_results r ON r.media_id = j.media_id
+ WHERE j.status = 'completed';
