@@ -79,11 +79,16 @@
         .home-video-nav { width:27px; height:27px; border:1px solid var(--border); border-radius:50%; background:var(--bg-card); color:var(--text-main); font-size:17px; line-height:1; cursor:pointer; }
         .home-video-nav:disabled { opacity:.28; cursor:default; }
         .home-video-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-        .home-video-card { display:block; min-width:0; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; text-decoration:none; overflow:hidden; }
+        .home-video-card { position:relative; display:block; min-width:0; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; overflow:hidden; }
+        .home-video-card-link { display:block; min-width:0; color:inherit; text-decoration:none; }
         .home-video-card img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:var(--bg-body); }
+        .home-video-save { position:absolute; top:10px; right:10px; z-index:2; width:32px; height:32px; padding:6px; display:flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.25); border-radius:10px; background:rgba(0,0,0,.76); color:#fff; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.28); }
+        .home-video-save svg { display:block; width:19px; height:19px; }
+        .home-video-save.saved { border-color:var(--accent); background:var(--accent); color:#000; }
         .home-video-card-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:7px; min-height:32px; font-size:11px; line-height:1.45; font-weight:700; }
         .home-video-card-meta { display:block; margin-top:3px; color:var(--text-sub); font-size:9px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-        .collection-channel-shortcut { display:flex; align-items:center; gap:7px; margin:-4px 0 12px; padding:7px 10px; border:1px solid var(--border); border-radius:11px; background:transparent; color:var(--text-sub); font-size:11px; cursor:pointer; }
+        .collection-shortcuts-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:-4px 0 12px; }
+        .collection-channel-shortcut { width:100%; min-width:0; box-sizing:border-box; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 7px; border:1px solid var(--border); border-radius:11px; background:transparent; color:var(--text-sub); font-size:11px; white-space:nowrap; cursor:pointer; }
         .collection-channel-shortcut.active { border-color:var(--accent); color:var(--accent); background:rgba(128,160,255,.07); }
         .note-youtube-resolve { width:100%; margin:0 0 9px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); color:var(--text-main); font-size:12px; font-weight:650; cursor:pointer; }
         .note-youtube-resolve:disabled { opacity:.55; cursor:wait; }
@@ -550,15 +555,18 @@
             <button type="button" class="collection-category-card" data-collection-type="single" onclick="setCollectionFilter('single', this)"><span class="category-icon">♪</span><span class="category-title">Сингл</span></button>
             <button type="button" class="collection-category-card" data-collection-type="playlist" onclick="setCollectionFilter('playlist', this)"><span class="category-icon">📂</span><span class="category-title">Плейлист</span></button>
         </div>
-        <button type="button" class="collection-channel-shortcut" id="collection-channels-shortcut" onclick="setCollectionFilter('youtube_channel')">▶ YouTube-каналы <span id="collection-channel-count"></span></button>
+        <div class="collection-shortcuts-row">
+            <button type="button" class="collection-channel-shortcut" id="collection-channels-shortcut" onclick="setCollectionFilter('youtube_channel')">▶ YouTube-каналы <span id="collection-channel-count"></span></button>
+            <button type="button" class="collection-channel-shortcut" id="collection-videos-shortcut" onclick="setCollectionFilter('youtube_video')">▣ Видео <span id="collection-video-count"></span></button>
+        </div>
         <div class="pills-bar" id="collection-note-filters">
             <div class="pills-scroll" id="note-pills">
-                <button class="pill active" onclick="setNoteFilter('all', this)">Все</button>
-                <button class="pill" onclick="setNoteFilter('plan', this)">📋 В планах</button>
-                <button class="pill" onclick="setNoteFilter('listen', this)">🎧 Слушаю</button>
-                <button class="pill" onclick="setNoteFilter('fav', this)">⭐ Любимое</button>
-                <button class="pill" onclick="setNoteFilter('done', this)">✅ Прослушано</button>
-                <button class="pill" onclick="setNoteFilter('drop', this)">🗑 Брошено</button>
+                <button class="pill active" data-note-filter="all" onclick="setNoteFilter('all', this)">Все</button>
+                <button class="pill" data-note-filter="plan" onclick="setNoteFilter('plan', this)">📋 В планах</button>
+                <button class="pill" data-note-filter="listen" onclick="setNoteFilter('listen', this)">🎧 Слушаю</button>
+                <button class="pill" data-note-filter="fav" onclick="setNoteFilter('fav', this)">⭐ Любимое</button>
+                <button class="pill" data-note-filter="done" onclick="setNoteFilter('done', this)">✅ Прослушано</button>
+                <button class="pill" data-note-filter="drop" onclick="setNoteFilter('drop', this)">🗑 Брошено</button>
             </div>
             <button class="h-btn" style="width:34px; height:34px; flex-shrink:0;" onclick="toggleNoteView()" id="view-btn">⊞</button>
         </div>
@@ -816,7 +824,7 @@
             <input type="hidden" id="note-youtube-handle">
             <input type="hidden" id="note-youtube-description">
             <input type="text" id="note-name" placeholder="Введи артиста или альбом для поиска..." oninput="onNoteNameInput(this)">
-            <select id="note-kind" style="margin-bottom:8px;" onchange="updateNoteKindControls()"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option><option value="playlist">Плейлист</option><option value="youtube_channel">YouTube-канал</option></select>
+            <select id="note-kind" style="margin-bottom:8px;" onchange="updateNoteKindControls()"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option><option value="playlist">Плейлист</option><option value="youtube_channel">YouTube-канал</option><option value="youtube_video">Видео YouTube</option></select>
             <button type="button" class="note-youtube-resolve" id="note-youtube-resolve-btn" onclick="resolveYouTubeChannelFromForm()" style="display:none;">Найти канал и загрузить аватарку</button>
             <div id="api-results" style="max-height:160px; overflow-y:auto; margin-bottom:10px; display:none; border:1px solid var(--border); border-radius:10px; background:var(--bg-body);"></div>
             <label for="note-cover-url" style="display:block; font-size:12px; color:var(--text-sub); margin:4px 0;">Обложка карточки (ссылка на изображение)</label>
