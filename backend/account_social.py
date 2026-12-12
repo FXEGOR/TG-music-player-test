@@ -70,7 +70,7 @@ def _get_or_create_profile(conn, internal_id: str, telegram_user: Dict[str, Any]
     ).strip()
     telegram_username = _safe_text(telegram_user.get("username"), 64).lstrip("@")
     display_name = full_name or telegram_username or "Пользователь FX"
-    avatar_url = _safe_avatar(telegram_user.get("photo_url"))
+    avatar_url = _safe_avatar(telegram_user.get("photo_url")) or _safe_avatar(row["avatar_url"])
 
     conn.execute(
         """UPDATE users
@@ -175,8 +175,41 @@ def create_account_social_blueprint(
     db_session: Callable,
     ensure_user_identity: Callable,
     utc_now: Callable,
+    is_admin_provider: Optional[Callable[[str], bool]] = None,
 ) -> Blueprint:
     bp = Blueprint("fx_account_social", __name__)
+
+    def _avatar_url(public_id: str, stored_url: Any) -> str:
+        safe_url = _safe_avatar(stored_url)
+        if safe_url:
+            return safe_url
+        safe_id = str(public_id or "").upper()
+        if not FX_ID_RE.fullmatch(safe_id):
+            return ""
+        return request.url_root.rstrip("/") + "/api/profiles/" + safe_id + "/avatar"
+
+    def _is_admin_for_internal_user(conn, internal_id: str) -> bool:
+        if not is_admin_provider:
+            return False
+        identity = conn.execute(
+            """SELECT provider_user_id FROM user_identities
+               WHERE user_id=? AND provider='telegram' LIMIT 1""",
+            (internal_id,),
+        ).fetchone()
+        if not identity:
+            return False
+        try:
+            return bool(is_admin_provider(str(identity["provider_user_id"])))
+        except Exception:
+            return False
+
+    def _is_current_admin() -> bool:
+        if not is_admin_provider:
+            return False
+        try:
+            return bool(is_admin_provider(str(g.telegram_user_id)))
+        except Exception:
+            return False
 
     def _current_profile(conn):
         internal_id = ensure_user_identity(conn, g.telegram_user_id)
@@ -223,7 +256,8 @@ def create_account_social_blueprint(
                     "fx_id": profile["fx_id"],
                     "display_name": profile["display_name"],
                     "telegram_username": profile["telegram_username"],
-                    "avatar_url": profile["avatar_url"],
+                    "avatar_url": _avatar_url(profile["fx_id"], profile["avatar_url"]),
+                    "is_admin": _is_current_admin(),
                     "counts": {
                         "friends": len(friends),
                         "posts": int(post_count or 0),
@@ -231,12 +265,12 @@ def create_account_social_blueprint(
                     "friends": [{
                         "fx_id": str(row["public_id"] or ""),
                         "name": str(row["display_name"] or "Пользователь FX"),
-                        "avatar_url": str(row["avatar_url"] or ""),
+                        "avatar_url": _avatar_url(row["public_id"], row["avatar_url"]),
                     } for row in friends],
                     "incoming_requests": [{
                         "fx_id": str(row["public_id"] or ""),
                         "name": str(row["display_name"] or "Пользователь FX"),
-                        "avatar_url": str(row["avatar_url"] or ""),
+                        "avatar_url": _avatar_url(row["public_id"], row["avatar_url"]),
                     } for row in incoming],
                     "playlists": _playlist_summaries(backup, public_only=False),
                     "posts": _public_post_rows(conn, internal_id, 100),
@@ -427,14 +461,21 @@ def create_account_social_blueprint(
                     (internal_id,),
                 ).fetchone()[0]
                 _, backup = _backup_for_user(conn, internal_id)
+                public_playlists = _playlist_summaries(backup, public_only=True)
+                public_id = str(profile["public_id"] or "")
                 return jsonify({
                     "status": "ok",
-                    "fx_id": str(profile["public_id"]),
+                    "fx_id": public_id,
                     "display_name": str(profile["display_name"] or "Пользователь FX"),
-                    "avatar_url": str(profile["avatar_url"] or ""),
-                    "counts": {"friends": int(friends_count or 0), "posts": int(posts_count or 0)},
+                    "avatar_url": _avatar_url(public_id, profile["avatar_url"]),
+                    "is_admin": _is_admin_for_internal_user(conn, internal_id),
+                    "counts": {
+                        "friends": int(friends_count or 0),
+                        "posts": int(posts_count or 0),
+                        "public_playlists": len(public_playlists),
+                    },
                     "posts": _public_post_rows(conn, internal_id, 100),
-                    "playlists": _playlist_summaries(backup, public_only=True),
+                    "playlists": public_playlists,
                 })
         except sqlite3.Error:
             return jsonify({"status": "error", "message": "Не удалось открыть публичный профиль FX"}), 500
@@ -471,6 +512,12 @@ def create_account_social_blueprint(
                             "cover": _safe_public_cover(track.get("cover") or track.get("cover_large")),
                             "duration": max(0, min(int(float(track.get("duration") or 0)), 86400))
                                 if str(track.get("duration") or "").replace(".", "", 1).isdigit() else 0,
+                            "catalog_track_id": _safe_text(
+                                track.get("catalogTrackId") or track.get("catalog_track_id"), 128
+                            ),
+                            "catalog_artist_public_id": _safe_text(
+                                track.get("catalogArtistPublicId") or track.get("catalog_artist_public_id"), 128
+                            ),
                         })
                 return jsonify({
                     "status": "ok",

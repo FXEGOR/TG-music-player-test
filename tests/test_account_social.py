@@ -128,6 +128,7 @@ class AccountSocialApiTests(unittest.TestCase):
             db_session=self.db_session,
             ensure_user_identity=self.ensure_user_identity,
             utc_now=lambda: "2026-12-13T00:00:00+00:00",
+            is_admin_provider=lambda telegram_id: str(telegram_id) == "101",
         ))
         self.client = app.test_client()
 
@@ -151,6 +152,11 @@ class AccountSocialApiTests(unittest.TestCase):
         self.assertRegex(a["fx_id"], r"^FX-[A-F0-9]{10}$")
         self.assertRegex(b["fx_id"], r"^FX-[A-F0-9]{10}$")
         self.assertNotEqual(a["fx_id"], b["fx_id"])
+        self.assertTrue(a["is_admin"])
+        self.assertFalse(b["is_admin"])
+        public_a = self.get_public_profile(a["fx_id"]).get_json()
+        self.assertTrue(public_a["is_admin"])
+        self.assertEqual(public_a["counts"]["public_playlists"], 0)
 
         sent = self.request_as("101", "POST", "/api/account/friends", {"fx_id": b["fx_id"]})
         self.assertEqual(sent.status_code, 200)
@@ -173,6 +179,19 @@ class AccountSocialApiTests(unittest.TestCase):
         self.assertEqual(public["counts"]["posts"], 1)
         self.assertEqual(public["posts"][0]["body"], "Hello FX!")
         self.assertNotIn("101", json.dumps(public))
+
+    def test_missing_telegram_photo_does_not_clear_saved_avatar(self):
+        profile = self.request_as("404", "GET", "/api/account/profile").get_json()
+        with self.db_session() as conn:
+            conn.execute(
+                "UPDATE users SET avatar_url=? WHERE public_id=?",
+                ("https://images.example.org/preserved-avatar.jpg", profile["fx_id"]),
+            )
+        refreshed = self.request_as("404", "GET", "/api/account/profile").get_json()
+        self.assertEqual(
+            refreshed["avatar_url"],
+            "https://images.example.org/preserved-avatar.jpg",
+        )
 
     def test_public_playlist_only_exposes_safe_metadata(self):
         profile = self.request_as("303", "GET", "/api/account/profile").get_json()
@@ -216,6 +235,8 @@ class AccountSocialApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         track = response.get_json()["playlist"]["tracks"][0]
         self.assertEqual(track["title"], "Shared song")
+        self.assertEqual(track["catalog_track_id"], "")
+        self.assertEqual(track["catalog_artist_public_id"], "")
         self.assertNotIn("url", track)
         self.assertNotIn("file_id", track)
         self.assertNotIn("file_unique_id", track)

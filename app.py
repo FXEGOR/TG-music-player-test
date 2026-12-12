@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import difflib
+from io import BytesIO
 import hashlib
 import hmac
 import json
@@ -26,7 +27,7 @@ from zoneinfo import ZoneInfo
 from functools import wraps
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Tuple
-from urllib.parse import parse_qsl, urlparse
+from urllib.parse import parse_qsl, quote, urlparse
 
 import requests
 from flask import Flask, Response, g, jsonify, request, send_file, stream_with_context
@@ -570,7 +571,120 @@ app.register_blueprint(create_account_social_blueprint(
     db_session=db_session,
     ensure_user_identity=ensure_user_identity,
     utc_now=utc_now,
+    is_admin_provider=lambda telegram_id: str(telegram_id) in parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", "")),
 ))
+
+
+# Public Telegram bot metadata is safe to expose; the bot token never leaves the server.
+_telegram_bot_username_cache = {"value": "", "checked": False}
+_telegram_avatar_cache = {}
+
+
+@app.get("/api/telegram/app-info")
+def telegram_app_info():
+    if _telegram_bot_username_cache["checked"] and _telegram_bot_username_cache["value"]:
+        return jsonify({"status": "ok", "bot_username": _telegram_bot_username_cache["value"]})
+    if not BOT_TOKEN:
+        return jsonify({"status": "error", "message": "Telegram bot is not configured"}), 503
+    try:
+        response = requests.get(
+            "https://api.telegram.org/bot" + BOT_TOKEN + "/getMe",
+            timeout=8,
+        )
+        payload = response.json()
+        username = str((payload.get("result") or {}).get("username") or "").strip().lstrip("@")
+        if not response.ok or not payload.get("ok") or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+            return jsonify({"status": "error", "message": "Telegram bot information is unavailable"}), 502
+        _telegram_bot_username_cache["value"] = username
+        _telegram_bot_username_cache["checked"] = True
+        return jsonify({"status": "ok", "bot_username": username})
+    except (requests.RequestException, ValueError, TypeError):
+        return jsonify({"status": "error", "message": "Telegram bot information is temporarily unavailable"}), 502
+
+
+def _load_telegram_avatar(telegram_id: str):
+    now = time.time()
+    cached = _telegram_avatar_cache.get(telegram_id)
+    if cached and cached[0] > now:
+        return cached[1], cached[2]
+    if not BOT_TOKEN:
+        return None, None
+
+    api_base = "https://api.telegram.org/bot" + BOT_TOKEN
+    try:
+        photos_response = requests.get(
+            api_base + "/getUserProfilePhotos",
+            params={"user_id": telegram_id, "limit": 1},
+            timeout=8,
+        )
+        photos_payload = photos_response.json()
+        if not photos_response.ok or not photos_payload.get("ok"):
+            return None, None
+        photo_sets = (photos_payload.get("result") or {}).get("photos") or []
+        if not photo_sets:
+            return None, None
+        sizes = photo_sets[-1]
+        if not isinstance(sizes, list) or not sizes:
+            return None, None
+        photo = max(
+            (item for item in sizes if isinstance(item, dict) and item.get("file_id")),
+            key=lambda item: int(item.get("file_size") or 0),
+            default=None,
+        )
+        if not photo:
+            return None, None
+
+        file_response = requests.get(
+            api_base + "/getFile",
+            params={"file_id": str(photo["file_id"])},
+            timeout=8,
+        )
+        file_payload = file_response.json()
+        file_path = str((file_payload.get("result") or {}).get("file_path") or "")
+        if not file_response.ok or not file_payload.get("ok") or not file_path:
+            return None, None
+
+        image_response = requests.get(
+            "https://api.telegram.org/file/bot" + BOT_TOKEN + "/" + quote(file_path, safe="/"),
+            timeout=12,
+        )
+        content_type = str(image_response.headers.get("Content-Type") or "").split(";", 1)[0].lower()
+        image_data = image_response.content
+        if not image_response.ok or content_type not in {"image/jpeg", "image/png", "image/webp"}:
+            return None, None
+        if not image_data or len(image_data) > 5 * 1024 * 1024:
+            return None, None
+        _telegram_avatar_cache[telegram_id] = (now + 3600, image_data, content_type)
+        return image_data, content_type
+    except (requests.RequestException, ValueError, TypeError, KeyError):
+        return None, None
+
+
+@app.get("/api/profiles/<fx_id>/avatar")
+def telegram_profile_avatar(fx_id: str):
+    public_id = str(fx_id or "").upper()
+    if not re.fullmatch(r"FX-[A-F0-9]{10}", public_id):
+        return Response(status=404)
+    try:
+        with db_session() as conn:
+            row = conn.execute(
+                """SELECT i.provider_user_id
+                   FROM users u JOIN user_identities i ON i.user_id=u.user_id
+                   WHERE u.public_id=? AND i.provider='telegram'
+                   LIMIT 1""",
+                (public_id,),
+            ).fetchone()
+        if not row:
+            return Response(status=404)
+        image_data, content_type = _load_telegram_avatar(str(row["provider_user_id"]))
+        if not image_data or not content_type:
+            return Response(status=404)
+        response = Response(image_data, mimetype=content_type)
+        response.headers["Cache-Control"] = "public, max-age=3600"
+        return response
+    except sqlite3.Error:
+        return Response(status=404)
+
 
 def _catalog_admin_is_allowed(telegram_id: str) -> bool:
     return str(telegram_id) in parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", ""))
