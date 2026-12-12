@@ -103,7 +103,7 @@ if not APP_SECRET_KEY:
     print(logger_message)
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_INDEX_AUDIO_BYTES + (1024 * 1024)
 CORS(
     app,
     resources={r"/api/.*": {"origins": CORS_ALLOWED_ORIGINS}},
@@ -1188,6 +1188,250 @@ def catalog_indexer_worker_process():
     except Exception:
         logger.exception("External catalog indexer worker batch failed")
         return jsonify({"status": "error", "message": "Indexer batch failed"}), 500
+
+
+def _catalog_worker_request_is_authorized() -> bool:
+    expected_token = _setting("FX_INDEXER_WORKER_TOKEN", "")
+    return worker_token_is_valid(
+        request.headers.get("Authorization", ""),
+        expected_token,
+    )
+
+
+def _finish_external_catalog_index_job(media_id: int, reason: str, *, skip: bool = False) -> str:
+    """Finish an externally claimed job without exposing its source identifiers."""
+    with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+        row = catalog_conn.execute(
+            "SELECT status, attempts FROM catalog_index_jobs WHERE media_id=?",
+            (int(media_id),),
+        ).fetchone()
+        if not row or str(row["status"] or "") != "processing":
+            return "ignored"
+        if skip:
+            skip_catalog_index_job(catalog_conn, media_id, reason)
+            state = "skipped"
+        else:
+            state = fail_catalog_index_job(
+                catalog_conn, media_id, int(row["attempts"] or 0), reason
+            )
+        catalog_conn.commit()
+        return state
+
+
+@app.post("/api/internal/catalog/indexer/claim")
+def catalog_indexer_external_worker_claim():
+    """Lease one personal audio job for the GitHub-hosted Telegram downloader.
+
+    The response is private and deliberately contains only the media ID, Telegram
+    file ID, and optional stored size. It never includes owner identity or tags.
+    """
+    if not _catalog_worker_request_is_authorized():
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
+    admin_ids = sorted(parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", "")))
+    if not admin_ids:
+        logger.error("External catalog worker has no configured catalog admin")
+        return jsonify({"status": "error", "message": "Indexer admin is not configured"}), 503
+
+    try:
+        backfill = enqueue_catalog_indexer_backfill_for_worker(target_pending=20)
+        # Discard stale/non-audio rows safely and return at most one usable job.
+        for _ in range(10):
+            with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                job = claim_next_catalog_index_job(catalog_conn, lease_seconds=240)
+            if not job:
+                with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                    counts = catalog_indexer_status(catalog_conn)
+                response = jsonify({
+                    "status": "ok",
+                    "job": None,
+                    "counts": counts,
+                    "backfill": backfill,
+                })
+                response.headers["Cache-Control"] = "no-store"
+                return response
+
+            media_id = int(job["media_id"])
+            with db_session() as legacy_conn:
+                media = legacy_conn.execute(
+                    """SELECT media_type, file_id, file_size_bytes
+                         FROM tg_media WHERE id=? LIMIT 1""",
+                    (media_id,),
+                ).fetchone()
+
+            reason = None
+            if not media or str(media["media_type"] or "") != "tg_audio":
+                reason = "MEDIA_NOT_FOUND_OR_NOT_AUDIO"
+            elif not str(media["file_id"] or "").strip():
+                reason = "TELEGRAM_FILE_ID_MISSING"
+            elif int(media["file_size_bytes"] or 0) > MAX_INDEX_AUDIO_BYTES:
+                reason = "FILE_EXCEEDS_20_MIB_LIMIT"
+
+            if reason:
+                _finish_external_catalog_index_job(
+                    media_id, reason, skip=True
+                )
+                continue
+
+            response = jsonify({
+                "status": "ok",
+                "job": {
+                    "media_id": media_id,
+                    "file_id": str(media["file_id"]),
+                    "file_size_bytes": int(media["file_size_bytes"] or 0) or None,
+                },
+                "backfill": backfill,
+            })
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            counts = catalog_indexer_status(catalog_conn)
+        response = jsonify({
+            "status": "ok",
+            "job": None,
+            "counts": counts,
+            "backfill": backfill,
+        })
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except Exception:
+        logger.exception("External catalog job claim failed")
+        return jsonify({"status": "error", "message": "Unable to claim catalog job"}), 500
+
+
+@app.post("/api/internal/catalog/indexer/complete")
+def catalog_indexer_external_worker_complete():
+    """Accept an audio byte stream downloaded by the GitHub-hosted worker."""
+    if not _catalog_worker_request_is_authorized():
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
+    try:
+        media_id = int(request.form.get("media_id") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Invalid media id"}), 400
+    if media_id <= 0:
+        return jsonify({"status": "error", "message": "Invalid media id"}), 400
+
+    audio_upload = request.files.get("audio")
+    if audio_upload is None:
+        return jsonify({"status": "error", "message": "Audio payload is missing"}), 400
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            job = catalog_conn.execute(
+                "SELECT status FROM catalog_index_jobs WHERE media_id=?",
+                (media_id,),
+            ).fetchone()
+        if not job:
+            return jsonify({"status": "error", "message": "Catalog job not found"}), 404
+        if str(job["status"] or "") == "completed":
+            return jsonify({"status": "ok", "result": "already_completed"})
+        if str(job["status"] or "") != "processing":
+            return jsonify({"status": "error", "message": "Catalog job is not leased"}), 409
+
+        audio_bytes = audio_upload.stream.read(MAX_INDEX_AUDIO_BYTES + 1)
+        if not audio_bytes:
+            return jsonify({"status": "error", "message": "Audio payload is empty"}), 400
+        if len(audio_bytes) > MAX_INDEX_AUDIO_BYTES:
+            _finish_external_catalog_index_job(
+                media_id, "FILE_EXCEEDS_20_MIB_LIMIT", skip=True
+            )
+            return jsonify({"status": "ok", "result": "skipped", "reason": "FILE_TOO_LARGE"})
+
+        with db_session() as legacy_conn:
+            media = legacy_conn.execute(
+                """SELECT media_type, file_name, title
+                     FROM tg_media WHERE id=? LIMIT 1""",
+                (media_id,),
+            ).fetchone()
+
+        if not media or str(media["media_type"] or "") != "tg_audio":
+            _finish_external_catalog_index_job(
+                media_id, "MEDIA_NOT_FOUND_OR_NOT_AUDIO", skip=True
+            )
+            return jsonify({"status": "ok", "result": "skipped"})
+
+        try:
+            metadata = extract_audio_metadata(
+                audio_bytes,
+                filename=str(media["file_name"] or media["title"] or ""),
+            )
+        except ValueError:
+            _finish_external_catalog_index_job(
+                media_id, "UNREADABLE_AUDIO_METADATA", skip=True
+            )
+            return jsonify({"status": "ok", "result": "skipped", "reason": "UNREADABLE_AUDIO"})
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            # Recheck the lease to avoid accepting a late upload after a retry
+            # has already reclaimed the same queue item.
+            current = catalog_conn.execute(
+                "SELECT status FROM catalog_index_jobs WHERE media_id=?",
+                (media_id,),
+            ).fetchone()
+            if not current or str(current["status"] or "") != "processing":
+                return jsonify({"status": "error", "message": "Catalog job lease expired"}), 409
+
+            complete_catalog_index_job(catalog_conn, media_id, metadata)
+            entities = build_catalog_entities_from_metadata(
+                catalog_conn, media_id, metadata
+            )
+            if (
+                str(metadata.get("title") or "").strip()
+                and str(metadata.get("artist") or metadata.get("album_artist") or "").strip()
+            ):
+                enqueue_catalog_metadata_job(catalog_conn, media_id)
+            counts = catalog_indexer_status(catalog_conn)
+
+        return jsonify({
+            "status": "ok",
+            "result": "completed",
+            "entity_build_status": entities.get("status"),
+            "counts": counts,
+        })
+    except Exception:
+        logger.exception("External catalog audio processing failed")
+        state = _finish_external_catalog_index_job(
+            media_id, "EXTERNAL_WORKER_PROCESSING_FAILED"
+        )
+        return jsonify({
+            "status": "error",
+            "message": "Catalog audio processing failed",
+            "queue_state": state,
+        }), 500
+
+
+@app.post("/api/internal/catalog/indexer/fail")
+def catalog_indexer_external_worker_fail():
+    """Release a leased job after a Telegram download/transfer error."""
+    if not _catalog_worker_request_is_authorized():
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        media_id = int(payload.get("media_id") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Invalid media id"}), 400
+    if media_id <= 0:
+        return jsonify({"status": "error", "message": "Invalid media id"}), 400
+
+    allowed_reasons = {
+        "TELEGRAM_GETFILE_FAILED",
+        "TELEGRAM_DOWNLOAD_FAILED",
+        "WORKER_TRANSFER_FAILED",
+        "FILE_EXCEEDS_20_MIB_LIMIT",
+    }
+    reason = str(payload.get("reason") or "WORKER_TRANSFER_FAILED")
+    if reason not in allowed_reasons:
+        reason = "WORKER_TRANSFER_FAILED"
+
+    state = _finish_external_catalog_index_job(
+        media_id,
+        reason,
+        skip=(reason == "FILE_EXCEEDS_20_MIB_LIMIT"),
+    )
+    return jsonify({"status": "ok", "queue_state": state})
 
 
 @app.post("/api/internal/catalog/metadata/enrich")
