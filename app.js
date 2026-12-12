@@ -2439,12 +2439,10 @@ function saveNote() {
                 t.youtubeChannelId = youtubeChannelId;
                 t.youtubeHandle = youtubeHandle;
                 t.youtubeDescription = youtubeDescription;
-                t.notifyNewVideos = true;
             } else {
                 delete t.youtubeChannelId;
                 delete t.youtubeHandle;
                 delete t.youtubeDescription;
-                delete t.notifyNewVideos;
             }
             t.updatedAt = now;
         });
@@ -2471,7 +2469,6 @@ function saveNote() {
             newItem.youtubeChannelId = youtubeChannelId;
             newItem.youtubeHandle = youtubeHandle;
             newItem.youtubeDescription = youtubeDescription;
-            newItem.notifyNewVideos = true;
         }
         savedTracks.unshift(newItem);
     }
