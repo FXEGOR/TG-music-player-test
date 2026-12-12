@@ -2706,11 +2706,19 @@ function renderCollectionCategoryCards() {
     Array.prototype.forEach.call(cards, function(card) {
         card.classList.toggle('active', card.getAttribute('data-collection-type') === collectionFilter);
     });
+    var channelButton = document.getElementById('collection-channels-shortcut');
+    var channelCount = document.getElementById('collection-channel-count');
+    var count = savedTracks.filter(function(item) {
+        return item && item.type === 'note' && item.collectionType === 'youtube_channel';
+    }).length;
+    if (channelButton) channelButton.classList.toggle('active', collectionFilter === 'youtube_channel');
+    if (channelCount) channelCount.textContent = count ? '(' + count + ')' : '';
 }
 
 function setCollectionFilter(type) {
-    if (['artist', 'album', 'single', 'playlist'].indexOf(type) === -1) return;
+    if (['artist', 'album', 'single', 'playlist', 'youtube_channel'].indexOf(type) === -1) return;
     collectionFilter = type;
+    if (type === 'youtube_channel') noteFilter = 'all';
     renderCollectionCategoryCards();
     renderNotesList();
 }
@@ -2734,7 +2742,7 @@ function renderNotesList() {
     var filters = document.getElementById('collection-note-filters');
     var queryInput = document.getElementById('search-input');
     var q = queryInput ? queryInput.value.toLowerCase().trim() : '';
-    if (filters) filters.style.display = 'flex';
+    if (filters) filters.style.display = collectionFilter === 'youtube_channel' ? 'none' : 'flex';
     box.classList.toggle('grid-view', noteGrid);
     var viewButton = document.getElementById('view-btn');
     if (viewButton) viewButton.innerText = noteGrid ? '☰' : '⊞';
@@ -2744,12 +2752,16 @@ function renderNotesList() {
         if (kind === 'external_album') kind = 'playlist';
         if (kind !== collectionFilter) return false;
         var st = x.status || (x.done ? 'done' : 'plan');
-        if (noteFilter !== 'all' && st !== noteFilter) return false;
+        if (collectionFilter !== 'youtube_channel' && noteFilter !== 'all' && st !== noteFilter) return false;
         if (q && cleanName(x.title).toLowerCase().indexOf(q) === -1 && (!x.artist || String(x.artist).toLowerCase().indexOf(q) === -1)) return false;
         return true;
     });
     notes.forEach(function(x) {
-        var stKey = x.status || (x.done ? 'done' : 'plan'), stObj = statusMap[stKey] || statusMap.plan;
+        var isYouTubeChannel = x.collectionType === 'youtube_channel';
+        var stKey = x.status || (x.done ? 'done' : 'plan');
+        var stObj = isYouTubeChannel
+            ? { label: fxLanguage === 'en' ? 'Following on YouTube' : 'YouTube · Отслеживается', color: '#ff0033' }
+            : (statusMap[stKey] || statusMap.plan);
         var isPlaylistCard = x.collectionType === 'playlist' || x.collectionType === 'external_album';
         var sourceEntries = getCollectionSourceEntries(x);
         var sourceInfos = sourceEntries.map(function(entry) {
@@ -2778,12 +2790,14 @@ function renderNotesList() {
         top.textContent = cleanName(x.title) + (x.score ? '  ★ ' + x.score + '/10' : '');
         var sub = document.createElement('div');
         sub.style.cssText = 'font-size:12px; color:var(--text-sub);';
-        sub.textContent = stObj.label + (x.artist ? ' • ' + x.artist : '') +
-            (isPlaylistCard && sourceNames.length ? ' • ' + sourceNames.join(' + ') : '');
+        sub.textContent = isYouTubeChannel
+            ? (fxLanguage === 'en' ? 'YouTube channel · Following' : 'YouTube-канал · Отслеживается')
+            : stObj.label + (x.artist ? ' • ' + x.artist : '') +
+                (isPlaylistCard && sourceNames.length ? ' • ' + sourceNames.join(' + ') : '');
         info.appendChild(top);
         info.appendChild(sub);
 
-        var linksToRender = isPlaylistCard ? sourceEntries : sourceEntries.slice(0, 1);
+        var linksToRender = (isPlaylistCard || isYouTubeChannel) ? sourceEntries : sourceEntries.slice(0, 1);
         if (linksToRender.length) {
             linksToRender.forEach(function(entry) {
                 var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
@@ -2793,8 +2807,10 @@ function renderNotesList() {
                 sourceLink.target = '_blank';
                 sourceLink.rel = 'noopener noreferrer';
                 sourceLink.style.setProperty('--source-color', sourceInfo ? sourceInfo.color : 'var(--accent)');
-                sourceLink.textContent = (fxLanguage === 'en' ? 'Open ' : 'Открыть ') +
-                    (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'source' : 'источник'));
+                sourceLink.textContent = isYouTubeChannel
+                    ? (fxLanguage === 'en' ? 'Open YouTube channel' : 'Открыть YouTube-канал')
+                    : (fxLanguage === 'en' ? 'Open ' : 'Открыть ') +
+                        (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'source' : 'источник'));
                 var arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
                 arrow.setAttribute('viewBox', '0 0 24 24');
                 arrow.setAttribute('aria-hidden', 'true');
