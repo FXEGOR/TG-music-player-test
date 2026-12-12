@@ -813,6 +813,8 @@
             <h3 id="note-modal-title" style="margin-top:0;">Новая карточка</h3>
             <input type="hidden" id="note-edit-id">
             <input type="hidden" id="note-youtube-channel-id">
+            <input type="hidden" id="note-youtube-handle">
+            <input type="hidden" id="note-youtube-description">
             <input type="text" id="note-name" placeholder="Введи артиста или альбом для поиска..." oninput="onNoteNameInput(this)">
             <select id="note-kind" style="margin-bottom:8px;" onchange="updateNoteKindControls()"><option value="artist">Исполнитель</option><option value="album">Альбом</option><option value="single">Сингл</option><option value="playlist">Плейлист</option><option value="youtube_channel">YouTube-канал</option></select>
             <button type="button" class="note-youtube-resolve" id="note-youtube-resolve-btn" onclick="resolveYouTubeChannelFromForm()" style="display:none;">Найти канал и загрузить аватарку</button>
