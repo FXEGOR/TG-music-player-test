@@ -615,6 +615,22 @@ class YouTubeApiError(RuntimeError):
         self.status_code = status_code
 
 
+def _youtube_api_error_message(code: str) -> str:
+    messages = {
+        "YOUTUBE_API_NOT_CONFIGURED": "На сервере не настроен ключ YouTube API.",
+        "YOUTUBE_API_KEY_INVALID": "Ключ YouTube API недействителен или ограничен неправильным способом.",
+        "YOUTUBE_QUOTA_EXCEEDED": "Google исчерпал дневную квоту YouTube Data API. Попробуй после её сброса.",
+        "YOUTUBE_DAILY_BUDGET_REACHED": "Достигнут дневной лимит запросов YouTube в FX. Он обновится после полуночи по тихоокеанскому времени.",
+        "YOUTUBE_QUOTA_GUARD_UNAVAILABLE": "Не удалось проверить лимит YouTube API. Попробуй позже.",
+        "YOUTUBE_USER_RATE_LIMIT": "Слишком много запросов YouTube за короткое время. Попробуй позже.",
+        "YOUTUBE_API_UNAVAILABLE": "YouTube API временно недоступен.",
+    }
+    return messages.get(
+        str(code or ""),
+        "Не удалось получить данные YouTube. Попробуй позже.",
+    )
+
+
 def _youtube_quota_date() -> str:
     """YouTube quota resets at midnight Pacific; fall back conservatively if tzdata is absent."""
     try:
@@ -914,7 +930,7 @@ def resolve_youtube_collection_channel():
         return jsonify({
             "status": "error",
             "code": exc.code,
-            "message": "Не удалось получить данные YouTube. Проверь API-ключ или попробуй позже.",
+            "message": _youtube_api_error_message(exc.code),
         }), exc.status_code
     except Exception:
         logger.exception("YouTube channel resolve failed unexpectedly")
@@ -1058,7 +1074,7 @@ def list_youtube_collection_videos():
         return jsonify({
             "status": "error",
             "code": exc.code,
-            "message": "Не удалось загрузить новые видео YouTube. Попробуй позже.",
+            "message": _youtube_api_error_message(exc.code),
         }), exc.status_code
     except Exception:
         logger.exception("YouTube Collection video lookup failed unexpectedly")
