@@ -1198,14 +1198,31 @@ def _catalog_worker_request_is_authorized() -> bool:
     )
 
 
+def _catalog_worker_lease_is_active(row) -> bool:
+    raw_lease = row["lease_until"] if row and "lease_until" in row.keys() else None
+    if not raw_lease:
+        return False
+    try:
+        lease_until = datetime.fromisoformat(str(raw_lease))
+        if lease_until.tzinfo is None:
+            lease_until = lease_until.replace(tzinfo=timezone.utc)
+        return lease_until > datetime.now(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def _finish_external_catalog_index_job(media_id: int, reason: str, *, skip: bool = False) -> str:
     """Finish an externally claimed job without exposing its source identifiers."""
     with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
         row = catalog_conn.execute(
-            "SELECT status, attempts FROM catalog_index_jobs WHERE media_id=?",
+            "SELECT status, attempts, lease_until FROM catalog_index_jobs WHERE media_id=?",
             (int(media_id),),
         ).fetchone()
-        if not row or str(row["status"] or "") != "processing":
+        if (
+            not row
+            or str(row["status"] or "") != "processing"
+            or not _catalog_worker_lease_is_active(row)
+        ):
             return "ignored"
         if skip:
             skip_catalog_index_job(catalog_conn, media_id, reason)
@@ -1320,15 +1337,15 @@ def catalog_indexer_external_worker_complete():
     try:
         with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
             job = catalog_conn.execute(
-                "SELECT status FROM catalog_index_jobs WHERE media_id=?",
+                "SELECT status, lease_until FROM catalog_index_jobs WHERE media_id=?",
                 (media_id,),
             ).fetchone()
         if not job:
             return jsonify({"status": "error", "message": "Catalog job not found"}), 404
         if str(job["status"] or "") == "completed":
             return jsonify({"status": "ok", "result": "already_completed"})
-        if str(job["status"] or "") != "processing":
-            return jsonify({"status": "error", "message": "Catalog job is not leased"}), 409
+        if str(job["status"] or "") != "processing" or not _catalog_worker_lease_is_active(job):
+            return jsonify({"status": "error", "message": "Catalog job lease expired"}), 409
 
         audio_bytes = audio_upload.stream.read(MAX_INDEX_AUDIO_BYTES + 1)
         if not audio_bytes:
@@ -1367,10 +1384,14 @@ def catalog_indexer_external_worker_complete():
             # Recheck the lease to avoid accepting a late upload after a retry
             # has already reclaimed the same queue item.
             current = catalog_conn.execute(
-                "SELECT status FROM catalog_index_jobs WHERE media_id=?",
+                "SELECT status, lease_until FROM catalog_index_jobs WHERE media_id=?",
                 (media_id,),
             ).fetchone()
-            if not current or str(current["status"] or "") != "processing":
+            if (
+                not current
+                or str(current["status"] or "") != "processing"
+                or not _catalog_worker_lease_is_active(current)
+            ):
                 return jsonify({"status": "error", "message": "Catalog job lease expired"}), 409
 
             complete_catalog_index_job(catalog_conn, media_id, metadata)
