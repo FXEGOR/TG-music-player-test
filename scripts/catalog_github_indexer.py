@@ -104,10 +104,10 @@ def _telegram_file_info(
 
     try:
         if response.status_code != 200:
-            raise WorkerError("TELEGRAM_GETFILE_FAILED")
+            raise WorkerError(f"TELEGRAM_GETFILE_HTTP_{response.status_code}")
         payload = response.json()
         if not isinstance(payload, dict) or not payload.get("ok"):
-            raise WorkerError("TELEGRAM_GETFILE_FAILED")
+            raise WorkerError("TELEGRAM_GETFILE_API_REJECTED")
         result = payload.get("result")
         if not isinstance(result, dict) or not result.get("file_path"):
             raise WorkerError("TELEGRAM_GETFILE_FAILED")
@@ -129,7 +129,7 @@ def _download_telegram_file(
 
     try:
         if response.status_code != 200:
-            raise WorkerError("TELEGRAM_DOWNLOAD_FAILED")
+            raise WorkerError(f"TELEGRAM_DOWNLOAD_HTTP_{response.status_code}")
         return read_limited_response(response)
     except WorkerError:
         raise
@@ -162,7 +162,7 @@ def process_batch(limit: int = 2) -> Dict[str, int]:
     if not worker_token:
         raise WorkerError("MISSING_FX_INDEXER_WORKER_TOKEN", fatal=True)
 
-    summary = {"claimed": 0, "completed": 0, "skipped": 0, "failed": 0}
+    summary = {"claimed": 0, "completed": 0, "skipped": 0, "failed": 0, "failure_reasons": {}}
     with requests.Session() as session:
         for _ in range(max(1, min(int(limit), 2))):
             claim = _internal_post(
@@ -226,16 +226,32 @@ def process_batch(limit: int = 2) -> Dict[str, int]:
                     exc.code
                     if exc.code in {
                         "TELEGRAM_GETFILE_FAILED",
+                        "TELEGRAM_GETFILE_API_REJECTED",
                         "TELEGRAM_DOWNLOAD_FAILED",
                         "FILE_EXCEEDS_20_MIB_LIMIT",
                         "TELEGRAM_FILE_TOO_LARGE",
-                        "WORKER_TRANSFER_FAILED",
                     }
+                    or exc.code.startswith("TELEGRAM_GETFILE_HTTP_")
+                    or exc.code.startswith("TELEGRAM_DOWNLOAD_HTTP_")
                     else "WORKER_TRANSFER_FAILED"
                 )
-                if reason == "TELEGRAM_FILE_TOO_LARGE":
-                    reason = "FILE_EXCEEDS_20_MIB_LIMIT"
-                _report_failure(session, worker_token, media_id, reason)
+                failure_key = (
+                    "FILE_EXCEEDS_20_MIB_LIMIT"
+                    if reason == "TELEGRAM_FILE_TOO_LARGE"
+                    else reason
+                )
+                reasons = summary["failure_reasons"]
+                reasons[failure_key] = int(reasons.get(failure_key) or 0) + 1
+                queue_reason = (
+                    "TELEGRAM_GETFILE_FAILED"
+                    if reason.startswith("TELEGRAM_GETFILE_")
+                    else "TELEGRAM_DOWNLOAD_FAILED"
+                    if reason.startswith("TELEGRAM_DOWNLOAD_")
+                    else "FILE_EXCEEDS_20_MIB_LIMIT"
+                    if failure_key == "FILE_EXCEEDS_20_MIB_LIMIT"
+                    else "WORKER_TRANSFER_FAILED"
+                )
+                _report_failure(session, worker_token, media_id, queue_reason)
                 if exc.fatal:
                     raise
 
