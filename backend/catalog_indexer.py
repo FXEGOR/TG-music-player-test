@@ -70,6 +70,39 @@ def _year(value: str) -> Optional[str]:
     return str(year) if 1000 <= year <= 2999 else None
 
 
+def _parse_filename_metadata(filename: str) -> Tuple[str, str, Optional[int]]:
+    """Extract a conservative 'Artist - Track' fallback from a filename.
+
+    Supports common separators and an optional leading track number such as
+    '02 Artist - Track.mp3'. Embedded audio tags always take precedence.
+    """
+    stem = str(filename or "").strip().replace("\\", "/").rsplit("/", 1)[-1]
+    stem = re.sub(r"\.[^.]+$", "", stem).strip()
+    if not stem:
+        return "", "", None
+
+    filename_track_number = None
+    prefix = re.match(r"^\s*(?:\[(\d{1,3})\]|(\d{1,3}))[\s._-]+", stem)
+    if prefix:
+        number_text = prefix.group(1) or prefix.group(2)
+        try:
+            candidate_number = int(number_text)
+            filename_track_number = candidate_number if candidate_number > 0 else None
+        except (TypeError, ValueError, OverflowError):
+            filename_track_number = None
+        stem = stem[prefix.end():].strip()
+
+    parts = re.split(r"\s+(?:-|–|—)\s+", stem, maxsplit=1)
+    if len(parts) != 2:
+        return "", stem[:300], filename_track_number
+
+    artist = parts[0].strip(" \t-–—_")
+    title = parts[1].strip(" \t-–—_")
+    if not artist or not title:
+        return "", stem[:300], filename_track_number
+    return artist[:300], title[:300], filename_track_number
+
+
 def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[str, Any]:
     """Read common ID3/Vorbis/MP4/FLAC tags without modifying the audio file."""
     if not isinstance(audio_bytes, (bytes, bytearray)) or not audio_bytes:
@@ -84,9 +117,16 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
         raise ValueError("Формат аудио не распознан")
 
     tags = getattr(audio, "tags", None)
-    title = _first(tags, "title", "TIT2", "\xa9nam")
-    artist = _first(tags, "artist", "TPE1", "\xa9ART")
+    title_tag = _first(tags, "title", "TIT2", "\xa9nam")
+    artist_tag = _first(tags, "artist", "TPE1", "\xa9ART")
     album_artist_tag = _first(tags, "albumartist", "album artist", "TPE2", "aART")
+    filename_artist, filename_title, filename_track_number = _parse_filename_metadata(filename)
+    fallback_title = re.sub(
+        r"\.[^.]+$", "",
+        str(filename or "").strip().replace("\\", "/").rsplit("/", 1)[-1]
+    )
+    title = title_tag or filename_title or fallback_title[:300]
+    artist = artist_tag or filename_artist
     album_artist = album_artist_tag or artist
     album = _first(tags, "album", "TALB", "\xa9alb")
     date = _first(tags, "date", "originaldate", "year", "TDRC", "TYER", "\xa9day")
@@ -98,20 +138,15 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
     bitrate = getattr(info, "bitrate", None)
     sample_rate = getattr(info, "sample_rate", None)
 
-    track_number = _positive_number(track_raw)
+    track_number = _positive_number(track_raw) or filename_track_number
     disc_number = _positive_number(disc_raw) or 1
     duration_ms = int(float(duration) * 1000) if duration and float(duration) > 0 else None
 
-    # Filename is retained only as a fallback display title; never treated as
-    # a confirmed artist or album identity.
-    fallback_title = re.sub(r"\.[^.]+$", "", str(filename or "").strip())
-    title = title or fallback_title[:300]
-
+    artist_tag_present = normalize_tag_text(artist_tag) not in _UNKNOWN
     artist_known = normalize_tag_text(artist) not in _UNKNOWN
     album_artist_known = normalize_tag_text(album_artist) not in _UNKNOWN
     album_artist_tag_present = normalize_tag_text(album_artist_tag) not in _UNKNOWN
     album_known = bool(normalize_tag_text(album))
-
     completeness = sum((bool(title), artist_known, album_artist_tag_present, album_known))
     return {
         "title": title[:300],
@@ -128,9 +163,11 @@ def extract_audio_metadata(audio_bytes: bytes, *, filename: str = "") -> Dict[st
         "sample_rate_hz": int(sample_rate) if sample_rate else None,
         "file_size_bytes": len(audio_bytes),
         "filename": str(filename or "")[:500],
-        "has_artist_tag": artist_known,
+        "has_artist_tag": artist_tag_present,
         "has_album_artist_tag": album_artist_tag_present,
         "has_album_tag": album_known,
+        "artist_inferred_from_filename": bool(filename_artist and not artist_tag_present),
+        "title_inferred_from_filename": bool(filename_title and not title_tag),
         "index_confidence": round(completeness / 4, 2),
     }
 
