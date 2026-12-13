@@ -24,3 +24,21 @@ def delete_personal_tg_media(conn, media_id: int, owner_user_ids: Iterable[str])
         (media_id, *owner_ids),
     )
     return cursor.rowcount == 1
+
+def hide_personal_tg_media(conn, media_id: int, owner_user_ids: Iterable[str]) -> bool:
+    """Hide one exact Telegram media row from the library without removing its stream source."""
+    media_id = int(media_id)
+    if media_id <= 0:
+        return False
+
+    owner_ids = sorted({str(value) for value in owner_user_ids if str(value)})
+    if not owner_ids:
+        return False
+
+    placeholders = ",".join("?" for _ in owner_ids)
+    cursor = conn.execute(
+        f"UPDATE tg_media SET library_hidden=1 WHERE id=? AND user_id IN ({placeholders})",
+        (media_id, *owner_ids),
+    )
+    return cursor.rowcount == 1
+
