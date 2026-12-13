@@ -34,7 +34,7 @@ from flask import Flask, Response, g, jsonify, request, send_file, stream_with_c
 
 from backend.catalog_admin import create_catalog_admin_blueprint, parse_admin_ids
 from backend.catalog_db import connect_catalog_db
-from backend.user_media import delete_personal_tg_media
+from backend.user_media import delete_personal_tg_media, hide_personal_tg_media
 from backend.media_artwork import MutagenFile, extract_embedded_cover
 from backend.catalog_indexer import MAX_INDEX_AUDIO_BYTES, extract_audio_metadata, group_release_candidates
 from backend.catalog_index_builder import build_catalog_entities_from_metadata
@@ -147,7 +147,7 @@ VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v")
 AUDIO_EXTS = (".mp3", ".m4a", ".ogg", ".oga", ".wav", ".flac", ".aac")
 INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
 STREAM_TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
-DB_SCHEMA_VERSION = 7
+DB_SCHEMA_VERSION = 8
 TELEGRAM_GET_MAX_ATTEMPTS = 3
 TELEGRAM_FILE_MAX_ATTEMPTS = 3
 OUTBOX_MAX_ATTEMPTS = 12
@@ -343,7 +343,8 @@ def init_db() -> None:
                 cover_url TEXT,
                 thumb_file_id TEXT,
                 thumb_file_path TEXT,
-                created_at TEXT
+                created_at TEXT,
+                library_hidden INTEGER NOT NULL DEFAULT 0
             )"""
         )
 
@@ -355,6 +356,7 @@ def init_db() -> None:
         add_column_if_missing(conn, "tg_media", "thumb_file_id", "thumb_file_id TEXT")
         add_column_if_missing(conn, "tg_media", "thumb_file_path", "thumb_file_path TEXT")
         add_column_if_missing(conn, "tg_media", "cover_source", "cover_source TEXT")
+        add_column_if_missing(conn, "tg_media", "library_hidden", "library_hidden INTEGER NOT NULL DEFAULT 0")
         add_column_if_missing(conn, "tg_media", "cover_checked_at", "cover_checked_at TEXT")
         add_column_if_missing(conn, "tg_media", "cover_lookup_status", "cover_lookup_status TEXT")
         add_column_if_missing(conn, "tg_media", "cover_embedded_checked_at", "cover_embedded_checked_at TEXT")
@@ -3630,7 +3632,8 @@ def get_tg_media(user_id: str):
         with db_session() as conn:
             rows = conn.execute(
                 f"""SELECT id, media_type, title, artist, file_id, file_path,
-                           cover_url, thumb_file_id, thumb_file_path, cover_source
+                           cover_url, thumb_file_id, thumb_file_path, cover_source,
+                           COALESCE(library_hidden, 0) AS library_hidden
                     FROM tg_media WHERE user_id IN ({placeholders}) ORDER BY id DESC""",
                 keys,
             ).fetchall()
@@ -3752,6 +3755,7 @@ def get_tg_media(user_id: str):
 
     base_url = request.url_root.rstrip("/")
     items = []
+    playlist_items = []
     for row in rows:
         media_id = int(row["id"])
         cover_token = _stream_token("cover", media_id, g.telegram_user_id)
@@ -3822,7 +3826,7 @@ def get_tg_media(user_id: str):
             cover_large = personal_rename_cover
             catalog_cover_used = False
 
-        items.append({
+        media_item = {
             "id": media_id,
             "type": row["media_type"],
             "title": display_title,
@@ -3837,9 +3841,13 @@ def get_tg_media(user_id: str):
             "cover_large": cover_large,
             "cover_source": row["cover_source"] if personal_rename_cover else ("catalog" if catalog_cover_used else ("embedded" if embedded_path else row["cover_source"])),
             "stream_url": stream_url,
-        })
+        }
+        if int(row["library_hidden"] or 0):
+            playlist_items.append(media_item)
+        else:
+            items.append(media_item)
 
-    return jsonify({"status": "ok", "items": items})
+    return jsonify({"status": "ok", "items": items, "playlist_items": playlist_items})
 
 
 @app.route("/api/tg_media/<user_id>/<int:media_id>/metadata", methods=["PATCH"])
@@ -3902,6 +3910,30 @@ def update_tg_media_metadata(user_id: str, media_id: int):
     except sqlite3.Error:
         logger.exception("Personal media metadata update failed for user %s", g.telegram_user_id)
         return jsonify({"status": "error", "message": "Не удалось сохранить название трека"}), 500
+
+
+@app.route("/api/tg_media/<user_id>/<int:media_id>/hide", methods=["POST"])
+@require_telegram_user
+def hide_tg_media_from_library(user_id: str, media_id: int):
+    """Hide a Telegram media row from Media while keeping playlist playback available."""
+    if not ensure_requested_user_matches(user_id):
+        return jsonify({"status": "error", "code": "USER_MISMATCH",
+                        "message": "ID пользователя не совпадает"}), 403
+
+    try:
+        with db_session() as conn:
+            hidden = hide_personal_tg_media(
+                conn, media_id, expected_legacy_user_ids(g.telegram_user_id)
+            )
+    except sqlite3.Error:
+        logger.exception("Telegram media hide failed for user %s", g.telegram_user_id)
+        return jsonify({"status": "error", "message": "Не удалось убрать трек из медиатеки"}), 500
+
+    if not hidden:
+        return jsonify({"status": "error", "code": "MEDIA_NOT_FOUND",
+                        "message": "Трек не найден в вашей медиатеке"}), 404
+
+    return jsonify({"status": "ok", "hidden_id": media_id})
 
 
 @app.route("/api/tg_media/<user_id>/<int:media_id>", methods=["DELETE"])
