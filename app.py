@@ -4924,13 +4924,13 @@ def tg_webhook():
         str(chat.get("title") or chat.get("username") or "").strip()
         or None
     )
-    source_username = str(sender.get("username") or sender_chat.get("username") or "").strip() or None
+    source_username = str(sender.get("username") or "").strip() or None
     source_display_name = " ".join(
         part for part in (
             str(sender.get("first_name") or "").strip(),
             str(sender.get("last_name") or "").strip(),
         ) if part
-    ).strip() or str(sender_chat.get("title") or "").strip() or None
+    ).strip() or None
     telegram_update_id = update.get("update_id")
     telegram_update_id = str(telegram_update_id) if telegram_update_id is not None else None
 
