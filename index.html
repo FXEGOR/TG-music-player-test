@@ -193,10 +193,12 @@
         .account-social-card { min-width:0; display:flex; flex-direction:column; gap:5px; padding:13px 14px; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; }
         .account-social-card span { color:var(--text-sub); font-size:11px; }
         .account-social-card strong { font-size:25px; line-height:1; font-variant-numeric:tabular-nums; }
-        .account-social-shortcuts { display:grid; grid-template-columns:minmax(0,1fr) 42px minmax(0,1fr); align-items:stretch; gap:9px; margin:0 0 14px; }
+        .account-social-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:9px; margin:0 0 14px; }
         .account-social-shortcuts .account-social-card { margin:0; }
-        .account-social-add { width:42px; min-height:54px; display:flex; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:14px; background:var(--bg-card); color:var(--accent); font-size:26px; font-weight:400; cursor:pointer; }
-        .account-social-add:active { transform:scale(.97); }
+        .account-social-shortcuts .account-social-friends-card { flex-direction:row; align-items:center; gap:8px; padding:12px; }
+        .account-social-friends-main { min-width:0; flex:1; display:flex; flex-direction:column; align-items:flex-start; gap:5px; padding:0; border:0; background:transparent; color:var(--text-main); text-align:left; cursor:pointer; }
+        .account-social-add-inline { flex:0 0 36px; width:36px; height:36px; display:grid; place-items:center; border:1px solid var(--border); border-radius:50%; background:var(--bg-body); color:var(--accent); font-size:23px; line-height:1; cursor:pointer; }
+        .account-social-add-inline:active { transform:scale(.96); }
         .account-public-stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
         .account-public-stats .account-social-card { padding:11px 9px; }
         .account-public-stats .account-social-card strong { font-size:21px; }
@@ -210,6 +212,8 @@
         .account-social-form input { min-width:0; flex:1; }
         .account-social-form button,.account-post-submit { flex:0 0 auto; padding:9px 11px; border:1px solid var(--accent); border-radius:10px; background:var(--accent); color:#101318; font-size:12px; font-weight:700; cursor:pointer; }
         .account-social-status { min-height:16px; margin:7px 0 0; color:var(--text-sub); font-size:11px; }
+        .account-social-status.is-info { padding:8px 10px; border:1px solid var(--border); border-radius:9px; background:var(--bg-card); color:var(--text-main); line-height:1.45; }
+        .account-social-status.is-error { padding:8px 10px; border:1px solid rgba(225,111,114,.25); border-radius:9px; background:rgba(225,111,114,.08); color:#e16f72; line-height:1.45; }
         .account-social-list { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
         .account-social-person,.account-post-item,.account-playlist-item { display:flex; align-items:center; gap:10px; min-width:0; padding:9px; border:1px solid var(--border); border-radius:12px; background:var(--bg-body); }
         .account-social-person img { width:38px; height:38px; flex:0 0 38px; border-radius:50%; object-fit:cover; background:var(--bg-card); }
@@ -712,10 +716,12 @@
             </div>
 
             <div class="account-social-shortcuts">
-                <button type="button" class="account-social-card" onclick="fxOpenFriendsView(false)">
-                    <span>Друзья</span><strong id="account-friends-count">0</strong>
-                </button>
-                <button type="button" class="account-social-add" onclick="fxOpenFriendsView(true)" aria-label="Добавить друга" title="Добавить друга">＋</button>
+                <div class="account-social-card account-social-friends-card">
+                    <button type="button" class="account-social-friends-main" onclick="fxOpenFriendsView(false)">
+                        <span>Друзья</span><strong id="account-friends-count">0</strong>
+                    </button>
+                    <button type="button" class="account-social-add-inline" onclick="fxOpenFriendsView(true)" aria-label="Добавить друга" title="Добавить друга">＋</button>
+                </div>
                 <button type="button" class="account-social-card" onclick="fxScrollAccountSection('account-posts-section')">
                     <span>Записи профиля</span><strong id="account-posts-count">0</strong>
                 </button>

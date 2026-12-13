@@ -6356,26 +6356,36 @@ function fxLoadAccountSocialProfile() {
     });
 }
 
+function fxSetFriendRequestStatus(target, message, isError) {
+    if (!target) return;
+    target.textContent = message || '';
+    target.classList.toggle('is-info', !!message && !isError);
+    target.classList.toggle('is-error', !!message && !!isError);
+}
+
 function fxSendFriendRequest() {
     var input = document.getElementById('account-friend-fx-id');
     var status = document.getElementById('account-friend-status');
     var fxId = String(input && input.value || '').trim().toUpperCase();
     if (!fxId) {
-        if (status) status.textContent = fxLanguage === 'en' ? 'Enter an FX profile ID.' : 'Введи FX ID профиля.';
+        fxSetFriendRequestStatus(status,
+            fxLanguage === 'en' ? 'Enter an FX profile ID.' : 'Введи FX ID профиля.',
+            true);
         return;
     }
     fxAccountApi('/api/account/friends', { method: 'POST', body: { fx_id: fxId } }).then(function(result) {
-        if (status) status.textContent = result.already_friends
+        var message = result.already_friends
             ? (fxLanguage === 'en' ? 'You are already friends.' : 'Вы уже друзья.')
             : result.accepted_mutual_request
-                ? (fxLanguage === 'en' ? 'Friend request accepted.' : 'Встречная заявка принята.')
+                ? (fxLanguage === 'en' ? 'The incoming request was accepted. You are now friends.' : 'Встречная заявка принята — теперь вы друзья.')
                 : result.already_pending
-                    ? (fxLanguage === 'en' ? 'Request already sent.' : 'Заявка уже отправлена.')
-                    : (fxLanguage === 'en' ? 'Friend request sent.' : 'Заявка в друзья отправлена.');
+                    ? (fxLanguage === 'en' ? 'The request has already been sent. Waiting for confirmation.' : 'Заявка уже отправлена. Ожидаем подтверждения пользователя.')
+                    : (fxLanguage === 'en' ? 'Request sent. This person will appear in your friends list after accepting it.' : 'Заявка отправлена. Пользователь появится в списке друзей после подтверждения.');
+        fxSetFriendRequestStatus(status, message, false);
         if (input) input.value = '';
         fxLoadAccountSocialProfile();
     }).catch(function(error) {
-        if (status) status.textContent = String(error && error.message ? error.message : error);
+        fxSetFriendRequestStatus(status, String(error && error.message ? error.message : error), true);
     });
 }
 
@@ -6788,14 +6798,21 @@ function fxAddPublicProfileAsFriend() {
     var fxId = fxAccountSocialState.publicProfileId;
     if (!fxId) return;
     fxAccountApi('/api/account/friends', { method: 'POST', body: { fx_id: fxId } })
-        .then(function() {
+        .then(function(result) {
             var status = document.getElementById('fx-public-status');
-            if (status) status.textContent = fxLanguage === 'en' ? 'Friend request sent.' : 'Заявка в друзья отправлена.';
+            var message = result.already_friends
+                ? (fxLanguage === 'en' ? 'You are already friends.' : 'Вы уже друзья.')
+                : result.accepted_mutual_request
+                    ? (fxLanguage === 'en' ? 'The incoming request was accepted. You are now friends.' : 'Встречная заявка принята — теперь вы друзья.')
+                    : result.already_pending
+                        ? (fxLanguage === 'en' ? 'The request has already been sent. Waiting for confirmation.' : 'Заявка уже отправлена. Ожидаем подтверждения пользователя.')
+                        : (fxLanguage === 'en' ? 'Request sent. This person will appear in your friends list after accepting it.' : 'Заявка отправлена. Пользователь появится в списке друзей после подтверждения.');
+            fxSetFriendRequestStatus(status, message, false);
             fxLoadAccountSocialProfile();
         })
         .catch(function(error) {
             var status = document.getElementById('fx-public-status');
-            if (status) status.textContent = String(error && error.message ? error.message : error);
+            fxSetFriendRequestStatus(status, String(error && error.message ? error.message : error), true);
         });
 }
 
