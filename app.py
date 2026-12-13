@@ -4794,7 +4794,14 @@ def tg_webhook():
         logger.warning("TELEGRAM_WEBHOOK_SECRET is not configured; webhook requests are not authenticated")
 
     update = request.get_json(silent=True) or {}
-    msg = update.get("message") or update.get("channel_post")
+    callback_query = update.get("callback_query")
+    if callback_query:
+        _handle_telegram_upload_callback(callback_query)
+        return jsonify({"ok": True})
+
+    # Process only files that a person sends directly to the bot in a private
+    # chat. Group and channel content is not ingested or indexed.
+    msg = update.get("message")
     if not msg:
         return jsonify({"ok": True})
 
@@ -4802,11 +4809,10 @@ def tg_webhook():
     chat_id = chat.get("id")
     chat_type = str(chat.get("type") or "unknown").casefold()
     sender = msg.get("from") or {}
-    sender_chat = msg.get("sender_chat") or {}
     source_user_id = sender.get("id") or None
-    owner_user_id = str(source_user_id or sender_chat.get("id") or chat_id or "")
-    if not chat_id or not owner_user_id:
+    if not chat_id or chat_type != "private" or source_user_id is None:
         return jsonify({"ok": True})
+    owner_user_id = str(source_user_id)
 
     # Notify the uploader directly when possible. For group uploads, fall back
     # to the same group only if Telegram refuses to open a private chat.
@@ -4816,9 +4822,14 @@ def tg_webhook():
         sender_id=source_user_id,
     )
 
-    def reply_to_uploader(message_text: str) -> None:
+    def reply_to_uploader(message_text: str, reply_markup=None) -> None:
         if reply_target is not None:
-            send_tg_msg(reply_target, message_text, fallback_chat_id=reply_fallback)
+            send_tg_msg(
+                reply_target,
+                message_text,
+                fallback_chat_id=reply_fallback,
+                reply_markup=reply_markup,
+            )
 
     try:
         process_pending_telegram_outbox(limit=1, force=False)
@@ -4829,8 +4840,24 @@ def tg_webhook():
     text_message = str(msg.get("text") or "").strip()
     if text_message:
         command = text_message.split(maxsplit=1)[0].split("@", 1)[0]
-        if chat_type == "private" and command in {"/start", "/help"}:
-            reply_to_uploader("👋 Бот на связи! Отправь аудио или видео, чтобы добавить его в твою медиатеку FX.")
+        if command in {"/start", "/help"}:
+            reply_to_uploader(
+                "👋 Бот FX на связи! Отправляй аудио в этот личный чат.\n\n"
+                "Перед сохранением я предложу выбрать: только «Медиа», «Медиа» + плейлист "
+                "или только плейлист. При выборе FX обработает музыкальные теги и поставит "
+                "метаданные в очередь общего каталога. Публичная карточка появится после проверки; "
+                "сам аудиофайл и ссылка воспроизведения останутся личными.\n\n"
+                "Отправляй только файлы, которыми имеешь право делиться. "
+                "Загрузка из групп и каналов не поддерживается."
+            )
+        elif command == "/cancel":
+            with db_session() as conn:
+                conn.execute(
+                    """UPDATE telegram_upload_pending SET status='cancelled', updated_at=?
+                       WHERE telegram_user_id=? AND status IN ('awaiting_destination','awaiting_playlist')""",
+                    (utc_now(), owner_user_id),
+                )
+            reply_to_uploader("Ожидающие загрузки отменены. Уже сохранённые треки не затронуты.")
         return jsonify({"ok": True})
 
     media_type = None
@@ -4919,6 +4946,12 @@ def tg_webhook():
             else:
                 duplicate_message = None
 
+            duplicate_pending = conn.execute(
+                """SELECT * FROM telegram_upload_pending
+                   WHERE source_chat_id=? AND source_message_id=? LIMIT 1""",
+                (str(chat_id), str(msg.get("message_id") or "")),
+            ).fetchone() if media_type == "tg_audio" and msg.get("message_id") else None
+
             duplicate = find_user_media_duplicate(
                 conn,
                 user_id=owner_user_id,
@@ -4938,9 +4971,94 @@ def tg_webhook():
     if duplicate_message:
         return jsonify({"ok": True, "duplicate_update": True})
 
+    if media_type == "tg_audio":
+        if duplicate_pending:
+            pending_id = int(duplicate_pending["id"])
+            status = str(duplicate_pending["status"] or "")
+            if status in {"awaiting_destination", "awaiting_playlist"}:
+                if status == "awaiting_destination":
+                    reply_to_uploader(
+                        _telegram_upload_consent_text(duplicate_pending["title"]),
+                        _telegram_upload_destination_markup(pending_id),
+                    )
+                else:
+                    _send_telegram_upload_playlist_picker(pending_id, owner_user_id)
+            return jsonify({"ok": True, "duplicate_pending": True})
+
+        media_thumb = media_obj.get("thumbnail") or media_obj.get("thumb") or {}
+        thumb_file_id = media_thumb.get("file_id")
+        existing_media_id = (
+            int(duplicate.get("media_id"))
+            if duplicate and duplicate.get("match_type") == "exact" and duplicate.get("media_id")
+            else None
+        )
+        try:
+            with db_session() as conn:
+                cursor = conn.execute(
+                    """INSERT INTO telegram_upload_pending
+                       (telegram_user_id, chat_id, media_type, title, artist, file_id,
+                        file_unique_id, file_name, mime_type, thumb_file_id,
+                        duration_seconds, file_size_bytes, source_chat_id, source_message_id,
+                        source_user_id, source_username, source_display_name, existing_media_id,
+                        status, created_at, updated_at)
+                       VALUES (?, ?, 'tg_audio', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                               'awaiting_destination', ?, ?)""",
+                    (
+                        owner_user_id,
+                        str(chat_id),
+                        title,
+                        artist,
+                        file_id,
+                        file_unique_id or None,
+                        file_name or None,
+                        mime_type or None,
+                        str(thumb_file_id) if thumb_file_id else None,
+                        duration_seconds,
+                        file_size_bytes or None,
+                        str(chat_id),
+                        str(msg.get("message_id") or ""),
+                        owner_user_id,
+                        source_username,
+                        source_display_name,
+                        existing_media_id,
+                        utc_now(),
+                        utc_now(),
+                    ),
+                )
+                pending_id = int(cursor.lastrowid)
+                if duplicate and duplicate.get("match_type") == "possible":
+                    logger.info(
+                        "Possible duplicate upload for Telegram user %s (existing media %s)",
+                        owner_user_id, duplicate.get("media_id"),
+                    )
+        except sqlite3.IntegrityError:
+            # Telegram may redeliver the same update concurrently.
+            with db_session() as conn:
+                pending = conn.execute(
+                    """SELECT id, status, title FROM telegram_upload_pending
+                       WHERE source_chat_id=? AND source_message_id=? LIMIT 1""",
+                    (str(chat_id), str(msg.get("message_id") or "")),
+                ).fetchone()
+            if pending and pending["status"] == "awaiting_destination":
+                reply_to_uploader(
+                    _telegram_upload_consent_text(pending["title"]),
+                    _telegram_upload_destination_markup(int(pending["id"])),
+                )
+            return jsonify({"ok": True, "duplicate_pending": True})
+        except sqlite3.Error:
+            logger.exception("Could not save pending Telegram audio upload")
+            reply_to_uploader("❌ Не удалось подготовить загрузку. Попробуй отправить файл ещё раз.")
+            return jsonify({"ok": True})
+
+        reply_to_uploader(
+            _telegram_upload_consent_text(title),
+            _telegram_upload_destination_markup(pending_id),
+        )
+        return jsonify({"ok": True, "upload_pending": True})
+
     if duplicate and duplicate.get("match_type") == "exact":
         reply_to_uploader(
-            "⏭️ Этот трек уже есть в твоей личной медиатеке: «{}» (ID {}). Новую копию не добавлял.".format(
+            "⏭️ Этот файл уже есть в твоей личной медиатеке: «{}» (ID {}).".format(
                 duplicate.get("title") or title,
                 duplicate.get("media_id"),
             )
