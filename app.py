@@ -3105,15 +3105,25 @@ def _deliver_outbox_item(outbox_id: int, *, force=False) -> str:
         chat_id = row["chat_id"]
         fallback_chat_id = row["fallback_chat_id"] if "fallback_chat_id" in row.keys() else None
         message_text = row["text"]
+        reply_markup_json = row["reply_markup_json"] if "reply_markup_json" in row.keys() else None
 
     if not BOT_TOKEN:
         return _update_outbox_after_failure(outbox_id, attempts, "BOT_TOKEN_NOT_CONFIGURED")
 
     try:
+        message_payload = {"chat_id": chat_id, "text": message_text}
+        if reply_markup_json:
+            try:
+                reply_markup = json.loads(reply_markup_json)
+                if isinstance(reply_markup, dict):
+                    message_payload["reply_markup"] = reply_markup
+            except (TypeError, ValueError):
+                logger.warning("Telegram outbox item %s has invalid reply markup", outbox_id)
+                return _update_outbox_after_failure(outbox_id, attempts, "INVALID_REPLY_MARKUP")
         response = telegram_request(
             "sendMessage",
             http_method="POST",
-            json_body={"chat_id": chat_id, "text": message_text},
+            json_body=message_payload,
             timeout=(4, 8),
             max_attempts=1,
         )
@@ -3205,19 +3215,22 @@ def process_pending_telegram_outbox(*, limit: int = 20, force: bool = False, onl
             counts[result] += 1
     return counts
 
-def enqueue_tg_msg(chat_id: Any, text: str, *, fallback_chat_id: Any = None) -> Optional[int]:
+def enqueue_tg_msg(chat_id: Any, text: str, *, fallback_chat_id: Any = None,
+                   reply_markup: Optional[Dict[str, Any]] = None) -> Optional[int]:
     if not BOT_TOKEN:
         logger.error("BOT_TOKEN is not configured; Telegram reply was not queued")
         return None
+    markup_json = json.dumps(reply_markup, ensure_ascii=False, separators=(",", ":")) if isinstance(reply_markup, dict) else None
     with db_session() as conn:
         cursor = conn.execute(
             """INSERT INTO telegram_outbox
-               (chat_id, fallback_chat_id, text, status, attempts, created_at, next_attempt_at)
-               VALUES (?, ?, ?, 'pending', 0, ?, ?)""",
+               (chat_id, fallback_chat_id, text, reply_markup_json, status, attempts, created_at, next_attempt_at)
+               VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)""",
             (
                 str(chat_id),
                 str(fallback_chat_id) if fallback_chat_id is not None else None,
                 str(text),
+                markup_json,
                 utc_now(),
                 utc_now(),
             ),
@@ -4511,10 +4524,13 @@ def tg_webhook():
 
 
 
-def send_tg_msg(chat_id: Any, text: str, *, fallback_chat_id: Any = None) -> None:
+def send_tg_msg(chat_id: Any, text: str, *, fallback_chat_id: Any = None,
+                reply_markup: Optional[Dict[str, Any]] = None) -> None:
     """Persist each reply before delivery, with an optional originating-group fallback."""
     try:
-        outbox_id = enqueue_tg_msg(chat_id, text, fallback_chat_id=fallback_chat_id)
+        outbox_id = enqueue_tg_msg(
+            chat_id, text, fallback_chat_id=fallback_chat_id, reply_markup=reply_markup
+        )
         if outbox_id is not None:
             process_pending_telegram_outbox(limit=1, force=True, only_id=outbox_id)
     except sqlite3.Error:
