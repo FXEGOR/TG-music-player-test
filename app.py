@@ -147,7 +147,7 @@ VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v")
 AUDIO_EXTS = (".mp3", ".m4a", ".ogg", ".oga", ".wav", ".flac", ".aac")
 INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
 STREAM_TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
-DB_SCHEMA_VERSION = 8
+DB_SCHEMA_VERSION = 9
 TELEGRAM_GET_MAX_ATTEMPTS = 3
 TELEGRAM_FILE_MAX_ATTEMPTS = 3
 OUTBOX_MAX_ATTEMPTS = 12
@@ -394,6 +394,48 @@ def init_db() -> None:
             )"""
         )
         add_column_if_missing(conn, "telegram_outbox", "fallback_chat_id", "fallback_chat_id TEXT")
+        add_column_if_missing(conn, "telegram_outbox", "reply_markup_json", "reply_markup_json TEXT")
+
+        # Audio uploads stay pending until the uploader actively chooses how
+        # to use the file. The callback is bound to the originating Telegram user.
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS telegram_upload_pending (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                telegram_user_id TEXT NOT NULL,
+                chat_id TEXT NOT NULL,
+                media_type TEXT NOT NULL DEFAULT 'tg_audio',
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                file_id TEXT NOT NULL,
+                file_unique_id TEXT,
+                file_name TEXT,
+                mime_type TEXT,
+                thumb_file_id TEXT,
+                duration_seconds INTEGER,
+                file_size_bytes INTEGER,
+                source_chat_id TEXT NOT NULL,
+                source_message_id TEXT NOT NULL,
+                source_user_id TEXT NOT NULL,
+                source_username TEXT,
+                source_display_name TEXT,
+                existing_media_id INTEGER,
+                status TEXT NOT NULL DEFAULT 'awaiting_destination',
+                destination_mode TEXT,
+                playlist_options_json TEXT,
+                media_id INTEGER,
+                playlist_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS idx_tg_upload_pending_source
+               ON telegram_upload_pending(source_chat_id, source_message_id)"""
+        )
+        conn.execute(
+            """CREATE INDEX IF NOT EXISTS idx_tg_upload_pending_owner_status
+               ON telegram_upload_pending(telegram_user_id, status, id DESC)"""
+        )
 
         conn.execute(
             """CREATE TABLE IF NOT EXISTS users (
