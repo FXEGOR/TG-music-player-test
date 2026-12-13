@@ -4561,6 +4561,10 @@ def tg_webhook():
         reply_to_uploader("❌ Не удалось сохранить запись в медиатеку. Попробуй ещё раз.")
         return jsonify({"ok": True})
 
+    if not inserted:
+        reply_to_uploader("⏭️ Эта аудиозапись уже есть в твоей личной медиатеке. Новую копию не добавлял.")
+        return jsonify({"ok": True, "duplicate_media": True})
+
     if media_type == "tg_audio":
         _enqueue_catalog_audio_index(media_id)
         # Best-effort path lookup after persistence. Failure leaves a valid Media
@@ -4575,10 +4579,6 @@ def tg_webhook():
                     )
             except sqlite3.Error:
                 logger.exception("Could not cache Telegram file path for media %s", media_id)
-
-    if not inserted:
-        reply_to_uploader("⏭️ Эта аудиозапись уже есть в твоей личной медиатеке. Новую копию не добавлял.")
-        return jsonify({"ok": True, "duplicate_media": True})
 
     icon = "🎬" if media_type == "tg_video" else "🎵"
     if duplicate and duplicate.get("match_type") == "possible":
