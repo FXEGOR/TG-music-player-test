@@ -4468,6 +4468,20 @@ def _finish_telegram_audio_upload(
         pending_data = dict(pending)
 
     existing_media_id = pending_data.get("existing_media_id")
+    # Reuse an exact duplicate only while its owner-scoped source still exists.
+    # Otherwise fall back to the just-uploaded Telegram file and create a fresh row.
+    if existing_media_id:
+        owner_ids_for_check = sorted(expected_legacy_user_ids(str(telegram_user_id)))
+        placeholders_for_check = ",".join("?" for _ in owner_ids_for_check)
+        with db_session() as conn:
+            existing_source = conn.execute(
+                """SELECT id FROM tg_media
+                   WHERE id=? AND media_type='tg_audio' AND user_id IN ({}) LIMIT 1""".format(placeholders_for_check),
+                [int(existing_media_id), *owner_ids_for_check],
+            ).fetchone()
+        if not existing_source:
+            existing_media_id = None
+
     file_path = None
     thumb_file_path = None
     if not existing_media_id:
@@ -4691,6 +4705,9 @@ def _handle_telegram_upload_callback(callback_query: Dict[str, Any]) -> bool:
             return True
 
         if action == "cancel":
+            if pending["status"] not in {"awaiting_destination", "awaiting_playlist"}:
+                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.", show_alert=True)
+                return True
             with db_session() as conn:
                 conn.execute(
                     """UPDATE telegram_upload_pending
@@ -4705,8 +4722,13 @@ def _handle_telegram_upload_callback(callback_query: Dict[str, Any]) -> bool:
             return True
 
         if action == "media":
+            if pending["status"] not in {"awaiting_destination", "awaiting_playlist"}:
+                _telegram_remove_inline_keyboard(chat_id, message_id)
+                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.")
+                return True
             result = _finish_telegram_audio_upload(pending_id, telegram_user_id, "media")
             if result.get("already_completed"):
+                _telegram_remove_inline_keyboard(chat_id, message_id)
                 _telegram_answer_callback(query_id, "Эта загрузка уже обработана.")
                 return True
             _telegram_remove_inline_keyboard(chat_id, message_id)
@@ -4719,6 +4741,10 @@ def _handle_telegram_upload_callback(callback_query: Dict[str, Any]) -> bool:
             return True
 
         if action in {"media_playlist", "playlist_only"}:
+            if pending["status"] not in {"awaiting_destination", "awaiting_playlist"}:
+                _telegram_remove_inline_keyboard(chat_id, message_id)
+                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.", show_alert=True)
+                return True
             with db_session() as conn:
                 conn.execute(
                     """UPDATE telegram_upload_pending
@@ -4759,8 +4785,14 @@ def _handle_telegram_upload_callback(callback_query: Dict[str, Any]) -> bool:
                 _telegram_answer_callback(query_id, "Плейлист не найден. Обнови список.", show_alert=True)
                 return True
             mode = str(pending["destination_mode"] or "")
+            if mode not in {"media_playlist", "playlist_only"}:
+                _telegram_answer_callback(query_id, "Сначала выбери способ загрузки.", show_alert=True)
+                return True
             result = _finish_telegram_audio_upload(pending_id, telegram_user_id, mode, playlist_id)
             _telegram_remove_inline_keyboard(chat_id, message_id)
+            if result.get("already_completed"):
+                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.")
+                return True
             if mode == "playlist_only":
                 destination_text = "только в выбранный плейлист; из раздела «Медиа» он скрыт"
             else:
