@@ -437,6 +437,22 @@ def init_db() -> None:
                ON telegram_upload_pending(telegram_user_id, status, id DESC)"""
         )
 
+        # The three-way Telegram upload chooser is retired. Old pending uploads
+        # are not silently imported; users can resend them to add them to Media.
+        conn.execute(
+            """UPDATE telegram_upload_pending
+               SET status='cancelled', updated_at=?
+               WHERE status IN ('awaiting_destination', 'awaiting_playlist')""",
+            (utc_now(),),
+        )
+        conn.execute(
+            """UPDATE telegram_outbox
+               SET status='failed', last_error='LEGACY_UPLOAD_CHOOSER_DISABLED',
+                   lease_until=NULL
+               WHERE status IN ('pending', 'sending')
+                 AND COALESCE(reply_markup_json, '') LIKE '%fxu|%'"""
+        )
+
         conn.execute(
             """CREATE TABLE IF NOT EXISTS users (
                 user_id TEXT PRIMARY KEY,
@@ -4289,533 +4305,6 @@ def save_vk_token():
 
 
 
-
-def _telegram_answer_callback(callback_query_id: Any, text: str = "", *, show_alert: bool = False) -> None:
-    if not callback_query_id or not BOT_TOKEN:
-        return
-    try:
-        telegram_request(
-            "answerCallbackQuery",
-            http_method="POST",
-            json_body={
-                "callback_query_id": str(callback_query_id),
-                "text": str(text or "")[:180],
-                "show_alert": bool(show_alert),
-            },
-            timeout=(3, 6),
-            max_attempts=1,
-        )
-    except requests.RequestException as exc:
-        logger.warning("Telegram callback acknowledgement failed (%s)", type(exc).__name__)
-
-
-def _telegram_remove_inline_keyboard(chat_id: Any, message_id: Any) -> None:
-    if chat_id is None or message_id is None or not BOT_TOKEN:
-        return
-    try:
-        telegram_request(
-            "editMessageReplyMarkup",
-            http_method="POST",
-            json_body={
-                "chat_id": str(chat_id),
-                "message_id": int(message_id),
-                "reply_markup": {"inline_keyboard": []},
-            },
-            timeout=(3, 6),
-            max_attempts=1,
-        )
-    except (requests.RequestException, TypeError, ValueError):
-        # The choice is already protected by the pending-row state transition.
-        pass
-
-
-def _telegram_upload_destination_markup(pending_id: int) -> Dict[str, Any]:
-    key = int(pending_id)
-    return {
-        "inline_keyboard": [
-            [{"text": "Только в «Медиа»", "callback_data": f"fxu|{key}|media"}],
-            [{"text": "В «Медиа» и плейлист", "callback_data": f"fxu|{key}|media_playlist"}],
-            [{"text": "Только в плейлист", "callback_data": f"fxu|{key}|playlist_only"}],
-            [{"text": "Отмена", "callback_data": f"fxu|{key}|cancel"}],
-        ]
-    }
-
-
-def _telegram_upload_consent_text(title: str) -> str:
-    safe_title = str(title or "Аудио").strip()[:180]
-    return (
-        "🎵 Получен трек: «{}».\n\n"
-        "Выбери, куда добавить личный аудиофайл.\n\n"
-        "Важно: нажимая любой вариант, ты разрешаешь FX сохранить этот файл для выбранного назначения "
-        "и обработать его музыкальные метаданные (название, исполнитель, альбом) для общего каталога FX. "
-        "Другие пользователи смогут найти публичную карточку после проверки. Сам аудиофайл и ссылка на его "
-        "воспроизведение останутся личными и не будут доступны другим пользователям.\n\n"
-        "Отправляй только музыку, которую ты создал или имеешь право передать для такой обработки. "
-        "До выбора файл не добавляется в медиатеку и каталог."
-    ).format(safe_title)
-
-
-def _telegram_upload_playlist_keyboard(pending_id: int, options) -> Dict[str, Any]:
-    rows = []
-    for index, option in enumerate(options):
-        label = str(option.get("name") or "Без названия").strip()[:55]
-        rows.append([{
-            "text": "📂 " + (label or "Без названия"),
-            "callback_data": f"fxu|{int(pending_id)}|pick|{index}",
-        }])
-    rows.append([
-        {"text": "↻ Обновить список", "callback_data": f"fxu|{int(pending_id)}|refresh"},
-        {"text": "Отмена", "callback_data": f"fxu|{int(pending_id)}|cancel"},
-    ])
-    return {"inline_keyboard": rows}
-
-
-def _send_telegram_upload_playlist_picker(pending_id: int, telegram_user_id: str) -> None:
-    """Load playlist names from the user's latest cloud backup and send a picker."""
-    options = []
-    backup_missing = False
-    try:
-        with db_session() as conn:
-            pending = conn.execute(
-                """SELECT chat_id, status FROM telegram_upload_pending
-                   WHERE id=? AND telegram_user_id=?""",
-                (int(pending_id), str(telegram_user_id)),
-            ).fetchone()
-            if not pending or pending["status"] != "awaiting_playlist":
-                return
-            backup = _backup_row_for_user(conn, str(telegram_user_id))
-            if not backup:
-                backup_missing = True
-            else:
-                try:
-                    parsed = json.loads(backup["data"])
-                except (TypeError, ValueError):
-                    parsed = {}
-                playlists = parsed.get("playlists", []) if isinstance(parsed, dict) else []
-                for playlist in playlists if isinstance(playlists, list) else []:
-                    if not isinstance(playlist, dict):
-                        continue
-                    playlist_id = playlist.get("id")
-                    if playlist_id is None or not str(playlist_id).strip():
-                        continue
-                    options.append({
-                        "id": str(playlist_id),
-                        "name": str(playlist.get("name") or "Без названия")[:120],
-                    })
-            options = options[:60]
-            conn.execute(
-                """UPDATE telegram_upload_pending
-                   SET playlist_options_json=?, updated_at=?
-                   WHERE id=? AND telegram_user_id=? AND status='awaiting_playlist'""",
-                (json.dumps(options, ensure_ascii=False), utc_now(), int(pending_id), str(telegram_user_id)),
-            )
-            chat_id = pending["chat_id"]
-    except sqlite3.Error:
-        logger.exception("Could not load playlists for Telegram upload %s", pending_id)
-        return
-
-    if backup_missing:
-        message = (
-            "Пока не вижу синхронизированные плейлисты. Открой FX через Telegram, дождись облачной "
-            "синхронизации, а затем нажми «Обновить список»."
-        )
-    elif not options:
-        message = (
-            "У тебя пока нет сохранённых плейлистов. Создай плейлист в разделе «Медиа» приложения FX, "
-            "дождись синхронизации и нажми «Обновить список»."
-        )
-    else:
-        message = "Выбери плейлист для трека. Файл будет добавлен в него, а режим «только в плейлист» скроет трек из раздела «Медиа»."
-        if len(options) >= 60:
-            message += "\nПоказываю первые 60 плейлистов."
-    send_tg_msg(
-        chat_id,
-        message,
-        reply_markup=_telegram_upload_playlist_keyboard(pending_id, options),
-    )
-
-
-def _finish_telegram_audio_upload(
-    pending_id: int,
-    telegram_user_id: str,
-    destination_mode: str,
-    playlist_id: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Persist the chosen personal destination, then queue global metadata indexing."""
-    if destination_mode not in {"media", "media_playlist", "playlist_only"}:
-        raise ValueError("Неизвестный вариант загрузки")
-
-    # Read the pending upload before making any Telegram network calls.
-    with db_session() as conn:
-        pending = conn.execute(
-            """SELECT * FROM telegram_upload_pending
-               WHERE id=? AND telegram_user_id=?""",
-            (int(pending_id), str(telegram_user_id)),
-        ).fetchone()
-        if not pending:
-            raise ValueError("Загрузка не найдена или уже недоступна")
-        if pending["status"] == "completed":
-            return {
-                "media_id": pending["media_id"],
-                "playlist_id": pending["playlist_id"],
-                "already_completed": True,
-                "inserted": False,
-            }
-        if pending["status"] not in {"awaiting_destination", "awaiting_playlist"}:
-            raise ValueError("Эта загрузка уже отменена")
-        if destination_mode in {"media_playlist", "playlist_only"} and not playlist_id:
-            raise ValueError("Не выбран плейлист")
-        pending_data = dict(pending)
-
-    existing_media_id = pending_data.get("existing_media_id")
-    # Reuse an exact duplicate only while its owner-scoped source still exists.
-    # Otherwise fall back to the just-uploaded Telegram file and create a fresh row.
-    if existing_media_id:
-        owner_ids_for_check = sorted(expected_legacy_user_ids(str(telegram_user_id)))
-        placeholders_for_check = ",".join("?" for _ in owner_ids_for_check)
-        with db_session() as conn:
-            existing_source = conn.execute(
-                """SELECT id FROM tg_media
-                   WHERE id=? AND media_type='tg_audio' AND user_id IN ({}) LIMIT 1""".format(placeholders_for_check),
-                [int(existing_media_id), *owner_ids_for_check],
-            ).fetchone()
-        if not existing_source:
-            existing_media_id = None
-
-    file_path = None
-    thumb_file_path = None
-    if not existing_media_id:
-        file_path = fetch_tg_file_path(str(pending_data.get("file_id") or ""), attempts=2)
-        if not file_path:
-            raise RuntimeError("Telegram пока не отдал путь к файлу. Нажми кнопку ещё раз.")
-        thumb_file_id = str(pending_data.get("thumb_file_id") or "").strip()
-        thumb_file_path = fetch_tg_file_path(thumb_file_id, attempts=1) if thumb_file_id else None
-
-    user_id = str(telegram_user_id)
-    owner_ids = sorted(expected_legacy_user_ids(user_id))
-    hidden = 1 if destination_mode == "playlist_only" else 0
-    inserted = False
-
-    with db_session() as conn:
-        pending = conn.execute(
-            """SELECT * FROM telegram_upload_pending
-               WHERE id=? AND telegram_user_id=?""",
-            (int(pending_id), user_id),
-        ).fetchone()
-        if not pending:
-            raise ValueError("Загрузка не найдена")
-        if pending["status"] == "completed":
-            return {
-                "media_id": pending["media_id"],
-                "playlist_id": pending["playlist_id"],
-                "already_completed": True,
-                "inserted": False,
-            }
-        if pending["status"] not in {"awaiting_destination", "awaiting_playlist"}:
-            raise ValueError("Эта загрузка уже отменена")
-
-        media = None
-        if existing_media_id:
-            placeholders = ",".join("?" for _ in owner_ids)
-            media = conn.execute(
-                """SELECT id, title, artist, duration_seconds
-                   FROM tg_media
-                   WHERE id=? AND media_type='tg_audio' AND user_id IN ({}) LIMIT 1""".format(placeholders),
-                [int(existing_media_id), *owner_ids],
-            ).fetchone()
-
-        if not media:
-            cursor = conn.execute(
-                """INSERT OR IGNORE INTO tg_media
-                   (user_id, media_type, title, artist, file_id, file_path,
-                    thumb_file_id, thumb_file_path, created_at,
-                    file_unique_id, file_name, mime_type, duration_seconds, file_size_bytes,
-                    source_chat_id, source_chat_type, source_chat_title, source_message_id,
-                    source_user_id, source_username, source_display_name, telegram_update_id,
-                    library_hidden)
-                   VALUES (?, 'tg_audio', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'private',
-                           NULL, ?, ?, ?, ?, NULL, ?)""",
-                (
-                    user_id,
-                    pending["title"],
-                    pending["artist"],
-                    pending["file_id"],
-                    file_path,
-                    pending["thumb_file_id"],
-                    thumb_file_path,
-                    utc_now(),
-                    pending["file_unique_id"],
-                    pending["file_name"],
-                    pending["mime_type"],
-                    pending["duration_seconds"],
-                    pending["file_size_bytes"],
-                    pending["source_chat_id"],
-                    pending["source_message_id"],
-                    pending["source_user_id"],
-                    pending["source_username"],
-                    pending["source_display_name"],
-                    hidden,
-                ),
-            )
-            inserted = cursor.rowcount == 1
-            if inserted:
-                media_id = int(cursor.lastrowid)
-            else:
-                placeholders = ",".join("?" for _ in owner_ids)
-                existing = conn.execute(
-                    """SELECT id FROM tg_media
-                       WHERE user_id IN ({}) AND media_type='tg_audio'
-                         AND (
-                            (file_unique_id IS NOT NULL AND file_unique_id=? AND ?<>'')
-                            OR (source_chat_id=? AND source_message_id=?)
-                         )
-                       ORDER BY id DESC LIMIT 1""".format(placeholders),
-                    [*owner_ids, pending["file_unique_id"], pending["file_unique_id"],
-                     pending["source_chat_id"], pending["source_message_id"]],
-                ).fetchone()
-                if not existing:
-                    raise RuntimeError("Не удалось сохранить аудиозапись")
-                media_id = int(existing["id"])
-            placeholders = ",".join("?" for _ in owner_ids)
-            media = conn.execute(
-                """SELECT id, title, artist, duration_seconds
-                   FROM tg_media WHERE id=? AND user_id IN ({}) LIMIT 1""".format(placeholders),
-                [media_id, *owner_ids],
-            ).fetchone()
-        else:
-            media_id = int(media["id"])
-
-        if not media:
-            raise RuntimeError("Сохранённый трек не найден в личной медиатеке")
-        conn.execute(
-            "UPDATE tg_media SET library_hidden=? WHERE id=? AND user_id IN ({})".format(
-                ",".join("?" for _ in owner_ids)
-            ),
-            [hidden, media_id, *owner_ids],
-        )
-
-        if destination_mode in {"media_playlist", "playlist_only"}:
-            backup = _backup_row_for_user(conn, user_id)
-            if not backup:
-                raise ValueError("Не удалось найти облачную копию плейлистов. Открой FX и синхронизируй данные.")
-            try:
-                backup_data = json.loads(backup["data"])
-            except (TypeError, ValueError):
-                raise ValueError("Облачная копия плейлистов повреждена. Сначала синхронизируй FX.")
-            if not isinstance(backup_data, dict) or not isinstance(backup_data.get("playlists"), list):
-                raise ValueError("В облаке пока нет плейлистов. Создай плейлист в FX и попробуй снова.")
-            playlist = next(
-                (item for item in backup_data["playlists"]
-                 if isinstance(item, dict) and str(item.get("id")) == str(playlist_id)),
-                None,
-            )
-            if not playlist:
-                raise ValueError("Этот плейлист больше не найден. Обнови список и выбери другой.")
-            if not isinstance(playlist.get("tracks"), list):
-                playlist["tracks"] = []
-            already_in_playlist = any(
-                isinstance(item, dict)
-                and str(item.get("id")) == str(media_id)
-                and str(item.get("type") or "tg_audio") == "tg_audio"
-                for item in playlist["tracks"]
-            )
-            if not already_in_playlist:
-                playlist["tracks"].append({
-                    "id": media_id,
-                    "incomingMediaId": None,
-                    "catalogTrackId": None,
-                    "sourceLabel": "Telegram",
-                    "title": str(media["title"] or pending["title"]),
-                    "artist": str(media["artist"] or pending["artist"]),
-                    "url": None,
-                    "cover": "",
-                    "cover_small": "",
-                    "cover_large": None,
-                    "cover_source": "",
-                    "type": "tg_audio",
-                    "file_id": None,
-                    "duration": media["duration_seconds"],
-                })
-            playlist["updatedAt"] = int(time.time() * 1000)
-            backup_text = json.dumps(backup_data, ensure_ascii=False, separators=(",", ":"))
-            conn.execute(
-                "UPDATE backups SET data=?, updated_at=? WHERE user_id=?",
-                (backup_text, utc_now(), backup["user_id"]),
-            )
-
-        conn.execute(
-            """UPDATE telegram_upload_pending
-               SET status='completed', destination_mode=?, media_id=?, playlist_id=?, updated_at=?
-               WHERE id=? AND telegram_user_id=?""",
-            (
-                destination_mode,
-                media_id,
-                str(playlist_id) if playlist_id is not None else None,
-                utc_now(),
-                int(pending_id),
-                user_id,
-            ),
-        )
-
-    # Queue the metadata for the shared catalog regardless of the personal
-    # destination. The source audio itself remains owner-scoped in tg_media.
-    _enqueue_catalog_audio_index(media_id)
-    return {
-        "media_id": media_id,
-        "playlist_id": str(playlist_id) if playlist_id is not None else None,
-        "inserted": inserted,
-        "already_completed": False,
-        "destination_mode": destination_mode,
-    }
-
-
-def _handle_telegram_upload_callback(callback_query: Dict[str, Any]) -> bool:
-    data = str(callback_query.get("data") or "")
-    if not data.startswith("fxu|"):
-        return False
-
-    query_id = callback_query.get("id")
-    sender = callback_query.get("from") or {}
-    telegram_user_id = str(sender.get("id") or "")
-    message = callback_query.get("message") or {}
-    chat = message.get("chat") or {}
-    chat_id = str(chat.get("id") or "")
-    message_id = message.get("message_id")
-
-    if str(chat.get("type") or "").casefold() != "private" or not telegram_user_id:
-        _telegram_answer_callback(query_id, "Открой личный чат с ботом.", show_alert=True)
-        return True
-
-    parts = data.split("|")
-    if len(parts) < 3 or not parts[1].isdigit():
-        _telegram_answer_callback(query_id, "Кнопка устарела. Отправь трек ещё раз.", show_alert=True)
-        return True
-    pending_id = int(parts[1])
-    action = parts[2]
-
-    try:
-        with db_session() as conn:
-            pending = conn.execute(
-                """SELECT * FROM telegram_upload_pending
-                   WHERE id=? AND telegram_user_id=? AND chat_id=?""",
-                (pending_id, telegram_user_id, chat_id),
-            ).fetchone()
-        if not pending:
-            _telegram_answer_callback(query_id, "Эта загрузка не принадлежит твоему аккаунту или уже удалена.", show_alert=True)
-            return True
-
-        if action == "cancel":
-            if pending["status"] not in {"awaiting_destination", "awaiting_playlist"}:
-                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.", show_alert=True)
-                return True
-            with db_session() as conn:
-                conn.execute(
-                    """UPDATE telegram_upload_pending
-                       SET status='cancelled', updated_at=?
-                       WHERE id=? AND telegram_user_id=?
-                         AND status IN ('awaiting_destination','awaiting_playlist')""",
-                    (utc_now(), pending_id, telegram_user_id),
-                )
-            _telegram_remove_inline_keyboard(chat_id, message_id)
-            send_tg_msg(chat_id, "Загрузка отменена. Трек не добавлен в «Медиа», плейлист или каталог FX.")
-            _telegram_answer_callback(query_id, "Отменено")
-            return True
-
-        if action == "media":
-            if pending["status"] not in {"awaiting_destination", "awaiting_playlist"}:
-                _telegram_remove_inline_keyboard(chat_id, message_id)
-                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.")
-                return True
-            result = _finish_telegram_audio_upload(pending_id, telegram_user_id, "media")
-            if result.get("already_completed"):
-                _telegram_remove_inline_keyboard(chat_id, message_id)
-                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.")
-                return True
-            _telegram_remove_inline_keyboard(chat_id, message_id)
-            send_tg_msg(
-                chat_id,
-                "✅ Трек добавлен в «Медиа» и поставлен в очередь общего каталога FX. "
-                "Публичная карточка появится после проверки метаданных."
-            )
-            _telegram_answer_callback(query_id, "Добавлено в «Медиа»")
-            return True
-
-        if action in {"media_playlist", "playlist_only"}:
-            if pending["status"] not in {"awaiting_destination", "awaiting_playlist"}:
-                _telegram_remove_inline_keyboard(chat_id, message_id)
-                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.", show_alert=True)
-                return True
-            with db_session() as conn:
-                conn.execute(
-                    """UPDATE telegram_upload_pending
-                       SET status='awaiting_playlist', destination_mode=?, updated_at=?
-                       WHERE id=? AND telegram_user_id=?
-                         AND status IN ('awaiting_destination','awaiting_playlist')""",
-                    (action, utc_now(), pending_id, telegram_user_id),
-                )
-            _telegram_remove_inline_keyboard(chat_id, message_id)
-            _send_telegram_upload_playlist_picker(pending_id, telegram_user_id)
-            _telegram_answer_callback(query_id, "Выбери плейлист")
-            return True
-
-        if action == "refresh":
-            if pending["status"] != "awaiting_playlist":
-                _telegram_answer_callback(query_id, "Сначала выбери способ загрузки.", show_alert=True)
-                return True
-            _telegram_remove_inline_keyboard(chat_id, message_id)
-            _send_telegram_upload_playlist_picker(pending_id, telegram_user_id)
-            _telegram_answer_callback(query_id, "Список обновлён")
-            return True
-
-        if action == "pick" and len(parts) == 4 and parts[3].isdigit():
-            if pending["status"] != "awaiting_playlist":
-                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.", show_alert=True)
-                return True
-            try:
-                options = json.loads(pending["playlist_options_json"] or "[]")
-            except (TypeError, ValueError):
-                options = []
-            index = int(parts[3])
-            if not isinstance(options, list) or index < 0 or index >= len(options):
-                _telegram_answer_callback(query_id, "Список плейлистов устарел. Нажми «Обновить список».", show_alert=True)
-                return True
-            option = options[index] if isinstance(options[index], dict) else {}
-            playlist_id = str(option.get("id") or "")
-            if not playlist_id:
-                _telegram_answer_callback(query_id, "Плейлист не найден. Обнови список.", show_alert=True)
-                return True
-            mode = str(pending["destination_mode"] or "")
-            if mode not in {"media_playlist", "playlist_only"}:
-                _telegram_answer_callback(query_id, "Сначала выбери способ загрузки.", show_alert=True)
-                return True
-            result = _finish_telegram_audio_upload(pending_id, telegram_user_id, mode, playlist_id)
-            _telegram_remove_inline_keyboard(chat_id, message_id)
-            if result.get("already_completed"):
-                _telegram_answer_callback(query_id, "Эта загрузка уже обработана.")
-                return True
-            if mode == "playlist_only":
-                destination_text = "только в выбранный плейлист; из раздела «Медиа» он скрыт"
-            else:
-                destination_text = "в «Медиа» и выбранный плейлист"
-            send_tg_msg(
-                chat_id,
-                "✅ Трек добавлен {}. Он также поставлен в очередь общего каталога FX; публичная карточка "
-                "появится после проверки метаданных.".format(destination_text)
-            )
-            _telegram_answer_callback(query_id, "Трек добавлен")
-            return True
-
-        _telegram_answer_callback(query_id, "Неизвестное действие.", show_alert=True)
-        return True
-    except (ValueError, RuntimeError) as exc:
-        _telegram_answer_callback(query_id, str(exc), show_alert=True)
-        return True
-    except sqlite3.Error:
-        logger.exception("Telegram upload callback failed for pending upload %s", pending_id)
-        _telegram_answer_callback(query_id, "Не удалось обработать выбор. Попробуй ещё раз.", show_alert=True)
-        return True
-
-
 @app.route("/tg_webhook", methods=["POST"])
 def tg_webhook():
     if TELEGRAM_WEBHOOK_SECRET:
@@ -4828,7 +4317,23 @@ def tg_webhook():
     update = request.get_json(silent=True) or {}
     callback_query = update.get("callback_query")
     if callback_query:
-        _handle_telegram_upload_callback(callback_query)
+        callback_data = str(callback_query.get("data") or "")
+        callback_id = callback_query.get("id")
+        if callback_data.startswith("fxu|") and callback_id and BOT_TOKEN:
+            try:
+                telegram_request(
+                    "answerCallbackQuery",
+                    http_method="POST",
+                    json_body={
+                        "callback_query_id": str(callback_id),
+                        "text": "Выбор отключён. Отправь трек ещё раз — он сразу добавится в «Медиа».",
+                        "show_alert": True,
+                    },
+                    timeout=(3, 6),
+                    max_attempts=1,
+                )
+            except requests.RequestException:
+                logger.warning("Legacy upload callback acknowledgement failed")
         return jsonify({"ok": True})
 
     # Process only files that a person sends directly to the bot in a private
@@ -4854,13 +4359,12 @@ def tg_webhook():
         sender_id=source_user_id,
     )
 
-    def reply_to_uploader(message_text: str, reply_markup=None) -> None:
+    def reply_to_uploader(message_text: str) -> None:
         if reply_target is not None:
             send_tg_msg(
                 reply_target,
                 message_text,
                 fallback_chat_id=reply_fallback,
-                reply_markup=reply_markup,
             )
 
     try:
@@ -4874,22 +4378,19 @@ def tg_webhook():
         command = text_message.split(maxsplit=1)[0].split("@", 1)[0]
         if command in {"/start", "/help"}:
             reply_to_uploader(
-                "👋 Бот FX на связи! Отправляй аудио в этот личный чат.\n\n"
-                "Перед сохранением я предложу выбрать: только «Медиа», «Медиа» + плейлист "
-                "или только плейлист. При выборе FX обработает музыкальные теги и поставит "
-                "метаданные в очередь общего каталога. Публичная карточка появится после проверки; "
-                "сам аудиофайл и ссылка воспроизведения останутся личными.\n\n"
-                "Отправляй только файлы, которыми имеешь право делиться. "
+                "👋 Бот FX на связи! Отправляй аудио в этот личный чат — оно сразу добавится "
+                "в твою личную медиатеку «Медиа».\n\n"
+                "Музыкальные теги будут поставлены в очередь обработки общего каталога FX. "
+                "Добавить трек в плейлист можно уже внутри приложения.\n\n"
+                "Аудиофайл и ссылка на воспроизведение останутся личными. "
+                "Отправляй только файлы, которые имеешь право передать для обработки. "
                 "Загрузка из групп и каналов не поддерживается."
             )
         elif command == "/cancel":
-            with db_session() as conn:
-                conn.execute(
-                    """UPDATE telegram_upload_pending SET status='cancelled', updated_at=?
-                       WHERE telegram_user_id=? AND status IN ('awaiting_destination','awaiting_playlist')""",
-                    (utc_now(), owner_user_id),
-                )
-            reply_to_uploader("Ожидающие загрузки отменены. Уже сохранённые треки не затронуты.")
+            reply_to_uploader(
+                "Выбор назначения отключён: новые аудиофайлы сразу добавляются в «Медиа». "
+                "Ненужный трек можно удалить в приложении."
+            )
         return jsonify({"ok": True})
 
     media_type = None
@@ -4978,12 +4479,6 @@ def tg_webhook():
             else:
                 duplicate_message = None
 
-            duplicate_pending = conn.execute(
-                """SELECT * FROM telegram_upload_pending
-                   WHERE source_chat_id=? AND source_message_id=? LIMIT 1""",
-                (str(chat_id), str(msg.get("message_id") or "")),
-            ).fetchone() if media_type == "tg_audio" and msg.get("message_id") else None
-
             duplicate = find_user_media_duplicate(
                 conn,
                 user_id=owner_user_id,
@@ -5003,91 +4498,6 @@ def tg_webhook():
     if duplicate_message:
         return jsonify({"ok": True, "duplicate_update": True})
 
-    if media_type == "tg_audio":
-        if duplicate_pending:
-            pending_id = int(duplicate_pending["id"])
-            status = str(duplicate_pending["status"] or "")
-            if status in {"awaiting_destination", "awaiting_playlist"}:
-                if status == "awaiting_destination":
-                    reply_to_uploader(
-                        _telegram_upload_consent_text(duplicate_pending["title"]),
-                        _telegram_upload_destination_markup(pending_id),
-                    )
-                else:
-                    _send_telegram_upload_playlist_picker(pending_id, owner_user_id)
-            return jsonify({"ok": True, "duplicate_pending": True})
-
-        media_thumb = media_obj.get("thumbnail") or media_obj.get("thumb") or {}
-        thumb_file_id = media_thumb.get("file_id")
-        existing_media_id = (
-            int(duplicate.get("media_id"))
-            if duplicate and duplicate.get("match_type") == "exact" and duplicate.get("media_id")
-            else None
-        )
-        try:
-            with db_session() as conn:
-                cursor = conn.execute(
-                    """INSERT INTO telegram_upload_pending
-                       (telegram_user_id, chat_id, media_type, title, artist, file_id,
-                        file_unique_id, file_name, mime_type, thumb_file_id,
-                        duration_seconds, file_size_bytes, source_chat_id, source_message_id,
-                        source_user_id, source_username, source_display_name, existing_media_id,
-                        status, created_at, updated_at)
-                       VALUES (?, ?, 'tg_audio', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                               'awaiting_destination', ?, ?)""",
-                    (
-                        owner_user_id,
-                        str(chat_id),
-                        title,
-                        artist,
-                        file_id,
-                        file_unique_id or None,
-                        file_name or None,
-                        mime_type or None,
-                        str(thumb_file_id) if thumb_file_id else None,
-                        duration_seconds,
-                        file_size_bytes or None,
-                        str(chat_id),
-                        str(msg.get("message_id") or ""),
-                        owner_user_id,
-                        source_username,
-                        source_display_name,
-                        existing_media_id,
-                        utc_now(),
-                        utc_now(),
-                    ),
-                )
-                pending_id = int(cursor.lastrowid)
-                if duplicate and duplicate.get("match_type") == "possible":
-                    logger.info(
-                        "Possible duplicate upload for Telegram user %s (existing media %s)",
-                        owner_user_id, duplicate.get("media_id"),
-                    )
-        except sqlite3.IntegrityError:
-            # Telegram may redeliver the same update concurrently.
-            with db_session() as conn:
-                pending = conn.execute(
-                    """SELECT id, status, title FROM telegram_upload_pending
-                       WHERE source_chat_id=? AND source_message_id=? LIMIT 1""",
-                    (str(chat_id), str(msg.get("message_id") or "")),
-                ).fetchone()
-            if pending and pending["status"] == "awaiting_destination":
-                reply_to_uploader(
-                    _telegram_upload_consent_text(pending["title"]),
-                    _telegram_upload_destination_markup(int(pending["id"])),
-                )
-            return jsonify({"ok": True, "duplicate_pending": True})
-        except sqlite3.Error:
-            logger.exception("Could not save pending Telegram audio upload")
-            reply_to_uploader("❌ Не удалось подготовить загрузку. Попробуй отправить файл ещё раз.")
-            return jsonify({"ok": True})
-
-        reply_to_uploader(
-            _telegram_upload_consent_text(title),
-            _telegram_upload_destination_markup(pending_id),
-        )
-        return jsonify({"ok": True, "upload_pending": True})
-
     if duplicate and duplicate.get("match_type") == "exact":
         reply_to_uploader(
             "⏭️ Этот файл уже есть в твоей личной медиатеке: «{}» (ID {}).".format(
@@ -5099,8 +4509,15 @@ def tg_webhook():
 
     media_thumb = media_obj.get("thumbnail") or media_obj.get("thumb") or {}
     thumb_file_id = media_thumb.get("file_id")
-    thumb_file_path = fetch_tg_file_path(thumb_file_id, attempts=1) if thumb_file_id else None
-    file_path = fetch_tg_file_path(file_id, attempts=1)
+    # Audio rows are saved first with Telegram file_id. File paths and thumbnails
+    # are optional and resolved lazily, so a temporary Bot API proxy failure
+    # cannot prevent the upload from appearing in the user's Media library.
+    if media_type == "tg_audio":
+        thumb_file_path = None
+        file_path = None
+    else:
+        thumb_file_path = fetch_tg_file_path(thumb_file_id, attempts=1) if thumb_file_id else None
+        file_path = fetch_tg_file_path(file_id, attempts=1)
 
     try:
         with db_session() as conn:
@@ -5144,12 +4561,24 @@ def tg_webhook():
         reply_to_uploader("❌ Не удалось сохранить запись в медиатеку. Попробуй ещё раз.")
         return jsonify({"ok": True})
 
-    if media_type == "tg_audio":
-        _enqueue_catalog_audio_index(media_id)
-
     if not inserted:
         reply_to_uploader("⏭️ Эта аудиозапись уже есть в твоей личной медиатеке. Новую копию не добавлял.")
         return jsonify({"ok": True, "duplicate_media": True})
+
+    if media_type == "tg_audio":
+        _enqueue_catalog_audio_index(media_id)
+        # Best-effort path lookup after persistence. Failure leaves a valid Media
+        # row; playback can resolve the path lazily when Telegram is reachable.
+        resolved_file_path = fetch_tg_file_path(file_id, attempts=1)
+        if resolved_file_path:
+            try:
+                with db_session() as conn:
+                    conn.execute(
+                        "UPDATE tg_media SET file_path=? WHERE id=? AND user_id=?",
+                        (resolved_file_path, media_id, owner_user_id),
+                    )
+            except sqlite3.Error:
+                logger.exception("Could not cache Telegram file path for media %s", media_id)
 
     icon = "🎬" if media_type == "tg_video" else "🎵"
     if duplicate and duplicate.get("match_type") == "possible":
