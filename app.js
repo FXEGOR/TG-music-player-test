@@ -682,35 +682,64 @@ function restoreLocalQueuePlayerUI() {
 }
 
 function refreshQueuedTelegramLinks() {
-    if (!tgMediaTracks || !tgMediaTracks.length) return;
+    var telegramSources = (Array.isArray(tgMediaTracks) ? tgMediaTracks : [])
+        .concat(Array.isArray(tgPlaylistMediaTracks) ? tgPlaylistMediaTracks : []);
+    if (!telegramSources.length) return;
+
     var byId = {};
-    tgMediaTracks.forEach(function(track) { if (track.id !== undefined) byId[String(track.id)] = track; });
-    queueSlots.forEach(function(q) {
-        q.tracks.forEach(function(track, index) {
-            var fresh = track.id !== undefined ? byId[String(track.id)] : null;
-            if (!fresh && (track.type === 'tg_audio' || track.type === 'tg_video')) {
-                fresh = tgMediaTracks.find(function(candidate) {
-                    return cleanName(candidate.title).toLowerCase() === cleanName(track.title).toLowerCase() &&
-                        String(candidate.artist || '').toLowerCase() === String(track.artist || '').toLowerCase();
-                }) || null;
-            }
-            if (fresh) {
-                q.tracks[index] = Object.assign({}, track, {
-                    id: fresh.id,
-                    title: fresh.title || track.title,
-                    artist: fresh.artist || track.artist,
-                    file_id: fresh.file_id,
-                    url: fresh.url,
-                    cover: fresh.cover,
-                    cover_small: fresh.cover_small,
-                    cover_large: fresh.cover_large || track.cover_large || fresh.cover || null,
-                    cover_source: fresh.cover_source || track.cover_source || '',
-                    duration: fresh.duration || track.duration || null,
-                    catalogTrackId: fresh.catalogTrackId || track.catalogTrackId || null
-                });
+    telegramSources.forEach(function(track) {
+        if (track && track.id !== undefined && track.id !== null) byId[String(track.id)] = track;
+    });
+    function findFresh(track) {
+        var fresh = track && track.id !== undefined && track.id !== null
+            ? byId[String(track.id)] : null;
+        if (!fresh && track && (track.type === 'tg_audio' || track.type === 'tg_video')) {
+            fresh = telegramSources.find(function(candidate) {
+                return cleanName(candidate.title).toLowerCase() === cleanName(track.title).toLowerCase() &&
+                    String(candidate.artist || '').toLowerCase() === String(track.artist || '').toLowerCase();
+            }) || null;
+        }
+        return fresh;
+    }
+    function mergeFreshTrack(track, fresh) {
+        return Object.assign({}, track, {
+            id: fresh.id,
+            title: fresh.title || track.title,
+            artist: fresh.artist || track.artist,
+            file_id: fresh.file_id || track.file_id,
+            url: fresh.url || track.url,
+            cover: fresh.cover || track.cover,
+            cover_small: fresh.cover_small || track.cover_small || fresh.cover || null,
+            cover_large: fresh.cover_large || track.cover_large || fresh.cover || null,
+            cover_source: fresh.cover_source || track.cover_source || '',
+            duration: fresh.duration || track.duration || null,
+            catalogTrackId: fresh.catalogTrackId || track.catalogTrackId || null
+        });
+    }
+
+    var playlistsChanged = false;
+    (Array.isArray(userPlaylists) ? userPlaylists : []).forEach(function(playlist) {
+        if (!Array.isArray(playlist.tracks)) return;
+        playlist.tracks.forEach(function(track, index) {
+            var fresh = findFresh(track);
+            if (!fresh) return;
+            var updated = mergeFreshTrack(track, fresh);
+            if (updated.url !== track.url || updated.title !== track.title ||
+                updated.artist !== track.artist || updated.cover !== track.cover) {
+                playlist.tracks[index] = updated;
+                playlistsChanged = true;
             }
         });
     });
+
+    queueSlots.forEach(function(q) {
+        q.tracks.forEach(function(track, index) {
+            var fresh = findFresh(track);
+            if (fresh) q.tracks[index] = mergeFreshTrack(track, fresh);
+        });
+    });
+
+    if (playlistsChanged) persistPlaylistsLocal();
     syncActiveQueueAliases();
     persistDualQueues();
 }
@@ -888,6 +917,7 @@ function cleanName(name) {
 }
 
 function refreshViewsAfterDeviceRestore() {
+    refreshQueuedTelegramLinks();
     tracks = tgMediaTracks.concat(myMusic, savedTracks);
     if (activeTab === 'home') { loadHomeFollowedArtists(true); loadHomeYouTubeVideos(true); }
     if (activeTab === 'notes') renderNotesList();
@@ -7660,7 +7690,27 @@ function setMiniClose(show) {
 }
 
 var tgMediaTracks = [];
+var tgPlaylistMediaTracks = [];
 var tgCoverCache = JSON.parse(localStorage.getItem('fx_tg_covers') || '{}');
+function mapTelegramMediaItem(it) {
+    return {
+        id: it.id,
+        type: it.type,
+        title: it.title,
+        artist: it.artist,
+        duration: Number(it.duration || it.duration_seconds) || null,
+        pl: 'all',
+        url: it.stream_url,
+        file_id: it.file_id || null,
+        cover: it.cover_small || it.cover || defaultCover,
+        cover_small: it.cover_small || it.cover || defaultCover,
+        cover_large: it.cover_large || null,
+        cover_source: it.cover_source || '',
+        catalogTrackId: it.catalog_track_public_id || null,
+        catalogArtistPublicId: it.catalog_artist_public_id || null,
+        catalogReleasePublicId: it.catalog_release_public_id || null
+    };
+}
 function loadTgMedia(forceRefresh) {
     var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
     var uid = (webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user)
@@ -7679,24 +7729,9 @@ function loadTgMedia(forceRefresh) {
         })
         .then(function(res) {
             if (res.status === 'ok' && res.items) {
-                tgMediaTracks = res.items.map(function(it) {
-                    return {
-                        id: it.id,
-                        type: it.type,
-                        title: it.title,
-                        artist: it.artist,
-                        duration: Number(it.duration || it.duration_seconds) || null,
-                        pl: 'all',
-                        url: it.stream_url,
-                        cover: it.cover_small || it.cover || defaultCover,
-                        cover_small: it.cover_small || it.cover || defaultCover,
-                        cover_large: it.cover_large || null,
-                        cover_source: it.cover_source || '',
-                        catalogTrackId: it.catalog_track_public_id || null,
-                        catalogArtistPublicId: it.catalog_artist_public_id || null,
-                        catalogReleasePublicId: it.catalog_release_public_id || null
-                    };
-                });
+                tgMediaTracks = res.items.map(mapTelegramMediaItem);
+                tgPlaylistMediaTracks = Array.isArray(res.playlist_items)
+                    ? res.playlist_items.map(mapTelegramMediaItem) : [];
                 tgMediaLastLoadedAt = Date.now();
                 refreshQueuedTelegramLinks();
                 restoreLocalQueuePlayerUI();
@@ -8100,6 +8135,16 @@ setTimeout(function() {
     handleSwipe('queue-modal', null, closeQueue); // На очереди свайп вправо закрывает её
 }, 1000);
 
+function isTrackInAnyPersonalPlaylist(track) {
+    var key = trackIdentity(track);
+    if (!key) return false;
+    return (Array.isArray(userPlaylists) ? userPlaylists : []).some(function(playlist) {
+        return Array.isArray(playlist.tracks) && playlist.tracks.some(function(item) {
+            return trackIdentity(item) === key;
+        });
+    });
+}
+
 // Remove one exact item from the user's library. Telegram duplicates are
 // identified by their database row ID, not by title/artist.
 function deleteTelegramMediaOnServer(track) {
@@ -8116,6 +8161,29 @@ function deleteTelegramMediaOnServer(track) {
     var base = (SYNC_URL || 'https://cute1world.pythonanywhere.com').replace(/\/$/, '');
     return fetch(base + '/api/tg_media/' + encodeURIComponent(uid) + '/' + encodeURIComponent(track.id), {
         method: 'DELETE',
+        headers: telegramAuthHeaders()
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(data) {
+            if (!response.ok) throw new Error(data.message || ('HTTP ' + response.status));
+            return data;
+        });
+    });
+}
+
+function hideTelegramMediaFromLibraryOnServer(track) {
+    if (!track || (track.type !== 'tg_audio' && track.type !== 'tg_video')) return Promise.resolve();
+    if (track.id === undefined || track.id === null) {
+        return Promise.reject(new Error('У записи Telegram нет ID. Обнови медиатеку и попробуй ещё раз.'));
+    }
+    var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
+    var uid = webApp && webApp.initDataUnsafe && webApp.initDataUnsafe.user
+        ? webApp.initDataUnsafe.user.id : null;
+    if (!uid || !webApp.initData) {
+        return Promise.reject(new Error('Открой FX через Telegram, чтобы убрать файл из медиатеки.'));
+    }
+    var base = (SYNC_URL || 'https://cute1world.pythonanywhere.com').replace(/\/$/, '');
+    return fetch(base + '/api/tg_media/' + encodeURIComponent(uid) + '/' + encodeURIComponent(track.id) + '/hide', {
+        method: 'POST',
         headers: telegramAuthHeaders()
     }).then(function(response) {
         return response.json().catch(function() { return {}; }).then(function(data) {
@@ -8152,15 +8220,8 @@ function removeTrackFromLibraryLocal(track) {
         try { localStorage.setItem('fx_recent', JSON.stringify(recentTracks)); } catch (e) {}
     }
 
-    var playlistsChanged = false;
-    userPlaylists.forEach(function(playlist) {
-        if (!Array.isArray(playlist.tracks)) return;
-        var before = playlist.tracks.length;
-        playlist.tracks = playlist.tracks.filter(function(item) { return trackIdentity(item) !== key; });
-        if (playlist.tracks.length !== before) playlistsChanged = true;
-    });
-    if (playlistsChanged) persistPlaylistsLocal();
-
+    // Playlist entries are independent: removing a source from Media must not
+    // remove the user's separately saved playlist copies.
     queueSlots.forEach(function(q) {
         var oldCurrentKey = trackIdentity(q.tracks[q.index]);
         var oldIndex = q.index;
@@ -8201,7 +8262,19 @@ function removeTrackFromLibraryLocal(track) {
 }
 
 function deleteTrackFromLibrary(track) {
-    return deleteTelegramMediaOnServer(track).then(function() {
+    var keepInPlaylist = isTrackInAnyPersonalPlaylist(track);
+    var preserveTelegramSource = keepInPlaylist &&
+        (track.type === 'tg_audio' || track.type === 'tg_video');
+    var serverAction = preserveTelegramSource
+        ? hideTelegramMediaFromLibraryOnServer(track)
+        : deleteTelegramMediaOnServer(track);
+
+    return serverAction.then(function() {
+        if (preserveTelegramSource) {
+            var key = trackIdentity(track);
+            var exists = (tgPlaylistMediaTracks || []).some(function(item) { return trackIdentity(item) === key; });
+            if (!exists) tgPlaylistMediaTracks.push(Object.assign({}, track));
+        }
         removeTrackFromLibraryLocal(track);
         return true;
     });
@@ -8217,7 +8290,9 @@ function deleteCurrentTrack() {
     }
     fxHaptic('strong');
 
-    document.getElementById('confirm-text').textContent = 'Удалить «' + cleanName(track.title) + '» из медиатеки и личных плейлистов?';
+    document.getElementById('confirm-text').textContent = isTrackInAnyPersonalPlaylist(track)
+        ? 'Убрать «' + cleanName(track.title) + '» из раздела «Медиа»? В плейлистах трек останется.'
+        : 'Удалить «' + cleanName(track.title) + '» из раздела «Медиа»?';
     document.getElementById('confirm-modal').style.display = 'flex';
     var confirmButton = document.getElementById('confirm-ok-btn');
     confirmButton.disabled = false;
@@ -8559,7 +8634,9 @@ function taDeleteTrack() {
     // confirmation is always the topmost dialog.
     closeTrackActions();
     document.getElementById('confirm-text').textContent =
-        'Удалить «' + cleanName(trackToDelete.title) + '» из медиатеки и личных плейлистов?';
+        (isTrackInAnyPersonalPlaylist(trackToDelete)
+            ? 'Убрать «' + cleanName(trackToDelete.title) + '» из раздела «Медиа»? В плейлистах трек останется.'
+            : 'Удалить «' + cleanName(trackToDelete.title) + '» из раздела «Медиа»?');
     document.getElementById('confirm-modal').style.display = 'flex';
     var confirmButton = document.getElementById('confirm-ok-btn');
     confirmButton.disabled = false;
