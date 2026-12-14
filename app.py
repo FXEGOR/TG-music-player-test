@@ -2995,7 +2995,7 @@ def telegram_request(
         url = f"{TELEGRAM_GATEWAY_URL}/api/{method}"
         request_headers = dict(headers or {})
         request_headers["Authorization"] = f"Bearer {TELEGRAM_GATEWAY_SECRET}"
-        request_proxies = None
+        request_proxies = {}
     else:
         url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
         request_headers = headers
@@ -3034,6 +3034,7 @@ def telegram_file_request(url: str, *, headers=None, stream=True, is_head=False,
     """Retry opening Telegram file URLs before response headers are returned."""
     attempts = max_attempts or TELEGRAM_FILE_MAX_ATTEMPTS
     request_fn = requests.head if is_head else requests.get
+    request_proxies = {} if TELEGRAM_GATEWAY_ENABLED else HTTP_PROXIES
     transient_statuses = {429, 500, 502, 503, 504}
 
     for attempt in range(1, attempts + 1):
@@ -3041,7 +3042,7 @@ def telegram_file_request(url: str, *, headers=None, stream=True, is_head=False,
             response = request_fn(
                 url,
                 headers=headers,
-                proxies=HTTP_PROXIES,
+                proxies=request_proxies,
                 timeout=timeout,
                 stream=(stream and not is_head),
             )
