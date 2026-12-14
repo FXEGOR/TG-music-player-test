@@ -98,6 +98,8 @@ TELEGRAM_PROXY_URL = str(_setting("TELEGRAM_PROXY_URL", "") or "").strip()
 PA_PROXY_SETTING = _setting("PA_PROXY", None)
 MEDIA_GATEWAY_URL = str(_setting("MEDIA_GATEWAY_URL", "") or "").strip().rstrip("/")
 MEDIA_GATEWAY_SECRET = str(_setting("MEDIA_GATEWAY_SECRET", "") or "").strip()
+TELEGRAM_GATEWAY_URL = str(_setting("TELEGRAM_GATEWAY_URL", "") or "").strip().rstrip("/")
+TELEGRAM_GATEWAY_SECRET = str(_setting("TELEGRAM_GATEWAY_SECRET", "") or "").strip()
 YOUTUBE_API_KEY = str(_setting("YOUTUBE_API_KEY", "") or "").strip()
 YOUTUBE_CACHE_DB_PATH = Path(str(
     _setting("FX_YOUTUBE_CACHE_DB_PATH")
@@ -142,6 +144,16 @@ if (MEDIA_GATEWAY_URL or MEDIA_GATEWAY_SECRET) and not MEDIA_GATEWAY_ENABLED:
     logger.warning(
         "Media gateway settings are incomplete or invalid; keeping the existing PythonAnywhere stream"
     )
+
+_telegram_gateway_url_parts = urlparse(TELEGRAM_GATEWAY_URL) if TELEGRAM_GATEWAY_URL else None
+TELEGRAM_GATEWAY_ENABLED = bool(
+    _telegram_gateway_url_parts
+    and _telegram_gateway_url_parts.scheme == "https"
+    and _telegram_gateway_url_parts.netloc
+    and len(TELEGRAM_GATEWAY_SECRET) >= 32
+)
+if (TELEGRAM_GATEWAY_URL or TELEGRAM_GATEWAY_SECRET) and not TELEGRAM_GATEWAY_ENABLED:
+    logger.warning("Telegram gateway settings are incomplete or invalid; using the existing Telegram connection")
 
 VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v")
 AUDIO_EXTS = (".mp3", ".m4a", ".ogg", ".oga", ".wav", ".flac", ".aac")
@@ -2979,7 +2991,15 @@ def telegram_request(
     request_fn = requests.post if method_upper == "POST" else requests.get
     attempts = max_attempts if max_attempts is not None else (TELEGRAM_GET_MAX_ATTEMPTS if method_upper == "GET" else 1)
     attempts = max(1, int(attempts))
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+    if TELEGRAM_GATEWAY_ENABLED:
+        url = f"{TELEGRAM_GATEWAY_URL}/api/{method}"
+        request_headers = dict(headers or {})
+        request_headers["Authorization"] = f"Bearer {TELEGRAM_GATEWAY_SECRET}"
+        request_proxies = {}
+    else:
+        url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
+        request_headers = headers
+        request_proxies = HTTP_PROXIES
     transient_statuses = {429, 500, 502, 503, 504}
 
     for attempt in range(1, attempts + 1):
@@ -2988,8 +3008,8 @@ def telegram_request(
                 url,
                 params=params,
                 json=json_body,
-                headers=headers,
-                proxies=HTTP_PROXIES,
+                headers=request_headers,
+                proxies=request_proxies,
                 timeout=timeout,
                 stream=stream,
             )
@@ -3014,6 +3034,7 @@ def telegram_file_request(url: str, *, headers=None, stream=True, is_head=False,
     """Retry opening Telegram file URLs before response headers are returned."""
     attempts = max_attempts or TELEGRAM_FILE_MAX_ATTEMPTS
     request_fn = requests.head if is_head else requests.get
+    request_proxies = {} if TELEGRAM_GATEWAY_ENABLED else HTTP_PROXIES
     transient_statuses = {429, 500, 502, 503, 504}
 
     for attempt in range(1, attempts + 1):
@@ -3021,7 +3042,7 @@ def telegram_file_request(url: str, *, headers=None, stream=True, is_head=False,
             response = request_fn(
                 url,
                 headers=headers,
-                proxies=HTTP_PROXIES,
+                proxies=request_proxies,
                 timeout=timeout,
                 stream=(stream and not is_head),
             )
@@ -4069,8 +4090,12 @@ def _proxy_telegram_file(
     range_header = request.headers.get("Range")
 
     def make_request(path: str):
-        url = f"https://api.telegram.org/file/bot{BOT_TOKEN}/{path}"
-        headers = {}
+        if TELEGRAM_GATEWAY_ENABLED:
+            url = f"{TELEGRAM_GATEWAY_URL}/file/{quote(path, safe='/')}"
+            headers = {"Authorization": f"Bearer {TELEGRAM_GATEWAY_SECRET}"}
+        else:
+            url = f"https://api.telegram.org/file/bot{BOT_TOKEN}/{path}"
+            headers = {}
         if range_header:
             headers["Range"] = range_header
         return telegram_file_request(
