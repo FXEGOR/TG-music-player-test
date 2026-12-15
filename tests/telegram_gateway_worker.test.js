@@ -90,3 +90,10 @@ test("Worker reports missing bot token without making an upstream request", asyn
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Wrangler enables fetch_redirect_error for the configured compatibility date", async () => {
+  const { readFileSync } = await import("node:fs");
+  const config = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  assert.match(config, /^compatibility_date\s*=\s*"2026-12-14"$/m);
+  assert.match(config, /^compatibility_flags\s*=\s*\["fetch_redirect_error"\]$/m);
+});
