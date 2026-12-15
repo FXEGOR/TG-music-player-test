@@ -1,5 +1,6 @@
 name = "red-dawn-8b07"
 main = "cloudflare/fxmusic-telegram-gateway.js"
 compatibility_date = "2026-12-14"
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = true
 previews = {}
