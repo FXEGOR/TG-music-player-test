@@ -12,6 +12,7 @@
 const API_METHODS = new Set([
   "getFile",
   "getWebhookInfo",
+  "setWebhook",
   "sendMessage",
   "answerCallbackQuery",
 ]);
@@ -76,6 +77,9 @@ function copyFileHeaders(upstream) {
 async function proxyBotApi(request, env, method) {
   if (!API_METHODS.has(method)) return json({ ok: false, error: "Method not allowed" }, 404);
   if (!API_HTTP_METHODS.has(request.method)) return json({ ok: false, error: "HTTP method not allowed" }, 405);
+  if (method === "setWebhook" && request.method !== "POST") {
+    return json({ ok: false, error: "setWebhook requires POST" }, 405);
+  }
 
   const incoming = new URL(request.url);
   const target = new URL(`https://api.telegram.org/bot${getBotToken(env)}/${method}`);
