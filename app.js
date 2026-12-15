@@ -3403,6 +3403,15 @@ function pumpTrackDurationProbes() {
 
 function queueTrackDurationProbe(track, metaElement) {
     if (!track || !track.url) return;
+
+    // Telegram audio streams are comparatively expensive to open through the
+    // private gateway. Do not fetch them in the background just to read duration:
+    // the real player will learn and cache duration when the user starts playback.
+    if (track.type === 'tg_audio') {
+        if (metaElement) metaElement.textContent = trackMetaText(track);
+        return;
+    }
+
     var duration = getTrackDuration(track);
     if (duration) {
         if (metaElement) metaElement.textContent = trackMetaText(track);
