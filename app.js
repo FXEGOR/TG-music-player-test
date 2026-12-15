@@ -5145,9 +5145,27 @@ function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
         parts.push((fxLanguage === 'en' ? 'Metadata: +' : 'Метаданные: +')
             + (session.metadataElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
     }
-    if (Number.isFinite(session.canPlayElapsedMs)) {
-        parts.push((fxLanguage === 'en' ? 'Ready: +' : 'Готовность: +')
-            + (session.canPlayElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
+    if (Number.isFinite(session.firstProgressElapsedMs)) {
+        parts.push((fxLanguage === 'en' ? 'Progress: +' : 'Прогресс: +')
+            + (session.firstProgressElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
+    } else {
+        parts.push(fxLanguage === 'en' ? 'Progress: n/a' : 'Прогресс: нет');
+    }
+    if (Number.isFinite(session.loadedDataElapsedMs)) {
+        parts.push((fxLanguage === 'en' ? 'First data: +' : 'Первый фрагмент: +')
+            + (session.loadedDataElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
+    }
+    if (Number.isFinite(session.firstWaitingElapsedMs)) {
+        parts.push((fxLanguage === 'en' ? 'Waiting: +' : 'Ожидание: +')
+            + (session.firstWaitingElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
+    }
+    if (Number.isFinite(session.firstStalledElapsedMs)) {
+        parts.push((fxLanguage === 'en' ? 'Stalled: +' : 'Застой: +')
+            + (session.firstStalledElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
+    }
+    if (Number.isFinite(session.progressEventCount)) {
+        parts.push((fxLanguage === 'en' ? 'Progress events: ' : 'Событий прогресса: ')
+            + session.progressEventCount);
     }
     parts.push((fxLanguage === 'en' ? 'Network: ' : 'Сеть: ')
         + (networkMs === null ? (fxLanguage === 'en' ? 'n/a' : 'нет данных') : networkMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
@@ -5292,7 +5310,8 @@ function beginPlaybackSession(track) {
         startedAt: Date.now(),
         firstPlayingAt: 0,
         bufferingStartedAt: 0,
-        waitingCount: 0
+        waitingCount: 0,
+        progressEventCount: 0
     };
     window._fxPlaybackSession = fxPlaybackSession;
     setPlaybackState('loading', fxPlaybackSession);
@@ -5366,6 +5385,15 @@ function mediaEventMatchesSession(mediaElement, expectedType) {
     return true;
 }
 
+function recordMediaStartupMilestone(mediaElement, expectedType, name) {
+    if (!mediaEventMatchesSession(mediaElement, expectedType)) return;
+    var session = fxPlaybackSession;
+    if (!session) return;
+    var key = name + 'ElapsedMs';
+    if (!Number.isFinite(session[key])) session[key] = Date.now() - session.startedAt;
+    if (name === 'firstProgress') session.progressEventCount = (session.progressEventCount || 0) + 1;
+}
+
 function bindMediaPlaybackEvents(mediaElement, expectedType) {
     if (!mediaElement || mediaElement.dataset.fxQueueEventsBound === '1') return;
     mediaElement.dataset.fxQueueEventsBound = '1';
@@ -5382,10 +5410,12 @@ function bindMediaPlaybackEvents(mediaElement, expectedType) {
         if (mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('playing', fxPlaybackSession, mediaElement);
     });
     mediaElement.addEventListener('waiting', function() {
-        if (!mediaElement.paused && mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('buffering', fxPlaybackSession);
+        recordMediaStartupMilestone(mediaElement, expectedType, 'firstWaiting');
+        if (!mediaElement.paused && mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('buffering', fxPlaybackSession, mediaElement);
     });
     mediaElement.addEventListener('stalled', function() {
-        if (!mediaElement.paused && mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('buffering', fxPlaybackSession);
+        recordMediaStartupMilestone(mediaElement, expectedType, 'firstStalled');
+        if (!mediaElement.paused && mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('buffering', fxPlaybackSession, mediaElement);
     });
     mediaElement.addEventListener('pause', function() {
         // Android may pause HTML media when headphones are unplugged or when
@@ -5399,6 +5429,7 @@ function bindMediaPlaybackEvents(mediaElement, expectedType) {
     });
     mediaElement.addEventListener('progress', function() {
         if (mediaEventMatchesSession(mediaElement, expectedType)) {
+            recordMediaStartupMilestone(mediaElement, expectedType, 'firstProgress');
             updateBufferedTimeline(mediaElement, Number(mediaElement.currentTime) || 0, Number(mediaElement.duration) || 0);
         }
     });
@@ -5410,6 +5441,9 @@ function bindMediaPlaybackEvents(mediaElement, expectedType) {
             }
             updateBufferedTimeline(mediaElement, Number(mediaElement.currentTime) || 0, Number(mediaElement.duration) || 0);
         }
+    });
+    mediaElement.addEventListener('loadeddata', function() {
+        recordMediaStartupMilestone(mediaElement, expectedType, 'loadedData');
     });
     mediaElement.addEventListener('canplay', function() {
         if (mediaEventMatchesSession(mediaElement, expectedType)) {
