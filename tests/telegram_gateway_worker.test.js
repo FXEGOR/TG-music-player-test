@@ -156,3 +156,109 @@ test("Wrangler enables fetch_redirect_error for the configured compatibility dat
   assert.match(config, /^compatibility_date\s*=\s*"2026-12-14"$/m);
   assert.match(config, /^compatibility_flags\s*=\s*\["fetch_redirect_error"\]$/m);
 });
+
+
+test("Worker proxies authenticated POST setWebhook configuration", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamUrl = null;
+  let upstreamMethod = null;
+  let upstreamPayload = null;
+  let upstreamCalls = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    upstreamCalls += 1;
+    upstreamUrl = String(input);
+    upstreamMethod = init.method;
+    upstreamPayload = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      ok: true,
+      result: true,
+      description: "Webhook was set",
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const payload = {
+    url: "https://example.test/tg_webhook",
+    secret_token: "test-webhook-secret",
+    allowed_updates: ["message", "callback_query"],
+  };
+
+  try {
+    const request = new Request("https://gateway.example/api/setWebhook", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer test-gateway-secret",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    const response = await worker.fetch(request, {
+      BOT_TOKEN: "test-bot-token",
+      TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+    });
+    assert.equal(response.status, 200);
+    assert.equal(upstreamCalls, 1);
+    assert.equal(upstreamUrl, "https://api.telegram.org/bottest-bot-token/setWebhook");
+    assert.equal(upstreamMethod, "POST");
+    assert.deepEqual(upstreamPayload, payload);
+    assert.equal((await response.json()).ok, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Worker requires POST for setWebhook", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0;
+  globalThis.fetch = async () => {
+    upstreamCalls += 1;
+    return new Response("{}", { status: 200 });
+  };
+
+  try {
+    const request = new Request("https://gateway.example/api/setWebhook", {
+      method: "GET",
+      headers: { Authorization: "Bearer test-gateway-secret" },
+    });
+    const response = await worker.fetch(request, {
+      BOT_TOKEN: "test-bot-token",
+      TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+    });
+    assert.equal(response.status, 405);
+    assert.deepEqual(await response.json(), {
+      ok: false,
+      error: "setWebhook requires POST",
+    });
+    assert.equal(upstreamCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Worker protects setWebhook with gateway authorization", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0;
+  globalThis.fetch = async () => {
+    upstreamCalls += 1;
+    return new Response("{}", { status: 200 });
+  };
+
+  try {
+    const request = new Request("https://gateway.example/api/setWebhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://example.test/tg_webhook" }),
+    });
+    const response = await worker.fetch(request, {
+      BOT_TOKEN: "test-bot-token",
+      TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+    });
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { ok: false, error: "Unauthorized" });
+    assert.equal(upstreamCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
