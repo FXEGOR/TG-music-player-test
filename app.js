@@ -5093,14 +5093,33 @@ function syncBtns(ic) {
     if (big) big.innerHTML = svg;
 }
 
-function showPlaybackStartupDiagnostic(session, startupMs) {
+function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
     var resource = null;
     var networkMs = null;
     var telegramMs = null;
+    var mediaUrl = (mediaElement && (mediaElement.currentSrc || mediaElement.src))
+        || session.mediaCurrentSrc || session.url || '';
 
     try {
-        var entries = window.performance && window.performance.getEntriesByName(session.url, 'resource');
-        resource = entries && entries.length ? entries[entries.length - 1] : null;
+        if (window.performance && mediaUrl) {
+            var entries = window.performance.getEntriesByName(mediaUrl, 'resource');
+            resource = entries && entries.length ? entries[entries.length - 1] : null;
+
+            // currentSrc is absolute, while the original queue URL can be relative.
+            // Fall back to normalized URL matching in the retained resource entries.
+            if (!resource) {
+                var expectedUrl = new URL(mediaUrl, document.baseURI).href;
+                var allEntries = window.performance.getEntriesByType('resource');
+                for (var i = allEntries.length - 1; i >= 0; i--) {
+                    try {
+                        if (new URL(allEntries[i].name, document.baseURI).href === expectedUrl) {
+                            resource = allEntries[i];
+                            break;
+                        }
+                    } catch (e) {}
+                }
+            }
+        }
         if (resource && resource.responseStart > resource.startTime) {
             networkMs = Math.max(0, Math.round(resource.responseStart - resource.startTime));
         }
@@ -5116,14 +5135,24 @@ function showPlaybackStartupDiagnostic(session, startupMs) {
 
     var seconds = (Math.max(0, startupMs) / 1000).toFixed(1);
     var parts = [
-        (fxLanguage === 'en' ? 'Start: ' : 'Запуск: ') + seconds + ' s'.replace(' s', fxLanguage === 'en' ? ' s' : ' с')
+        (fxLanguage === 'en' ? 'Start: ' : 'Запуск: ') + seconds + (fxLanguage === 'en' ? ' s' : ' с')
     ];
-    if (networkMs !== null) {
-        parts.push((fxLanguage === 'en' ? 'Network: ' : 'Сеть: ') + networkMs + ' ms'.replace(' ms', fxLanguage === 'en' ? ' ms' : ' мс'));
+    if (Number.isFinite(session.loadStartElapsedMs)) {
+        parts.push((fxLanguage === 'en' ? 'Request: +' : 'Запрос: +')
+            + (session.loadStartElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
     }
-    if (telegramMs !== null) {
-        parts.push((fxLanguage === 'en' ? 'Telegram: ' : 'Telegram: ') + telegramMs + (fxLanguage === 'en' ? ' ms' : ' мс'));
+    if (Number.isFinite(session.metadataElapsedMs)) {
+        parts.push((fxLanguage === 'en' ? 'Metadata: +' : 'Метаданные: +')
+            + (session.metadataElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
     }
+    if (Number.isFinite(session.canPlayElapsedMs)) {
+        parts.push((fxLanguage === 'en' ? 'Ready: +' : 'Готовность: +')
+            + (session.canPlayElapsedMs / 1000).toFixed(1) + (fxLanguage === 'en' ? ' s' : ' с'));
+    }
+    parts.push((fxLanguage === 'en' ? 'Network: ' : 'Сеть: ')
+        + (networkMs === null ? (fxLanguage === 'en' ? 'n/a' : 'нет данных') : networkMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
+    parts.push((fxLanguage === 'en' ? 'Telegram: ' : 'Telegram: ')
+        + (telegramMs === null ? (fxLanguage === 'en' ? 'n/a' : 'нет данных') : telegramMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
 
     var diagnostic = document.getElementById('fx-playback-startup-diagnostic');
     if (!diagnostic) {
@@ -5161,9 +5190,14 @@ function showPlaybackStartupDiagnostic(session, startupMs) {
     }, 10000);
 }
 
-function setPlaybackState(state, session) {
+function setPlaybackState(state, session, mediaElement) {
     var activeSession = session || fxPlaybackSession;
     if (!activeSession || activeSession !== fxPlaybackSession || activeSession.slot !== activeQueueSlot) return;
+    if (mediaElement) {
+        try {
+            activeSession.mediaCurrentSrc = mediaElement.currentSrc || mediaElement.src || activeSession.url || '';
+        } catch (e) {}
+    }
     var q = queueSlots[activeSession.slot];
     if (!q) return;
 
@@ -5191,7 +5225,7 @@ function setPlaybackState(state, session) {
                 startupMs: startupMs,
                 type: activeSession.type
             });
-            showPlaybackStartupDiagnostic(activeSession, startupMs);
+            showPlaybackStartupDiagnostic(activeSession, startupMs, mediaElement);
             try {
                 var entries = window.performance && window.performance.getEntriesByName(activeSession.url, 'resource');
                 var resource = entries && entries.length ? entries[entries.length - 1] : null;
@@ -5234,6 +5268,11 @@ function setPlaybackState(state, session) {
 }
 
 function beginPlaybackSession(track) {
+    try {
+        if (window.performance && typeof window.performance.setResourceTimingBufferSize === 'function') {
+            window.performance.setResourceTimingBufferSize(2000);
+        }
+    } catch (e) {}
     if (fxNextPreflightTimer) {
         clearTimeout(fxNextPreflightTimer);
         fxNextPreflightTimer = null;
@@ -5331,10 +5370,16 @@ function bindMediaPlaybackEvents(mediaElement, expectedType) {
     if (!mediaElement || mediaElement.dataset.fxQueueEventsBound === '1') return;
     mediaElement.dataset.fxQueueEventsBound = '1';
     mediaElement.addEventListener('loadstart', function() {
-        if (mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('loading', fxPlaybackSession);
+        if (mediaEventMatchesSession(mediaElement, expectedType)) {
+            var session = fxPlaybackSession;
+            if (session && !Number.isFinite(session.loadStartElapsedMs)) {
+                session.loadStartElapsedMs = Date.now() - session.startedAt;
+            }
+            setPlaybackState('loading', session, mediaElement);
+        }
     });
     mediaElement.addEventListener('playing', function() {
-        if (mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('playing', fxPlaybackSession);
+        if (mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('playing', fxPlaybackSession, mediaElement);
     });
     mediaElement.addEventListener('waiting', function() {
         if (!mediaElement.paused && mediaEventMatchesSession(mediaElement, expectedType)) setPlaybackState('buffering', fxPlaybackSession);
@@ -5359,7 +5404,19 @@ function bindMediaPlaybackEvents(mediaElement, expectedType) {
     });
     mediaElement.addEventListener('loadedmetadata', function() {
         if (mediaEventMatchesSession(mediaElement, expectedType)) {
+            var session = fxPlaybackSession;
+            if (session && !Number.isFinite(session.metadataElapsedMs)) {
+                session.metadataElapsedMs = Date.now() - session.startedAt;
+            }
             updateBufferedTimeline(mediaElement, Number(mediaElement.currentTime) || 0, Number(mediaElement.duration) || 0);
+        }
+    });
+    mediaElement.addEventListener('canplay', function() {
+        if (mediaEventMatchesSession(mediaElement, expectedType)) {
+            var session = fxPlaybackSession;
+            if (session && !Number.isFinite(session.canPlayElapsedMs)) {
+                session.canPlayElapsedMs = Date.now() - session.startedAt;
+            }
         }
     });
     mediaElement.addEventListener('error', function() {
