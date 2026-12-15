@@ -5051,9 +5051,15 @@ vkPlayerObj.on('paused', function() {
     syncBtns('⏳');
     audio.pause();
     audio.preload = 'auto';
+    // Request CORS mode only for the Telegram Worker stream so the browser can
+    // expose this media element's own Resource Timing / Server-Timing values.
+    if (x.type === 'tg_audio') {
+        audio.crossOrigin = 'anonymous';
+    } else {
+        audio.removeAttribute('crossorigin');
+    }
     audio.src = x.url || '';
     audio.load();
-    startMediaGatewayProbe(playbackSession);
     var startAudio = function() {
         if (resumeAt > 0 && isFinite(audio.duration)) {
             try { audio.currentTime = Math.min(resumeAt, Math.max(0, audio.duration - 1)); } catch (e) {}
@@ -5094,80 +5100,7 @@ function syncBtns(ic) {
     if (big) big.innerHTML = svg;
 }
 
-function startMediaGatewayProbe(session) {
-    if (!session || session.gatewayProbeStarted || !session.url || session.type !== 'tg_audio') return;
-    session.gatewayProbeStarted = true;
-    var probeStartedAt = window.performance && window.performance.now
-        ? window.performance.now()
-        : Date.now();
-    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timeoutId = controller ? window.setTimeout(function() {
-        controller.abort();
-    }, 12000) : null;
 
-    fetch(session.url, {
-        method: 'GET',
-        mode: 'cors',
-        credentials: 'omit',
-        cache: 'no-store',
-        headers: { Range: 'bytes=0-262143' },
-        signal: controller ? controller.signal : undefined
-    }).then(function(response) {
-        var headersAt = window.performance && window.performance.now
-            ? window.performance.now()
-            : Date.now();
-        var ttfbMs = Math.max(0, Math.round(headersAt - probeStartedAt));
-        var serverTiming = response.headers.get('Server-Timing') || '';
-        var timingMatch = serverTiming.match(/(?:^|[,;])\s*telegram\s*;\s*dur=([0-9.]+)/i);
-        var workerMs = timingMatch ? Math.max(0, Math.round(Number(timingMatch[1]))) : null;
-
-        if (response.status !== 206) {
-            try { if (response.body) response.body.cancel(); } catch (e) {}
-            return {
-                status: response.status,
-                ttfbMs: ttfbMs,
-                workerMs: workerMs,
-                bodyMs: null,
-                bytes: 0,
-                rangeRejected: true
-            };
-        }
-
-        return response.arrayBuffer().then(function(buffer) {
-            var completedAt = window.performance && window.performance.now
-                ? window.performance.now()
-                : Date.now();
-            return {
-                status: response.status,
-                ttfbMs: ttfbMs,
-                workerMs: workerMs,
-                bodyMs: Math.max(0, Math.round(completedAt - headersAt)),
-                bytes: buffer.byteLength,
-                rangeRejected: false
-            };
-        });
-    }).then(function(result) {
-        if (timeoutId) window.clearTimeout(timeoutId);
-        session.gatewayProbe = result;
-        if (session === fxPlaybackSession && session.firstPlayingAt && session.diagnosticMediaElement) {
-            showPlaybackStartupDiagnostic(
-                session,
-                session.firstPlayingAt - session.startedAt,
-                session.diagnosticMediaElement
-            );
-        }
-    }).catch(function(error) {
-        if (timeoutId) window.clearTimeout(timeoutId);
-        session.gatewayProbe = { error: error && error.name ? error.name : 'NetworkError' };
-        if (session === fxPlaybackSession && session.firstPlayingAt && session.diagnosticMediaElement) {
-            showPlaybackStartupDiagnostic(
-                session,
-                session.firstPlayingAt - session.startedAt,
-                session.diagnosticMediaElement
-            );
-        }
-    });
-}
 function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
     var resource = null;
     var networkMs = null;
