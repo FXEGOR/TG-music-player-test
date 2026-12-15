@@ -5113,7 +5113,7 @@ function startMediaGatewayProbe(session) {
             : Date.now();
         var ttfbMs = Math.max(0, Math.round(headersAt - probeStartedAt));
         var serverTiming = response.headers.get('Server-Timing') || '';
-        var timingMatch = serverTiming.match(/(?:^|[,;])\\s*telegram\\s*;\\s*dur=([0-9.]+)/i);
+        var timingMatch = serverTiming.match(/(?:^|[,;])\s*telegram\s*;\s*dur=([0-9.]+)/i);
         var workerMs = timingMatch ? Math.max(0, Math.round(Number(timingMatch[1]))) : null;
         var bodyReader = response.body && response.body.getReader ? response.body.getReader() : null;
 
