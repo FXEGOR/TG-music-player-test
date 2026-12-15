@@ -17,6 +17,28 @@ def normalize_media_label(value: Any) -> str:
     return " ".join(text.split())
 
 
+def resolve_media_duration(
+    stored_duration_seconds: Any,
+    catalog_duration_ms: Any = None,
+) -> Optional[float]:
+    """Prefer canonical catalog duration; otherwise reuse Telegram's stored duration.
+
+    Returning the Telegram duration avoids opening extra audio streams just to
+    discover metadata that was already included in the incoming Bot API update.
+    """
+    if catalog_duration_ms is not None:
+        try:
+            return max(0, int(catalog_duration_ms)) / 1000
+        except (TypeError, ValueError, OverflowError):
+            pass
+
+    try:
+        stored_seconds = int(stored_duration_seconds)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return stored_seconds if stored_seconds > 0 else None
+
+
 def _positive_int(value: Any) -> Optional[int]:
     try:
         parsed = int(value)
