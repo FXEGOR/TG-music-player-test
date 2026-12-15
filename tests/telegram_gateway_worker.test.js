@@ -91,6 +91,65 @@ test("Worker reports missing bot token without making an upstream request", asyn
   }
 });
 
+test("Worker proxies authenticated read-only getWebhookInfo diagnostics", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamUrl = null;
+  let upstreamCalls = 0;
+  globalThis.fetch = async (input) => {
+    upstreamCalls += 1;
+    upstreamUrl = String(input);
+    return new Response(JSON.stringify({
+      ok: true,
+      result: {
+        url: "https://example.test/tg_webhook",
+        pending_update_count: 2,
+      },
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  try {
+    const request = new Request("https://gateway.example/api/getWebhookInfo", {
+      headers: { Authorization: "Bearer test-gateway-secret" },
+    });
+    const response = await worker.fetch(request, {
+      BOT_TOKEN: "test-bot-token",
+      TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+    });
+    assert.equal(response.status, 200);
+    assert.equal(upstreamCalls, 1);
+    assert.equal(upstreamUrl, "https://api.telegram.org/bottest-bot-token/getWebhookInfo");
+    const payload = await response.json();
+    assert.equal(payload.ok, true);
+    assert.equal(payload.result.pending_update_count, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Worker rejects getWebhookInfo without the gateway authorization", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0;
+  globalThis.fetch = async () => {
+    upstreamCalls += 1;
+    return new Response("{}", { status: 200 });
+  };
+
+  try {
+    const request = new Request("https://gateway.example/api/getWebhookInfo");
+    const response = await worker.fetch(request, {
+      BOT_TOKEN: "test-bot-token",
+      TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+    });
+    assert.equal(response.status, 401);
+    assert.equal(upstreamCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Wrangler enables fetch_redirect_error for the configured compatibility date", async () => {
   const { readFileSync } = await import("node:fs");
   const config = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
