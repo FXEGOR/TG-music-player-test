@@ -62,7 +62,11 @@ from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
 from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
-from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
+from backend.telegram_intake import (
+    find_user_media_duplicate,
+    resolve_media_duration,
+    telegram_reply_targets,
+)
 from backend.telegram_gateway import route_telegram_file_request
 from backend.account_social import create_account_social_blueprint
 from backend.youtube_channels import (
@@ -3737,7 +3741,7 @@ def get_tg_media(user_id: str):
         with db_session() as conn:
             rows = conn.execute(
                 f"""SELECT id, media_type, title, artist, file_id, file_path,
-                           cover_url, thumb_file_id, thumb_file_path, cover_source,
+                           duration_seconds, cover_url, thumb_file_id, thumb_file_path, cover_source,
                            COALESCE(library_hidden, 0) AS library_hidden
                     FROM tg_media WHERE user_id IN ({placeholders}) ORDER BY id DESC""",
                 keys,
@@ -3902,7 +3906,7 @@ def get_tg_media(user_id: str):
         catalog_cover_used = False
         display_title = row["title"]
         display_artist = row["artist"] if _meaningful_cover_artist(row["artist"]) else ""
-        display_duration = None
+        display_duration = resolve_media_duration(row["duration_seconds"])
         catalog_track_public_id = None
         if catalog_metadata:
             if catalog_metadata.get("title"):
@@ -3910,7 +3914,10 @@ def get_tg_media(user_id: str):
             if catalog_metadata.get("artist_names"):
                 display_artist = catalog_metadata["artist_names"]
             if catalog_metadata.get("duration_ms") is not None:
-                display_duration = max(0, int(catalog_metadata["duration_ms"])) / 1000
+                display_duration = resolve_media_duration(
+                    row["duration_seconds"],
+                    catalog_metadata["duration_ms"],
+                )
             catalog_artwork = _valid_external_cover(catalog_metadata.get("artwork_url"))
             if catalog_artwork:
                 cover_small = catalog_artwork
