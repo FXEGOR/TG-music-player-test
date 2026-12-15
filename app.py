@@ -2996,8 +2996,6 @@ def telegram_request(
         url = f"{TELEGRAM_GATEWAY_URL}/api/{method}"
         request_headers = dict(headers or {})
         request_headers["Authorization"] = f"Bearer {TELEGRAM_GATEWAY_SECRET}"
-        # Explicit None entries prevent requests from re-importing PythonAnywhere's
-        # proxy environment variables when trust_env is enabled.
         # PythonAnywhere Free must use its allowlisted HTTPS proxy to reach workers.dev.
         request_proxies = {}
     else:
