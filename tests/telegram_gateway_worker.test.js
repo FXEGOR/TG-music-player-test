@@ -256,7 +256,7 @@ test("Worker protects setWebhook with gateway authorization", async () => {
       TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
     });
     assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { ok: false, error: "Unauthorized" });
+    assert.deepEqual(await response.json(), { error: "Unauthorized" });
     assert.equal(upstreamCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
