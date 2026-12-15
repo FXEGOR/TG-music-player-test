@@ -326,6 +326,8 @@ test("Worker streams signed media directly and preserves byte ranges", async () 
     assert.equal(response.headers.get("Content-Range"), "bytes 0-3/100");
     assert.equal(response.headers.get("Accept-Ranges"), "bytes");
     assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(response.headers.get("Timing-Allow-Origin"), "*");
+    assert.match(response.headers.get("Server-Timing") || "", /^telegram;dur=\d+(?:\.\d+)?$/);
     assert.equal(upstreamUrl, "https://api.telegram.org/file/bottest-bot-token/music/file.mp3");
     assert.equal(upstreamRange, "bytes=0-3");
     assert.deepEqual(Array.from(new Uint8Array(await response.arrayBuffer())), [1, 2, 3, 4]);
