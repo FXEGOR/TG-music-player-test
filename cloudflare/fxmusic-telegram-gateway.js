@@ -11,6 +11,7 @@
 
 const API_METHODS = new Set([
   "getFile",
+  "getWebhookInfo",
   "sendMessage",
   "answerCallbackQuery",
 ]);
