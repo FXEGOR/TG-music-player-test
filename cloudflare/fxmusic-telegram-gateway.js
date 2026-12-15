@@ -162,12 +162,177 @@ async function proxyFile(request, env, encodedPath) {
   }
 }
 
+
+function decodeBase64Url(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+function decodeHex(value) {
+  if (!/^[a-f0-9]{64}$/i.test(value)) return null;
+  const bytes = new Uint8Array(32);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = Number.parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function verifySignedStreamPayload(payloadPart, signature, secret) {
+  try {
+    const signatureBytes = decodeHex(signature);
+    if (!signatureBytes) return null;
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      signatureBytes,
+      new TextEncoder().encode(payloadPart),
+    );
+    if (!valid) return null;
+    const payload = JSON.parse(new TextDecoder().decode(decodeBase64Url(payloadPart)));
+    return payload && typeof payload === "object" ? payload : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+async function resolveTelegramFilePath(env, fileId) {
+  const token = getBotToken(env);
+  if (!token || !fileId) return null;
+  try {
+    const target = new URL(`https://api.telegram.org/bot${token}/getFile`);
+    target.searchParams.set("file_id", fileId);
+    const response = await fetch(target.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      redirect: "error",
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    const filePath = payload?.ok ? payload?.result?.file_path : null;
+    return typeof filePath === "string" && validFilePath(filePath) ? filePath : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+async function fetchSignedTelegramFile(request, env, filePath) {
+  const token = getBotToken(env);
+  const safePath = filePath.split("/").map(encodeURIComponent).join("/");
+  const target = `https://api.telegram.org/file/bot${token}/${safePath}`;
+  const headers = new Headers({ Accept: "*/*" });
+  for (const name of ["Range", "If-Range"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return fetch(target, {
+    method: request.method,
+    headers,
+    redirect: "follow",
+  });
+}
+
+async function proxySignedStream(request, env, mediaId) {
+  if (!FILE_METHODS.has(request.method)) {
+    return json({ error: "HTTP method not allowed" }, 405);
+  }
+
+  const secret = env.MEDIA_GATEWAY_SECRET || env.TELEGRAM_GATEWAY_SECRET;
+  const url = new URL(request.url);
+  const payloadPart = url.searchParams.get("p") || "";
+  const signature = url.searchParams.get("s") || "";
+  if (!secret || payloadPart.length > 4096 || signature.length !== 64) {
+    return json({ error: "Invalid or expired stream URL" }, 403);
+  }
+
+  const claims = await verifySignedStreamPayload(payloadPart, signature, secret);
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    !claims ||
+    claims.v !== 1 ||
+    Number(claims.mid) !== mediaId ||
+    !/^\d+$/.test(String(claims.uid || "")) ||
+    typeof claims.fid !== "string" ||
+    !claims.fid ||
+    claims.fid.length > 1024 ||
+    typeof claims.fp !== "string" ||
+    claims.fp.length > MAX_FILE_PATH_LENGTH ||
+    !["tg_audio", "tg_video"].includes(claims.typ) ||
+    !Number.isInteger(claims.exp) ||
+    claims.exp <= now
+  ) {
+    return json({ error: "Invalid or expired stream URL" }, 403);
+  }
+
+  try {
+    let filePath = claims.fp;
+    if (filePath && !validFilePath(filePath)) {
+      return json({ error: "Invalid stream URL" }, 403);
+    }
+    if (!filePath) {
+      filePath = await resolveTelegramFilePath(env, claims.fid);
+      if (!filePath) return json({ error: "Telegram could not resolve this media file" }, 502);
+    }
+
+    let upstream = await fetchSignedTelegramFile(request, env, filePath);
+    if ([400, 401, 403, 404].includes(upstream.status)) {
+      if (upstream.body) await upstream.body.cancel();
+      const refreshedPath = await resolveTelegramFilePath(env, claims.fid);
+      if (refreshedPath && refreshedPath !== filePath) {
+        upstream = await fetchSignedTelegramFile(request, env, refreshedPath);
+      } else {
+        return json({ error: "Telegram could not resolve this media file" }, 502);
+      }
+    }
+
+    if (![200, 206, 416].includes(upstream.status)) {
+      const status = upstream.status;
+      const retryAfter = upstream.headers.get("Retry-After");
+      if (upstream.body) await upstream.body.cancel();
+      const extra = retryAfter ? { "Retry-After": retryAfter } : {};
+      return json(
+        { error: "Telegram media is temporarily unavailable" },
+        status === 429 || status >= 500 ? 503 : 502,
+        extra,
+      );
+    }
+
+    return new Response(request.method === "HEAD" ? null : upstream.body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: copyFileHeaders(upstream),
+    });
+  } catch (_error) {
+    return json({ error: "Telegram file connection failed" }, 502);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ status: "ok", service: "fxmusic-telegram-gateway" });
     }
+    const streamMatch = url.pathname.match(/^\/stream\/(\d+)$/);
+    if (streamMatch) {
+      if (!getBotToken(env) || !(env.MEDIA_GATEWAY_SECRET || env.TELEGRAM_GATEWAY_SECRET)) {
+        return json({ error: "Media gateway is not configured" }, 503);
+      }
+      const mediaId = Number(streamMatch[1]);
+      if (!Number.isSafeInteger(mediaId) || mediaId <= 0) {
+        return json({ error: "Invalid media id" }, 400);
+      }
+      return proxySignedStream(request, env, mediaId);
+    }
+
     if (!getBotToken(env) || !env.TELEGRAM_GATEWAY_SECRET) {
       return json({ error: "Gateway is not configured" }, 503);
     }
