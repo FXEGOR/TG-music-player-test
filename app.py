@@ -63,6 +63,7 @@ from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
 from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
 from backend.telegram_intake import find_user_media_duplicate, telegram_reply_targets
+from backend.telegram_gateway import route_telegram_file_request
 from backend.account_social import create_account_social_blueprint
 from backend.youtube_channels import (
     channel_resource_to_collection_item,
@@ -2997,7 +2998,8 @@ def telegram_request(
         request_headers["Authorization"] = f"Bearer {TELEGRAM_GATEWAY_SECRET}"
         # Explicit None entries prevent requests from re-importing PythonAnywhere's
         # proxy environment variables when trust_env is enabled.
-        request_proxies = {"http": None, "https": None}
+        # PythonAnywhere Free must use its allowlisted HTTPS proxy to reach workers.dev.
+        request_proxies = {}
     else:
         url = f"https://api.telegram.org/bot{BOT_TOKEN}/{method}"
         request_headers = headers
@@ -3036,9 +3038,18 @@ def telegram_file_request(url: str, *, headers=None, stream=True, is_head=False,
     """Retry opening Telegram file URLs before response headers are returned."""
     attempts = max_attempts or TELEGRAM_FILE_MAX_ATTEMPTS
     request_fn = requests.head if is_head else requests.get
-    # Empty dict is not enough: requests may merge proxy environment variables.
-    # Explicit None entries force a direct connection to our HTTPS gateway.
-    request_proxies = {"http": None, "https": None} if TELEGRAM_GATEWAY_ENABLED else HTTP_PROXIES
+    if TELEGRAM_GATEWAY_ENABLED:
+        url, headers = route_telegram_file_request(
+            url,
+            headers,
+            bot_token=BOT_TOKEN,
+            gateway_url=TELEGRAM_GATEWAY_URL,
+            gateway_secret=TELEGRAM_GATEWAY_SECRET,
+        )
+        # Keep PythonAnywhere's allowlisted HTTPS proxy for the workers.dev host.
+        request_proxies = {}
+    else:
+        request_proxies = HTTP_PROXIES
     transient_statuses = {429, 500, 502, 503, 504}
 
     for attempt in range(1, attempts + 1):
