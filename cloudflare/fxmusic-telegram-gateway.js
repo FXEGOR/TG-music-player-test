@@ -70,6 +70,7 @@ function copyFileHeaders(upstream) {
   }
   headers.set("Accept-Ranges", headers.get("Accept-Ranges") || "bytes");
   headers.set("Cache-Control", "private, no-store");
+  headers.set("Timing-Allow-Origin", "*");
   headers.set("X-Content-Type-Options", "nosniff");
   return headers;
 }
@@ -152,10 +153,15 @@ async function proxyFile(request, env, encodedPath) {
       return json({ error: "Telegram file is temporarily unavailable", telegram_status: upstream.status },
         upstream.status === 429 || upstream.status >= 500 ? 503 : 502, extra);
     }
+    const responseHeaders = copyFileHeaders(upstream);
+    responseHeaders.set(
+      "Server-Timing",
+      `telegram;dur=${Math.max(0, performance.now() - streamStartedAt).toFixed(1)}`,
+    );
     return new Response(request.method === "HEAD" ? null : upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
-      headers: copyFileHeaders(upstream),
+      headers: responseHeaders,
     });
   } catch (_error) {
     return json({ error: "Telegram file connection failed" }, 502);
@@ -241,6 +247,7 @@ async function fetchSignedTelegramFile(request, env, filePath) {
 }
 
 async function proxySignedStream(request, env, mediaId) {
+  const streamStartedAt = performance.now();
   if (!FILE_METHODS.has(request.method)) {
     return json({ error: "HTTP method not allowed" }, 405);
   }
