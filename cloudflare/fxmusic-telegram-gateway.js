@@ -3,8 +3,9 @@
  * Deploy as a NEW Cloudflare Worker. Do not replace fxmusicstreamtest.
  *
  * Worker secrets:
- *   TELEGRAM_BOT_TOKEN       Telegram bot token
- *   TELEGRAM_GATEWAY_SECRET  long random shared secret used by PythonAnywhere
+ *   BOT_TOKEN                 Telegram bot token (matches Python private_config.py)
+ *   TELEGRAM_BOT_TOKEN        Accepted as a backward-compatible alias
+ *   TELEGRAM_GATEWAY_SECRET   long random shared secret used by PythonAnywhere
  */
 
 const API_METHODS = new Set([
@@ -15,6 +16,16 @@ const API_METHODS = new Set([
 const API_HTTP_METHODS = new Set(["GET", "POST"]);
 const FILE_METHODS = new Set(["GET", "HEAD"]);
 const MAX_FILE_PATH_LENGTH = 1024;
+
+// Keep the long-standing Python setting name as the canonical Cloudflare name.
+// Accept TELEGRAM_BOT_TOKEN too, so older Worker deployments remain compatible.
+function getBotToken(env) {
+  const botToken = typeof env.BOT_TOKEN === "string" ? env.BOT_TOKEN.trim() : "";
+  const telegramBotToken = typeof env.TELEGRAM_BOT_TOKEN === "string"
+    ? env.TELEGRAM_BOT_TOKEN.trim()
+    : "";
+  return botToken || telegramBotToken;
+}
 
 function json(data, status = 200, extra = {}) {
   const headers = new Headers({
@@ -65,7 +76,7 @@ async function proxyBotApi(request, env, method) {
   if (!API_HTTP_METHODS.has(request.method)) return json({ ok: false, error: "HTTP method not allowed" }, 405);
 
   const incoming = new URL(request.url);
-  const target = new URL(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`);
+  const target = new URL(`https://api.telegram.org/bot${getBotToken(env)}/${method}`);
   if (request.method === "GET") target.search = incoming.search;
 
   const headers = new Headers({ Accept: "application/json" });
@@ -115,7 +126,7 @@ async function proxyFile(request, env, encodedPath) {
   if (!validFilePath(filePath)) return json({ error: "Invalid file path" }, 400);
 
   const safePath = filePath.split("/").map(encodeURIComponent).join("/");
-  const target = `https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${safePath}`;
+  const target = `https://api.telegram.org/file/bot${getBotToken(env)}/${safePath}`;
   const headers = new Headers({ Accept: "*/*" });
   for (const name of ["Range", "If-Range"]) {
     const value = request.headers.get(name);
@@ -151,7 +162,7 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ status: "ok", service: "fxmusic-telegram-gateway" });
     }
-    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_GATEWAY_SECRET) {
+    if (!getBotToken(env) || !env.TELEGRAM_GATEWAY_SECRET) {
       return json({ error: "Gateway is not configured" }, 503);
     }
     if (!authorized(request, env)) return json({ error: "Unauthorized" }, 401);
