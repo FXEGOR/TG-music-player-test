@@ -327,6 +327,8 @@ test("Worker streams signed media directly and preserves byte ranges", async () 
     assert.equal(response.headers.get("Accept-Ranges"), "bytes");
     assert.equal(response.headers.get("Cache-Control"), "private, no-store");
     assert.equal(response.headers.get("Timing-Allow-Origin"), "*");
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.match(response.headers.get("Access-Control-Expose-Headers") || "", /Server-Timing/i);
     assert.match(response.headers.get("Server-Timing") || "", /^telegram;dur=\d+(?:\.\d+)?$/);
     assert.equal(upstreamUrl, "https://api.telegram.org/file/bottest-bot-token/music/file.mp3");
     assert.equal(upstreamRange, "bytes=0-3");
@@ -334,6 +336,26 @@ test("Worker streams signed media directly and preserves byte ranges", async () 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("Worker allows CORS preflight for signed stream range probes", async () => {
+  const url = await signedStreamUrl(validStreamClaims());
+  const response = await worker.fetch(new Request(url, {
+    method: "OPTIONS",
+    headers: {
+      "Origin": "https://player.example",
+      "Access-Control-Request-Method": "GET",
+      "Access-Control-Request-Headers": "range",
+    },
+  }), {
+    BOT_TOKEN: "test-bot-token",
+    TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+  });
+
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.match(response.headers.get("Access-Control-Allow-Methods") || "", /GET/);
+  assert.match(response.headers.get("Access-Control-Allow-Headers") || "", /Range/i);
 });
 
 test("Worker rejects an invalid signed media URL without contacting Telegram", async () => {
