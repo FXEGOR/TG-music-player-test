@@ -1,5 +1,6 @@
 /**
  * FX Music Player — private Telegram gateway for the PythonAnywhere backend.
+ * Production build source: main (entry-point update after branch alignment, 2026-12-15).
  * Deploy as a NEW Cloudflare Worker. Do not replace fxmusicstreamtest.
  *
  * Worker secrets:
