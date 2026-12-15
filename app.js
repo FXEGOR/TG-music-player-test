@@ -5100,13 +5100,18 @@ function startMediaGatewayProbe(session) {
     var probeStartedAt = window.performance && window.performance.now
         ? window.performance.now()
         : Date.now();
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timeoutId = controller ? window.setTimeout(function() {
+        controller.abort();
+    }, 12000) : null;
 
     fetch(session.url, {
         method: 'GET',
         mode: 'cors',
         credentials: 'omit',
         cache: 'no-store',
-        headers: { Range: 'bytes=0-0' }
+        headers: { Range: 'bytes=0-262143' },
+        signal: controller ? controller.signal : undefined
     }).then(function(response) {
         var headersAt = window.performance && window.performance.now
             ? window.performance.now()
@@ -5115,32 +5120,34 @@ function startMediaGatewayProbe(session) {
         var serverTiming = response.headers.get('Server-Timing') || '';
         var timingMatch = serverTiming.match(/(?:^|[,;])\s*telegram\s*;\s*dur=([0-9.]+)/i);
         var workerMs = timingMatch ? Math.max(0, Math.round(Number(timingMatch[1]))) : null;
-        var bodyReader = response.body && response.body.getReader ? response.body.getReader() : null;
 
-        if (!bodyReader) {
+        if (response.status !== 206) {
+            try { if (response.body) response.body.cancel(); } catch (e) {}
             return {
                 status: response.status,
                 ttfbMs: ttfbMs,
                 workerMs: workerMs,
-                firstByteMs: null
+                bodyMs: null,
+                bytes: 0,
+                rangeRejected: true
             };
         }
 
-        return bodyReader.read().then(function(chunk) {
-            var firstByteAt = window.performance && window.performance.now
+        return response.arrayBuffer().then(function(buffer) {
+            var completedAt = window.performance && window.performance.now
                 ? window.performance.now()
                 : Date.now();
-            try { bodyReader.cancel(); } catch (e) {}
             return {
                 status: response.status,
                 ttfbMs: ttfbMs,
                 workerMs: workerMs,
-                firstByteMs: chunk && !chunk.done
-                    ? Math.max(0, Math.round(firstByteAt - probeStartedAt))
-                    : null
+                bodyMs: Math.max(0, Math.round(completedAt - headersAt)),
+                bytes: buffer.byteLength,
+                rangeRejected: false
             };
         });
     }).then(function(result) {
+        if (timeoutId) window.clearTimeout(timeoutId);
         session.gatewayProbe = result;
         if (session === fxPlaybackSession && session.firstPlayingAt && session.diagnosticMediaElement) {
             showPlaybackStartupDiagnostic(
@@ -5150,6 +5157,7 @@ function startMediaGatewayProbe(session) {
             );
         }
     }).catch(function(error) {
+        if (timeoutId) window.clearTimeout(timeoutId);
         session.gatewayProbe = { error: error && error.name ? error.name : 'NetworkError' };
         if (session === fxPlaybackSession && session.firstPlayingAt && session.diagnosticMediaElement) {
             showPlaybackStartupDiagnostic(
@@ -5160,18 +5168,24 @@ function startMediaGatewayProbe(session) {
         }
     });
 }
-
 function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
     var resource = null;
     var networkMs = null;
     var telegramMs = null;
+    var mediaBodyMs = null;
+    var mediaBytes = null;
     var mediaUrl = (mediaElement && (mediaElement.currentSrc || mediaElement.src))
         || session.mediaCurrentSrc || session.url || '';
 
     try {
         if (window.performance && mediaUrl) {
             var entries = window.performance.getEntriesByName(mediaUrl, 'resource');
-            resource = entries && entries.length ? entries[entries.length - 1] : null;
+            // Ignore the diagnostic fetch probe. We want the HTML media element's
+            // own request, not the separate Range fetch.
+            var mediaEntries = entries ? entries.filter(function(entry) {
+                return entry && entry.initiatorType !== 'fetch' && entry.initiatorType !== 'xmlhttprequest';
+            }) : [];
+            resource = mediaEntries.length ? mediaEntries[mediaEntries.length - 1] : null;
 
             // currentSrc is absolute, while the original queue URL can be relative.
             // Fall back to normalized URL matching in the retained resource entries.
@@ -5180,8 +5194,13 @@ function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
                 var allEntries = window.performance.getEntriesByType('resource');
                 for (var i = allEntries.length - 1; i >= 0; i--) {
                     try {
-                        if (new URL(allEntries[i].name, document.baseURI).href === expectedUrl) {
-                            resource = allEntries[i];
+                        var candidate = allEntries[i];
+                        if (
+                            candidate.initiatorType !== 'fetch' &&
+                            candidate.initiatorType !== 'xmlhttprequest' &&
+                            new URL(candidate.name, document.baseURI).href === expectedUrl
+                        ) {
+                            resource = candidate;
                             break;
                         }
                     } catch (e) {}
@@ -5190,6 +5209,12 @@ function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
         }
         if (resource && resource.responseStart > resource.startTime) {
             networkMs = Math.max(0, Math.round(resource.responseStart - resource.startTime));
+        }
+        if (resource && resource.responseEnd > resource.responseStart && resource.responseStart > 0) {
+            mediaBodyMs = Math.max(0, Math.round(resource.responseEnd - resource.responseStart));
+        }
+        if (resource && Number.isFinite(Number(resource.encodedBodySize)) && resource.encodedBodySize > 0) {
+            mediaBytes = Math.round(resource.encodedBodySize);
         }
         if (resource && Array.isArray(resource.serverTiming)) {
             var telegramTiming = resource.serverTiming.find(function(item) {
@@ -5248,14 +5273,23 @@ function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
                 parts.push((fxLanguage === 'en' ? 'Outside Worker: ' : 'Вне шлюза: ')
                     + Math.max(0, probe.ttfbMs - probe.workerMs) + (fxLanguage === 'en' ? ' ms' : ' мс'));
             }
-            parts.push((fxLanguage === 'en' ? 'HTTP: ' : 'HTTP: ') + probe.status
-                + (probe.firstByteMs === null ? '' : (fxLanguage === 'en' ? ' · first byte ' : ' · первый байт ') + probe.firstByteMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
+            parts.push((fxLanguage === 'en' ? 'HTTP: ' : 'HTTP: ') + probe.status);
+            if (probe.rangeRejected) {
+                parts.push(fxLanguage === 'en' ? 'Range not honored' : 'Range не поддержан');
+            } else if (Number.isFinite(probe.bodyMs)) {
+                parts.push((fxLanguage === 'en' ? '256 KB body: ' : 'Тело 256 КБ: ')
+                    + probe.bodyMs + (fxLanguage === 'en' ? ' ms' : ' мс')
+                    + (Number.isFinite(probe.bytes) ? ' (' + Math.round(probe.bytes / 1024) + ' КБ)' : ''));
+            }
         }
     }
-    parts.push((fxLanguage === 'en' ? 'Network: ' : 'Сеть: ')
+    parts.push((fxLanguage === 'en' ? 'Media network: ' : 'Сеть аудио: ')
         + (networkMs === null ? (fxLanguage === 'en' ? 'n/a' : 'нет данных') : networkMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
-    parts.push((fxLanguage === 'en' ? 'Telegram: ' : 'Telegram: ')
+    parts.push((fxLanguage === 'en' ? 'Media Telegram: ' : 'Telegram аудио: ')
         + (telegramMs === null ? (fxLanguage === 'en' ? 'n/a' : 'нет данных') : telegramMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
+    parts.push((fxLanguage === 'en' ? 'Media body: ' : 'Тело аудио: ')
+        + (mediaBodyMs === null ? (fxLanguage === 'en' ? 'pending' : 'не завершено') : mediaBodyMs + (fxLanguage === 'en' ? ' ms' : ' мс'))
+        + (mediaBytes === null ? '' : ' · ' + Math.round(mediaBytes / 1024) + ' КБ'));
 
     var diagnostic = document.getElementById('fx-playback-startup-diagnostic');
     if (!diagnostic) {
