@@ -5093,6 +5093,74 @@ function syncBtns(ic) {
     if (big) big.innerHTML = svg;
 }
 
+function showPlaybackStartupDiagnostic(session, startupMs) {
+    var resource = null;
+    var networkMs = null;
+    var telegramMs = null;
+
+    try {
+        var entries = window.performance && window.performance.getEntriesByName(session.url, 'resource');
+        resource = entries && entries.length ? entries[entries.length - 1] : null;
+        if (resource && resource.responseStart > resource.startTime) {
+            networkMs = Math.max(0, Math.round(resource.responseStart - resource.startTime));
+        }
+        if (resource && Array.isArray(resource.serverTiming)) {
+            var telegramTiming = resource.serverTiming.find(function(item) {
+                return item && item.name === 'telegram';
+            });
+            if (telegramTiming && Number.isFinite(Number(telegramTiming.duration))) {
+                telegramMs = Math.max(0, Math.round(Number(telegramTiming.duration)));
+            }
+        }
+    } catch (e) {}
+
+    var seconds = (Math.max(0, startupMs) / 1000).toFixed(1);
+    var parts = [
+        (fxLanguage === 'en' ? 'Start: ' : 'Запуск: ') + seconds + ' s'.replace(' s', fxLanguage === 'en' ? ' s' : ' с')
+    ];
+    if (networkMs !== null) {
+        parts.push((fxLanguage === 'en' ? 'Network: ' : 'Сеть: ') + networkMs + ' ms'.replace(' ms', fxLanguage === 'en' ? ' ms' : ' мс'));
+    }
+    if (telegramMs !== null) {
+        parts.push((fxLanguage === 'en' ? 'Telegram: ' : 'Telegram: ') + telegramMs + (fxLanguage === 'en' ? ' ms' : ' мс'));
+    }
+
+    var diagnostic = document.getElementById('fx-playback-startup-diagnostic');
+    if (!diagnostic) {
+        diagnostic = document.createElement('div');
+        diagnostic.id = 'fx-playback-startup-diagnostic';
+        diagnostic.setAttribute('role', 'status');
+        diagnostic.setAttribute('aria-live', 'polite');
+        diagnostic.style.cssText = [
+            'position:fixed',
+            'left:50%',
+            'top:calc(12px + var(--fx-content-safe-top, 0px))',
+            'transform:translateX(-50%)',
+            'z-index:700',
+            'max-width:calc(100vw - 24px)',
+            'padding:9px 13px',
+            'border:1px solid rgba(255,255,255,.16)',
+            'border-radius:12px',
+            'background:rgba(18,20,26,.96)',
+            'color:#fff',
+            'font:600 12px/1.35 system-ui,sans-serif',
+            'text-align:center',
+            'box-shadow:0 6px 24px rgba(0,0,0,.32)',
+            'pointer-events:none',
+            'opacity:0',
+            'transition:opacity .18s ease'
+        ].join(';');
+        document.body.appendChild(diagnostic);
+    }
+
+    diagnostic.textContent = parts.join(' · ');
+    diagnostic.style.opacity = '1';
+    if (window.fxPlaybackDiagnosticTimer) window.clearTimeout(window.fxPlaybackDiagnosticTimer);
+    window.fxPlaybackDiagnosticTimer = window.setTimeout(function() {
+        diagnostic.style.opacity = '0';
+    }, 10000);
+}
+
 function setPlaybackState(state, session) {
     var activeSession = session || fxPlaybackSession;
     if (!activeSession || activeSession !== fxPlaybackSession || activeSession.slot !== activeQueueSlot) return;
@@ -5123,6 +5191,7 @@ function setPlaybackState(state, session) {
                 startupMs: startupMs,
                 type: activeSession.type
             });
+            showPlaybackStartupDiagnostic(activeSession, startupMs);
             try {
                 var entries = window.performance && window.performance.getEntriesByName(activeSession.url, 'resource');
                 var resource = entries && entries.length ? entries[entries.length - 1] : null;
