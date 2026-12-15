@@ -71,6 +71,11 @@ function copyFileHeaders(upstream) {
   headers.set("Accept-Ranges", headers.get("Accept-Ranges") || "bytes");
   headers.set("Cache-Control", "private, no-store");
   headers.set("Timing-Allow-Origin", "*");
+  headers.set("Access-Control-Allow-Origin", "*");
+  headers.set(
+    "Access-Control-Expose-Headers",
+    "Accept-Ranges, Content-Length, Content-Range, Server-Timing",
+  );
   headers.set("X-Content-Type-Options", "nosniff");
   return headers;
 }
@@ -330,6 +335,17 @@ export default {
     }
     const streamMatch = url.pathname.match(/^\/stream\/(\d+)$/);
     if (streamMatch) {
+      if (request.method === "OPTIONS") {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+            "Access-Control-Allow-Headers": "Range",
+            "Access-Control-Max-Age": "86400",
+          },
+        });
+      }
       if (!getBotToken(env) || !(env.MEDIA_GATEWAY_SECRET || env.TELEGRAM_GATEWAY_SECRET)) {
         return json({ error: "Media gateway is not configured" }, 503);
       }
