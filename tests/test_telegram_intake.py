@@ -5,6 +5,7 @@ import unittest
 from backend.telegram_intake import (
     find_user_media_duplicate,
     normalize_media_label,
+    resolve_media_duration,
     telegram_reply_targets,
 )
 
@@ -134,6 +135,20 @@ class TelegramReplyRoutingTests(unittest.TestCase):
 
 
 class TelegramMediaNormalizationTests(unittest.TestCase):
+    def test_stored_telegram_duration_is_used_when_no_catalog_duration_exists(self):
+        self.assertEqual(resolve_media_duration(212), 212)
+
+    def test_catalog_duration_takes_precedence_over_stored_telegram_duration(self):
+        self.assertEqual(resolve_media_duration(212, 184500), 184.5)
+
+    def test_catalog_duration_of_zero_is_preserved(self):
+        self.assertEqual(resolve_media_duration(212, 0), 0)
+
+    def test_missing_or_invalid_durations_return_none(self):
+        self.assertIsNone(resolve_media_duration(None))
+        self.assertIsNone(resolve_media_duration("not-a-duration"))
+        self.assertIsNone(resolve_media_duration(-1))
+
     def test_title_normalization(self):
         self.assertEqual(
             normalize_media_label("  NORTHERN-LIGHTS.MP3 "),
