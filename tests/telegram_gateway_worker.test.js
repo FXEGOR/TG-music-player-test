@@ -356,6 +356,7 @@ test("Worker allows CORS preflight for signed stream range probes", async () => 
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
   assert.match(response.headers.get("Access-Control-Allow-Methods") || "", /GET/);
   assert.match(response.headers.get("Access-Control-Allow-Headers") || "", /Range/i);
+  assert.match(response.headers.get("Access-Control-Allow-Headers") || "", /If-Range/i);
 });
 
 test("Worker rejects an invalid signed media URL without contacting Telegram", async () => {
