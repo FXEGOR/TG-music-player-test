@@ -341,7 +341,7 @@ export default {
           headers: {
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-            "Access-Control-Allow-Headers": "Range",
+            "Access-Control-Allow-Headers": "Range, If-Range",
             "Access-Control-Max-Age": "86400",
           },
         });
