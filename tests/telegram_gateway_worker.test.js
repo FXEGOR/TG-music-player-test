@@ -1,7 +1,4 @@
 import test from "node:test";
-import { webcrypto } from "node:crypto";
-
-globalThis.crypto = webcrypto;
 import assert from "node:assert/strict";
 
 import worker from "../cloudflare/fxmusic-telegram-gateway.js";
@@ -273,14 +270,14 @@ function hexFromBytes(bytes) {
 
 async function signedStreamUrl(payload, secret = "test-gateway-secret") {
   const payloadPart = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const key = await webcrypto.subtle.importKey(
+  const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
   );
-  const signature = hexFromBytes(new Uint8Array(await webcrypto.subtle.sign(
+  const signature = hexFromBytes(new Uint8Array(await crypto.subtle.sign(
     "HMAC", key, new TextEncoder().encode(payloadPart),
   )));
   return `https://gateway.example/stream/${payload.mid}?p=${payloadPart}&s=${signature}`;
