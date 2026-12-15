@@ -153,15 +153,10 @@ async function proxyFile(request, env, encodedPath) {
       return json({ error: "Telegram file is temporarily unavailable", telegram_status: upstream.status },
         upstream.status === 429 || upstream.status >= 500 ? 503 : 502, extra);
     }
-    const responseHeaders = copyFileHeaders(upstream);
-    responseHeaders.set(
-      "Server-Timing",
-      `telegram;dur=${Math.max(0, performance.now() - streamStartedAt).toFixed(1)}`,
-    );
     return new Response(request.method === "HEAD" ? null : upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
-      headers: responseHeaders,
+      headers: copyFileHeaders(upstream),
     });
   } catch (_error) {
     return json({ error: "Telegram file connection failed" }, 502);
@@ -312,10 +307,15 @@ async function proxySignedStream(request, env, mediaId) {
       );
     }
 
+    const responseHeaders = copyFileHeaders(upstream);
+    responseHeaders.set(
+      "Server-Timing",
+      `telegram;dur=${Math.max(0, performance.now() - streamStartedAt).toFixed(1)}`,
+    );
     return new Response(request.method === "HEAD" ? null : upstream.body, {
       status: upstream.status,
       statusText: upstream.statusText,
-      headers: copyFileHeaders(upstream),
+      headers: responseHeaders,
     });
   } catch (_error) {
     return json({ error: "Telegram file connection failed" }, 502);
