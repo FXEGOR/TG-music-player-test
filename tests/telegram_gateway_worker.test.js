@@ -1,4 +1,7 @@
 import test from "node:test";
+import { webcrypto } from "node:crypto";
+
+globalThis.crypto = webcrypto;
 import assert from "node:assert/strict";
 
 import worker from "../cloudflare/fxmusic-telegram-gateway.js";
@@ -258,6 +261,147 @@ test("Worker protects setWebhook with gateway authorization", async () => {
     assert.equal(response.status, 401);
     assert.deepEqual(await response.json(), { error: "Unauthorized" });
     assert.equal(upstreamCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+function hexFromBytes(bytes) {
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+async function signedStreamUrl(payload, secret = "test-gateway-secret") {
+  const payloadPart = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const key = await webcrypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = hexFromBytes(new Uint8Array(await webcrypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode(payloadPart),
+  )));
+  return `https://gateway.example/stream/${payload.mid}?p=${payloadPart}&s=${signature}`;
+}
+
+function validStreamClaims(overrides = {}) {
+  return {
+    v: 1,
+    mid: 1475,
+    uid: "123456789",
+    fid: "telegram-file-id",
+    fp: "music/file.mp3",
+    typ: "tg_audio",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+    ...overrides,
+  };
+}
+
+test("Worker streams signed media directly and preserves byte ranges", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamUrl = "";
+  let upstreamRange = "";
+  globalThis.fetch = async (input, init = {}) => {
+    upstreamUrl = String(input);
+    upstreamRange = new Headers(init.headers).get("Range") || "";
+    return new Response(new Uint8Array([1, 2, 3, 4]), {
+      status: 206,
+      headers: {
+        "Content-Type": "audio/mpeg",
+        "Content-Length": "4",
+        "Content-Range": "bytes 0-3/100",
+        "Accept-Ranges": "bytes",
+      },
+    });
+  };
+
+  try {
+    const url = await signedStreamUrl(validStreamClaims());
+    const request = new Request(url, { headers: { Range: "bytes=0-3" } });
+    const response = await worker.fetch(request, {
+      BOT_TOKEN: "test-bot-token",
+      TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+    });
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get("Content-Type"), "audio/mpeg");
+    assert.equal(response.headers.get("Content-Range"), "bytes 0-3/100");
+    assert.equal(response.headers.get("Accept-Ranges"), "bytes");
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(upstreamUrl, "https://api.telegram.org/file/bottest-bot-token/music/file.mp3");
+    assert.equal(upstreamRange, "bytes=0-3");
+    assert.deepEqual(Array.from(new Uint8Array(await response.arrayBuffer())), [1, 2, 3, 4]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Worker rejects an invalid signed media URL without contacting Telegram", async () => {
+  const originalFetch = globalThis.fetch;
+  let upstreamCalls = 0;
+  globalThis.fetch = async () => {
+    upstreamCalls += 1;
+    return new Response("unexpected", { status: 200 });
+  };
+
+  try {
+    const url = await signedStreamUrl(validStreamClaims());
+    const tampered = url.replace(/s=[^&]+$/, "s=" + "0".repeat(64));
+    const response = await worker.fetch(new Request(tampered), {
+      BOT_TOKEN: "test-bot-token",
+      TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+    });
+    assert.equal(response.status, 403);
+    assert.equal(upstreamCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Worker refreshes a stale Telegram file path and retries the byte-range request", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const target = String(input);
+    calls.push({ target, method: init.method, range: new Headers(init.headers).get("Range") });
+    if (target.endsWith("/old/file.mp3")) {
+      return new Response("not found", { status: 404 });
+    }
+    if (target === "https://api.telegram.org/bottest-bot-token/getFile?file_id=telegram-file-id") {
+      return new Response(JSON.stringify({
+        ok: true, result: { file_path: "new/file.mp3" },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (target.endsWith("/new/file.mp3")) {
+      return new Response(new Uint8Array([7, 8]), {
+        status: 206,
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Content-Length": "2",
+          "Content-Range": "bytes 0-1/20",
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+    throw new Error("Unexpected upstream URL");
+  };
+
+  try {
+    const url = await signedStreamUrl(validStreamClaims({ fp: "old/file.mp3" }));
+    const response = await worker.fetch(new Request(url, {
+      headers: { Range: "bytes=0-1" },
+    }), {
+      BOT_TOKEN: "test-bot-token",
+      TELEGRAM_GATEWAY_SECRET: "test-gateway-secret",
+    });
+    assert.equal(response.status, 206);
+    assert.deepEqual(calls.map((item) => item.target), [
+      "https://api.telegram.org/file/bottest-bot-token/old/file.mp3",
+      "https://api.telegram.org/bottest-bot-token/getFile?file_id=telegram-file-id",
+      "https://api.telegram.org/file/bottest-bot-token/new/file.mp3",
+    ]);
+    assert.ok(calls.every((item) => item.range === "bytes=0-1" || item.range === null));
   } finally {
     globalThis.fetch = originalFetch;
   }
