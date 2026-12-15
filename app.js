@@ -5053,6 +5053,7 @@ vkPlayerObj.on('paused', function() {
     audio.preload = 'auto';
     audio.src = x.url || '';
     audio.load();
+    startMediaGatewayProbe(playbackSession);
     var startAudio = function() {
         if (resumeAt > 0 && isFinite(audio.duration)) {
             try { audio.currentTime = Math.min(resumeAt, Math.max(0, audio.duration - 1)); } catch (e) {}
@@ -5091,6 +5092,73 @@ function syncBtns(ic) {
                 : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4L19 12z"/></svg>'));
     if (mini) mini.innerHTML = svg;
     if (big) big.innerHTML = svg;
+}
+
+function startMediaGatewayProbe(session) {
+    if (!session || session.gatewayProbeStarted || !session.url || session.type !== 'tg_audio') return;
+    session.gatewayProbeStarted = true;
+    var probeStartedAt = window.performance && window.performance.now
+        ? window.performance.now()
+        : Date.now();
+
+    fetch(session.url, {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { Range: 'bytes=0-0' }
+    }).then(function(response) {
+        var headersAt = window.performance && window.performance.now
+            ? window.performance.now()
+            : Date.now();
+        var ttfbMs = Math.max(0, Math.round(headersAt - probeStartedAt));
+        var serverTiming = response.headers.get('Server-Timing') || '';
+        var timingMatch = serverTiming.match(/(?:^|[,;])\\s*telegram\\s*;\\s*dur=([0-9.]+)/i);
+        var workerMs = timingMatch ? Math.max(0, Math.round(Number(timingMatch[1]))) : null;
+        var bodyReader = response.body && response.body.getReader ? response.body.getReader() : null;
+
+        if (!bodyReader) {
+            return {
+                status: response.status,
+                ttfbMs: ttfbMs,
+                workerMs: workerMs,
+                firstByteMs: null
+            };
+        }
+
+        return bodyReader.read().then(function(chunk) {
+            var firstByteAt = window.performance && window.performance.now
+                ? window.performance.now()
+                : Date.now();
+            try { bodyReader.cancel(); } catch (e) {}
+            return {
+                status: response.status,
+                ttfbMs: ttfbMs,
+                workerMs: workerMs,
+                firstByteMs: chunk && !chunk.done
+                    ? Math.max(0, Math.round(firstByteAt - probeStartedAt))
+                    : null
+            };
+        });
+    }).then(function(result) {
+        session.gatewayProbe = result;
+        if (session === fxPlaybackSession && session.firstPlayingAt && session.diagnosticMediaElement) {
+            showPlaybackStartupDiagnostic(
+                session,
+                session.firstPlayingAt - session.startedAt,
+                session.diagnosticMediaElement
+            );
+        }
+    }).catch(function(error) {
+        session.gatewayProbe = { error: error && error.name ? error.name : 'NetworkError' };
+        if (session === fxPlaybackSession && session.firstPlayingAt && session.diagnosticMediaElement) {
+            showPlaybackStartupDiagnostic(
+                session,
+                session.firstPlayingAt - session.startedAt,
+                session.diagnosticMediaElement
+            );
+        }
+    });
 }
 
 function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
@@ -5167,6 +5235,23 @@ function showPlaybackStartupDiagnostic(session, startupMs, mediaElement) {
         parts.push((fxLanguage === 'en' ? 'Progress events: ' : 'Событий прогресса: ')
             + session.progressEventCount);
     }
+    if (session.gatewayProbe) {
+        var probe = session.gatewayProbe;
+        if (probe.error) {
+            parts.push(fxLanguage === 'en' ? 'Probe: failed' : 'Проба: ошибка');
+        } else {
+            parts.push((fxLanguage === 'en' ? 'Probe TTFB: ' : 'Проба TTFB: ')
+                + probe.ttfbMs + (fxLanguage === 'en' ? ' ms' : ' мс'));
+            parts.push((fxLanguage === 'en' ? 'Worker: ' : 'Шлюз: ')
+                + (probe.workerMs === null ? (fxLanguage === 'en' ? 'n/a' : 'нет данных') : probe.workerMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
+            if (probe.workerMs !== null) {
+                parts.push((fxLanguage === 'en' ? 'Outside Worker: ' : 'Вне шлюза: ')
+                    + Math.max(0, probe.ttfbMs - probe.workerMs) + (fxLanguage === 'en' ? ' ms' : ' мс'));
+            }
+            parts.push((fxLanguage === 'en' ? 'HTTP: ' : 'HTTP: ') + probe.status
+                + (probe.firstByteMs === null ? '' : (fxLanguage === 'en' ? ' · first byte ' : ' · первый байт ') + probe.firstByteMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
+        }
+    }
     parts.push((fxLanguage === 'en' ? 'Network: ' : 'Сеть: ')
         + (networkMs === null ? (fxLanguage === 'en' ? 'n/a' : 'нет данных') : networkMs + (fxLanguage === 'en' ? ' ms' : ' мс')));
     parts.push((fxLanguage === 'en' ? 'Telegram: ' : 'Telegram: ')
@@ -5214,6 +5299,7 @@ function setPlaybackState(state, session, mediaElement) {
     if (mediaElement) {
         try {
             activeSession.mediaCurrentSrc = mediaElement.currentSrc || mediaElement.src || activeSession.url || '';
+            activeSession.diagnosticMediaElement = mediaElement;
         } catch (e) {}
     }
     var q = queueSlots[activeSession.slot];
