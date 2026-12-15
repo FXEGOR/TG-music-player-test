@@ -4859,6 +4859,13 @@ function play(i) {
 }
 
 // Internal playback: moves inside the already active queue without replacing it.
+function deferCurrentMediaViewRefresh(session) {
+    window.setTimeout(function() {
+        if (session !== fxPlaybackSession || session.slot !== activeQueueSlot) return;
+        refreshCurrentMediaView();
+    }, 0);
+}
+
 function playQueueTrack(i, options) {
     options = options || {};
     window._fxPlaybackQueueSlot = activeQueueSlot;
@@ -4919,8 +4926,6 @@ function playQueueTrack(i, options) {
             : 'Ссылка на этот Telegram-файл ещё не обновилась. Проверьте подключение и повторите запуск.');
         return;
     }
-    // Обновляем активную строку для любого типа аудио/видео, не сбрасывая экран плейлиста.
-    refreshCurrentMediaView();
     var resumeAt = options.resume ? Math.max(0, Number(q.position) || 0) : 0;
     if (!options.resume) q.position = 0;
     q.insertCursor = idx + 1;
@@ -4968,6 +4973,7 @@ tgVid.load();
         } else {
             tgVid.play().catch(function() { setPlaybackState('error', playbackSession); });
         }
+        deferCurrentMediaViewRefresh(playbackSession);
         document.getElementById('mini-player').classList.add('visible');
         document.getElementById('mini-title').textContent = x.title || (fxLanguage === 'en' ? 'Video' : 'Видео');
         document.getElementById('mini-artist').textContent = fxLanguage === 'en' ? 'Telegram video' : 'Видео ТГ';
@@ -5034,6 +5040,7 @@ vkPlayerObj.on('paused', function() {
             }
         };
         ytFrame.src = vkPrefix + ids.shift() + '&id=' + ids.shift() + '&hd=2&autoplay=1&js_api=1';
+        deferCurrentMediaViewRefresh(playbackSession);
         persistDualQueues();
         renderQueueList();
         return;
@@ -5043,6 +5050,7 @@ vkPlayerObj.on('paused', function() {
     if (ytBox) { ytBox.style.display = 'none'; ytFrame.src = ''; }
     syncBtns('⏳');
     audio.pause();
+    audio.preload = 'auto';
     audio.src = x.url || '';
     audio.load();
     var startAudio = function() {
@@ -5067,6 +5075,7 @@ vkPlayerObj.on('paused', function() {
     } else {
         startAudio();
     }
+    deferCurrentMediaViewRefresh(playbackSession);
     persistDualQueues();
     renderQueueList();
 }
@@ -5114,6 +5123,22 @@ function setPlaybackState(state, session) {
                 startupMs: startupMs,
                 type: activeSession.type
             });
+            try {
+                var entries = window.performance && window.performance.getEntriesByName(activeSession.url, 'resource');
+                var resource = entries && entries.length ? entries[entries.length - 1] : null;
+                if (resource) {
+                    console.info('[FX playback] network timing', {
+                        ttfbMs: Math.max(0, Math.round(resource.responseStart - resource.startTime)),
+                        bodyMs: resource.responseEnd > 0
+                            ? Math.max(0, Math.round(resource.responseEnd - resource.responseStart))
+                            : null,
+                        bytes: resource.encodedBodySize || null,
+                        serverTiming: (resource.serverTiming || []).map(function(item) {
+                            return { name: item.name, durationMs: Math.round(item.duration) };
+                        })
+                    });
+                }
+            } catch (e) {}
         } else if (activeSession.bufferingStartedAt) {
             console.info('[FX playback] buffering ended', {
                 slot: activeSession.slot + 1,
