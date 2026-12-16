@@ -36,6 +36,54 @@ def _artwork_url(conn, table: str, owner_column: str, owner_id: int) -> Optional
     return value if value.startswith("https://") else None
 
 
+def _release_artwork_fields(conn, release_id: int) -> Dict[str, Optional[str]]:
+    """Expose Apple promotional album art only beside its confirmed store page.
+
+    Licensed/public-domain assets remain available as before. Apple iTunes promo
+    artwork is exposed only when the matching release has a confirmed Apple Music
+    URL, which the UI renders next to the artwork as the required store link.
+    """
+    row = conn.execute(
+        """SELECT aa.source_url,
+                  CASE WHEN aa.provider='Apple iTunes' THEN (
+                      SELECT re.external_url
+                        FROM release_external_ids re
+                       WHERE re.release_id=ra.release_id
+                         AND re.provider='Apple Music'
+                         AND re.match_status='confirmed'
+                         AND re.external_url LIKE 'https://music.apple.com/%'
+                       ORDER BY re.id
+                       LIMIT 1
+                  ) ELSE NULL END AS artwork_store_url
+             FROM release_artworks ra
+             JOIN artwork_assets aa ON aa.id=ra.artwork_id
+            WHERE ra.release_id=?
+              AND aa.source_url LIKE 'https://%'
+              AND (
+                    aa.rights_status IN ('licensed','public_domain')
+                    OR (
+                        aa.provider='Apple iTunes'
+                        AND EXISTS (
+                            SELECT 1 FROM release_external_ids re
+                             WHERE re.release_id=ra.release_id
+                               AND re.provider='Apple Music'
+                               AND re.match_status='confirmed'
+                               AND re.external_url LIKE 'https://music.apple.com/%'
+                        )
+                    )
+              )
+            ORDER BY ra.is_primary DESC, ra.position, ra.artwork_id DESC
+            LIMIT 1""",
+        (int(release_id),),
+    ).fetchone()
+    if not row:
+        return {"artwork_url": None, "artwork_store_url": None}
+    return {
+        "artwork_url": str(row["source_url"] or "").strip() or None,
+        "artwork_store_url": str(row["artwork_store_url"] or "").strip() or None,
+    }
+
+
 def _public_track_rows(conn, where_sql: str, params: tuple) -> List[Dict[str, Any]]:
     rows = conn.execute(
         f"""
@@ -145,39 +193,34 @@ def get_public_artist(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]:
     ).fetchall()
     artist["genres"] = [dict(genre) for genre in genre_rows]
 
-    artist["releases"] = [
-        dict(release) for release in catalog_conn.execute(
-            """SELECT DISTINCT r.public_id, r.title, r.release_type, r.release_date,
-                      (
-                        SELECT COUNT(*) FROM release_tracks rt2
-                        JOIN tracks t2 ON t2.id=rt2.track_id
-                        WHERE rt2.release_id=r.id AND t2.visibility_status='public'
-                          AND t2.verification_status='verified'
-                      ) AS track_count,
-                      (
-                        SELECT aa.source_url FROM release_artworks ra2
-                        JOIN artwork_assets aa ON aa.id=ra2.artwork_id
-                        WHERE ra2.release_id=r.id
-                          AND aa.rights_status IN ('licensed','public_domain')
-                          AND aa.source_url LIKE 'https://%'
-                        ORDER BY ra2.is_primary DESC, ra2.position, ra2.artwork_id DESC
-                        LIMIT 1
-                      ) AS artwork_url
-                 FROM releases r
-                WHERE r.visibility_status='public' AND r.verification_status='verified'
-                  AND (
-                    EXISTS (SELECT 1 FROM release_artists ra
-                             WHERE ra.release_id=r.id AND ra.artist_id=?)
-                    OR EXISTS (
-                        SELECT 1 FROM release_tracks rt
-                        JOIN track_artists ta ON ta.track_id=rt.track_id
-                        WHERE rt.release_id=r.id AND ta.artist_id=?
-                    )
-                  )
-                ORDER BY r.release_date DESC, r.title COLLATE NOCASE""",
-            (artist_id, artist_id),
-        ).fetchall()
-    ]
+    release_rows = catalog_conn.execute(
+        """SELECT DISTINCT r.id, r.public_id, r.title, r.release_type, r.release_date,
+                  (
+                    SELECT COUNT(*) FROM release_tracks rt2
+                    JOIN tracks t2 ON t2.id=rt2.track_id
+                    WHERE rt2.release_id=r.id AND t2.visibility_status='public'
+                      AND t2.verification_status='verified'
+                  ) AS track_count
+             FROM releases r
+            WHERE r.visibility_status='public' AND r.verification_status='verified'
+              AND (
+                EXISTS (SELECT 1 FROM release_artists ra
+                         WHERE ra.release_id=r.id AND ra.artist_id=?)
+                OR EXISTS (
+                    SELECT 1 FROM release_tracks rt
+                    JOIN track_artists ta ON ta.track_id=rt.track_id
+                    WHERE rt.release_id=r.id AND ta.artist_id=?
+                )
+              )
+            ORDER BY r.release_date DESC, r.title COLLATE NOCASE""",
+        (artist_id, artist_id),
+    ).fetchall()
+    artist["releases"] = []
+    for release_row in release_rows:
+        release = dict(release_row)
+        release_id = int(release.pop("id"))
+        release.update(_release_artwork_fields(catalog_conn, release_id))
+        artist["releases"].append(release)
 
     artist["tracks"] = _public_track_rows(
         catalog_conn,
@@ -203,9 +246,7 @@ def get_public_release(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]
 
     release = dict(row)
     release_id = int(release.pop("id"))
-    release["artwork_url"] = _artwork_url(
-        catalog_conn, "release_artworks", "release_id", release_id
-    )
+    release.update(_release_artwork_fields(catalog_conn, release_id))
     release["external_links"] = _safe_links(
         catalog_conn, "release_external_ids", "release_id", release_id
     )
@@ -373,6 +414,7 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
     rows = catalog_conn.execute(
         """
         SELECT
+            r.id,
             r.public_id,
             r.title,
             r.release_type,
@@ -424,16 +466,6 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
                 )
             ) AS artist_public_id,
             (
-                SELECT aa.source_url
-                  FROM release_artworks ra
-                  JOIN artwork_assets aa ON aa.id=ra.artwork_id
-                 WHERE ra.release_id=r.id
-                   AND aa.rights_status IN ('licensed','public_domain')
-                   AND aa.source_url LIKE 'https://%'
-                 ORDER BY ra.is_primary DESC, ra.position, ra.artwork_id DESC
-                 LIMIT 1
-            ) AS artwork_url,
-            (
                 SELECT COUNT(*)
                   FROM release_tracks rt
                   JOIN tracks t ON t.id=rt.track_id
@@ -452,7 +484,13 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
         """,
         (result_limit,),
     ).fetchall()
-    return [dict(row) for row in rows]
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        release_id = int(item.pop("id"))
+        item.update(_release_artwork_fields(catalog_conn, release_id))
+        items.append(item)
+    return items
 
 
 def lookup_public_collection_artists(
@@ -561,17 +599,7 @@ def lookup_public_collection_artists(
 
         release_rows = catalog_conn.execute(
             """
-            SELECT r.public_id, r.title, r.release_type, r.release_date,
-                   (
-                     SELECT aa.source_url
-                       FROM release_artworks ra
-                       JOIN artwork_assets aa ON aa.id=ra.artwork_id
-                      WHERE ra.release_id=r.id
-                        AND aa.rights_status IN ('licensed','public_domain')
-                        AND aa.source_url LIKE 'https://%'
-                      ORDER BY ra.is_primary DESC, ra.position, ra.artwork_id DESC
-                      LIMIT 1
-                   ) AS artwork_url,
+            SELECT r.id, r.public_id, r.title, r.release_type, r.release_date,
                    (
                      SELECT COUNT(*)
                        FROM release_tracks rt2
@@ -601,14 +629,14 @@ def lookup_public_collection_artists(
             """,
             (artist_id, artist_id, release_limit),
         ).fetchall()
-        artist["latest_releases"] = [
-            {
-                **dict(release),
-                "artist_name": row["name"],
-                "artist_public_id": row["public_id"],
-            }
-            for release in release_rows
-        ]
+        artist["latest_releases"] = []
+        for release_row in release_rows:
+            release = dict(release_row)
+            release_id = int(release.pop("id"))
+            release.update(_release_artwork_fields(catalog_conn, release_id))
+            release["artist_name"] = row["name"]
+            release["artist_public_id"] = row["public_id"]
+            artist["latest_releases"].append(release)
         results.append(artist)
 
     return results
