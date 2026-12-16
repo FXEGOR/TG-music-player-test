@@ -55,11 +55,28 @@
         .home-shortcut span { color: var(--accent); font-size: 16px; }
         .home-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
         .home-section-heading .home-title { margin: 0; }
-        .home-mix-button { display:inline-flex; align-items:center; gap:9px; min-height:40px; padding:5px 15px 5px 6px; border:1px solid var(--accent); border-radius:999px; background:var(--accent); color:#101318; font-size:15px; font-weight:750; line-height:1; cursor:pointer; transition:transform .15s ease,filter .15s ease; }
-        .home-mix-button:active { transform:scale(.97); filter:brightness(.96); }
-        .home-mix-button-icon { width:28px; height:28px; display:grid; place-items:center; flex:0 0 28px; border-radius:50%; background:rgba(0,0,0,.14); }
-        .home-mix-button-icon svg { width:16px; height:16px; display:block; margin-left:2px; fill:currentColor; }
         .home-section-caption { color: var(--text-sub); font-size: 10px; text-align: right; }
+        .home-mix-section { margin-top: 2px; }
+        .home-mix-hero { position:relative; isolation:isolate; display:grid; min-height:194px; overflow:hidden; border:1px solid rgba(255,255,255,.11); border-radius:21px; background:linear-gradient(125deg,#151321 0%,#111b27 54%,#121725 100%); box-shadow:0 12px 30px rgba(0,0,0,.20); }
+        .home-mix-hero::before,.home-mix-hero::after { content:""; position:absolute; z-index:-1; inset:-42%; pointer-events:none; filter:blur(30px); opacity:.68; transform:translate3d(0,0,0); }
+        .home-mix-hero::before { background:radial-gradient(ellipse at 18% 49%,rgba(133,37,120,.82),transparent 34%),radial-gradient(ellipse at 54% 56%,rgba(14,132,108,.70),transparent 35%),radial-gradient(ellipse at 85% 43%,rgba(33,94,163,.78),transparent 36%); }
+        .home-mix-hero::after { inset:-50%; background:radial-gradient(ellipse at 38% 30%,rgba(34,116,106,.40),transparent 31%),radial-gradient(ellipse at 73% 70%,rgba(102,46,142,.48),transparent 35%); filter:blur(42px); opacity:.54; }
+        .home-mix-hero.is-playing::before { animation:fxMixAmbientOne 9s ease-in-out infinite alternate; opacity:.92; }
+        .home-mix-hero.is-playing::after { animation:fxMixAmbientTwo 12s ease-in-out infinite alternate; opacity:.78; }
+        .home-mix-hero-button { position:relative; z-index:1; width:100%; min-height:194px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; padding:23px 18px 19px; border:0; background:transparent; color:#fff; text-align:center; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+        .home-mix-hero-button:active .home-mix-play-disc { transform:scale(.94); }
+        .home-mix-hero-button:focus-visible { outline:2px solid rgba(255,255,255,.9); outline-offset:-5px; border-radius:20px; }
+        .home-mix-play-disc { width:55px; height:55px; display:grid; place-items:center; border-radius:50%; background:rgba(255,255,255,.94); color:#151923; box-shadow:0 6px 24px rgba(0,0,0,.24); transition:transform .16s ease,box-shadow .2s ease; }
+        .home-mix-play-disc svg { width:21px; height:21px; display:block; margin-left:3px; fill:currentColor; }
+        .home-mix-hero-title { font-size:18px; font-weight:750; line-height:1.2; letter-spacing:-.02em; }
+        .home-mix-hero-subtitle { color:rgba(255,255,255,.72); font-size:12px; line-height:1.35; }
+        .home-mix-hero-count { margin-top:1px; color:rgba(255,255,255,.52); font-size:10px; line-height:1.3; }
+        .home-mix-hero.is-playing .home-mix-play-disc { box-shadow:0 0 0 7px rgba(255,255,255,.09),0 0 35px rgba(80,202,183,.30); }
+        .home-mix-refresh { position:absolute; z-index:2; top:11px; right:11px; width:31px; height:31px; display:grid; place-items:center; border:1px solid rgba(255,255,255,.17); border-radius:50%; background:rgba(7,11,19,.28); color:rgba(255,255,255,.82); font-size:17px; line-height:1; cursor:pointer; }
+        .home-mix-refresh:active { transform:rotate(35deg); }
+        @keyframes fxMixAmbientOne { 0% { transform:translate3d(-2%,1%,0) scale(1.02) rotate(0deg); } 50% { transform:translate3d(3%,-2%,0) scale(1.09) rotate(4deg); } 100% { transform:translate3d(-1%,-3%,0) scale(1.04) rotate(-3deg); } }
+        @keyframes fxMixAmbientTwo { 0% { transform:translate3d(2%,-2%,0) scale(1.02) rotate(0deg); } 100% { transform:translate3d(-3%,3%,0) scale(1.10) rotate(-5deg); } }
+        @media (prefers-reduced-motion: reduce) { .home-mix-hero.is-playing::before,.home-mix-hero.is-playing::after { animation:none; } .home-mix-play-disc { transition:none; } }
         .home-empty-state { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 13px; border: 1px dashed var(--border); border-radius: 14px; background: var(--bg-card); }
         .home-empty-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: 12px; background: var(--bg-body); color: var(--accent); font-size: 21px; }
         .home-empty-copy { min-width: 0; }
@@ -73,17 +90,7 @@
         .home-release-card-artist { display:block; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:11px; }
         .home-release-card-meta { display:block; margin-top:5px; color:var(--text-sub); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
-        .home-music-feed-list { display:flex; gap:9px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
-        .home-music-feed-list::-webkit-scrollbar { display:none; }
-        .home-music-track { flex:0 0 246px; width:246px; min-width:0; display:flex; align-items:center; gap:9px; padding:8px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); scroll-snap-align:start; }
-        .home-music-play { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:9px; padding:0; border:0; background:transparent; color:var(--text-main); text-align:left; cursor:pointer; }
-        .home-music-play img { width:48px; height:48px; flex:0 0 48px; border-radius:8px; object-fit:cover; background:var(--bg-body); }
-        .home-music-track-info { display:flex; flex-direction:column; min-width:0; gap:4px; }
-        .home-music-track-info strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:700; }
-        .home-music-track-info small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:10px; }
-        .home-music-add { width:32px; height:32px; flex:0 0 32px; display:grid; place-items:center; border:1px solid var(--border); border-radius:9px; background:var(--bg-body); color:var(--accent); font-size:20px; line-height:1; cursor:pointer; }
-        .home-music-add.saved { background:var(--bg-body); border-color:var(--accent); color:var(--accent); font-size:17px; }
-        .home-music-add:disabled { opacity:1; cursor:default; }
+
         .home-release-empty { flex:1 0 100%; }
         .home-artist-scroll { display:flex; gap:13px; overflow-x:auto; padding:2px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; }
         .home-artist-scroll::-webkit-scrollbar { display:none; }
@@ -594,22 +601,17 @@
         <!-- ГЛАВНОЕ -->
     <main id="tab-home" class="home-page" style="display:none;" aria-label="Главное">
 
-        <section class="home-section" aria-labelledby="home-music-feed-title">
-            <div class="home-section-heading">
-                <h3 class="home-title" id="home-music-feed-title"><button type="button" class="home-mix-button" onclick="playHomeMusicMix()" aria-label="Запустить Микс" title="Перемешать и запустить Микс"><span class="home-mix-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13L19 12z"/></svg></span><span>Микс</span></button></h3>
-                <div class="home-video-heading-actions">
-                    <span class="home-section-caption">Общая музыкальная лента</span>
-                    <button type="button" class="home-video-nav" aria-label="Обновить новые треки" title="Обновить" onclick="loadHomeMusicFeed(true)">↻</button>
-                </div>
-            </div>
-            <div class="home-music-feed-list" id="home-music-feed-list" aria-live="polite">
-                <div class="home-empty-state home-release-empty">
-                    <div class="home-empty-icon">♫</div>
-                    <div class="home-empty-copy">
-                        <div class="home-empty-title">Загружаем новые треки…</div>
-                        <div class="home-empty-description">Ищем доступные для общего прослушивания аудиозаписи.</div>
-                    </div>
-                </div>
+        <section class="home-section home-mix-section" aria-label="Музыкальный микс">
+            <div class="home-mix-hero" id="home-mix-hero">
+                <button type="button" class="home-mix-refresh" aria-label="Обновить треки Микса" title="Обновить подборку" onclick="loadHomeMusicFeed(true)">↻</button>
+                <button type="button" class="home-mix-hero-button" onclick="playHomeMusicMix()" aria-label="Запустить Микс" title="Перемешать и запустить Микс">
+                    <span class="home-mix-play-disc" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>
+                    </span>
+                    <strong class="home-mix-hero-title">Слушать Микс</strong>
+                    <span class="home-mix-hero-subtitle" id="home-mix-status">Музыкальные рекомендации для тебя</span>
+                    <span class="home-mix-hero-count" id="home-mix-count" aria-live="polite">Ищем музыку для тебя…</span>
+                </button>
             </div>
         </section>
 
