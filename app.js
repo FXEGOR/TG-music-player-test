@@ -22,6 +22,7 @@ localStorage.setItem('fx_playlists', JSON.stringify(userPlaylists));
 var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 
 var FX_EN_TRANSLATIONS = {
+    "Музыканты FX":"FX Artists","Опубликованные карточки":"Published cards","Найти музыканта в каталоге":"Find an artist in the catalog","Обновить список музыкантов":"Refresh artist list","Карточка появляется здесь сразу после подтверждения музыканта — ждать завершения всей индексации не нужно.":"A card appears here as soon as an artist is confirmed; there is no need to wait for the full indexing run.",
     "Друзья":"Friends","Записи профиля":"Profile posts","Мои плейлисты":"My playlists","Публичные плейлисты":"Public playlists","Юзернейм Telegram: не указан":"Telegram username: not set","ID профиля FX":"FX profile ID","Копировать":"Copy","Поделиться профилем":"Share profile","Добавить":"Add","Добавить друга":"Add friend","Моя лента":"My wall","О чём хочешь рассказать?":"What would you like to share?","Опубликовать":"Post","Запись не найдена":"Post not found","Лента":"Feed","Новости FX":"FX news",
     "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
@@ -144,6 +145,8 @@ var fxCatalogReturnSection = null;
 var fxCatalogReturnTab = null;
 var fxHomeReleases = { items: [], loadedAt: 0, loading: false, error: '' };
 var fxHomeFollowedArtists = { items: [], releases: [], loadedAt: 0, signature: '', loading: false, error: '' };
+var fxHomeCatalogArtists = { items: [], loadedAt: 0, loading: false, error: '', query: '', requestId: 0 };
+var fxHomeCatalogArtistsSearchTimer = null;
 var fxHomeYouTube = { items: [], page: 0, loadedAt: 0, signature: '', loading: false, error: '' };
 
 function applyLanguage(lang) {
@@ -2045,6 +2048,169 @@ function loadHomeReleases(forceRefresh) {
     });
 }
 
+function renderHomeCatalogArtistState(title, description, retry) {
+    var box = document.getElementById('home-catalog-artist-list');
+    if (!box) return;
+    box.replaceChildren();
+
+    var state = document.createElement('div');
+    state.className = 'home-empty-state home-release-empty';
+    var icon = document.createElement('div');
+    icon.className = 'home-empty-icon';
+    icon.textContent = '♫';
+    var copy = document.createElement('div');
+    copy.className = 'home-empty-copy';
+    var heading = document.createElement('div');
+    heading.className = 'home-empty-title';
+    heading.textContent = title;
+    var detail = document.createElement('div');
+    detail.className = 'home-empty-description';
+    detail.textContent = description;
+    copy.append(heading, detail);
+    state.append(icon, copy);
+    box.appendChild(state);
+
+    if (retry) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'home-shortcut';
+        button.style.flex = '0 0 auto';
+        button.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
+        button.addEventListener('click', function() { loadHomeCatalogArtists(true); });
+        box.appendChild(button);
+    }
+}
+
+function renderHomeCatalogArtists(items) {
+    var box = document.getElementById('home-catalog-artist-list');
+    if (!box) return;
+    fxBindHomeHorizontalScroll(box);
+    box.replaceChildren();
+
+    if (!Array.isArray(items) || !items.length) {
+        var query = fxHomeCatalogArtists.query;
+        var title = fxHomeCatalogArtists.error
+            ? (fxLanguage === 'en' ? 'Could not load artist cards' : 'Не удалось загрузить карточки')
+            : query
+                ? (fxLanguage === 'en' ? 'No matching artists' : 'Музыканты не найдены')
+                : (fxLanguage === 'en' ? 'No published artist cards yet' : 'Пока нет опубликованных карточек');
+        var description = fxHomeCatalogArtists.error
+            ? fxHomeCatalogArtists.error
+            : query
+                ? (fxLanguage === 'en' ? 'Try another artist name or alias.' : 'Попробуй другое имя или псевдоним.')
+                : (fxLanguage === 'en'
+                    ? 'The first card will appear here as soon as one artist is confirmed. Indexing can continue in the background.'
+                    : 'Первая карточка появится здесь сразу после подтверждения одного музыканта. Остальная индексация может продолжаться в фоне.');
+        renderHomeCatalogArtistState(title, description, Boolean(fxHomeCatalogArtists.error));
+        return;
+    }
+
+    items.forEach(function(item) {
+        if (!item || !item.public_id) return;
+        var card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'home-artist-card';
+        card.setAttribute('aria-label', item.name || (fxLanguage === 'en' ? 'Artist' : 'Исполнитель'));
+
+        var image = document.createElement('img');
+        image.loading = 'lazy';
+        image.alt = '';
+        image.src = item.image_url || defaultCover;
+        image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+
+        var name = document.createElement('span');
+        name.className = 'home-artist-card-name';
+        name.textContent = item.name || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель');
+
+        var typeLabels = {
+            person: fxLanguage === 'en' ? 'Person' : 'Сольный артист',
+            group: fxLanguage === 'en' ? 'Group' : 'Группа',
+            orchestra: fxLanguage === 'en' ? 'Orchestra' : 'Оркестр',
+            project: fxLanguage === 'en' ? 'Project' : 'Проект',
+            other: fxLanguage === 'en' ? 'Artist' : 'Исполнитель',
+            unknown: fxLanguage === 'en' ? 'Verified FX card' : 'Подтверждённая карточка FX'
+        };
+        var meta = [typeLabels[item.artist_type] || typeLabels.unknown, item.country_code]
+            .filter(Boolean).join(' · ');
+        var type = document.createElement('span');
+        type.className = 'home-artist-card-type';
+        type.textContent = meta;
+
+        card.append(image, name, type);
+        card.addEventListener('click', function() {
+            openHomeCatalogArtist(item.public_id);
+        });
+        box.appendChild(card);
+    });
+}
+
+function loadHomeCatalogArtists(forceRefresh, requestedQuery) {
+    var input = document.getElementById('home-catalog-artist-search');
+    var query = String(
+        typeof requestedQuery === 'string'
+            ? requestedQuery
+            : (input ? input.value : '')
+    ).trim().slice(0, 120);
+    var state = fxHomeCatalogArtists;
+    var now = Date.now();
+
+    if (!forceRefresh && state.query === query && state.loadedAt && now - state.loadedAt < 30000) {
+        renderHomeCatalogArtists(state.items);
+        return;
+    }
+    if (!SYNC_URL) {
+        state.query = query;
+        state.error = fxLanguage === 'en' ? 'FX server URL is not configured.' : 'Не настроен адрес сервера FX.';
+        renderHomeCatalogArtists([]);
+        return;
+    }
+
+    var requestId = ++state.requestId;
+    state.query = query;
+    state.loading = true;
+    state.error = '';
+    if (!state.loadedAt || !state.items.length || state.query !== query) {
+        renderHomeCatalogArtistState(
+            fxLanguage === 'en' ? 'Loading artists…' : 'Загружаем музыкантов…',
+            fxLanguage === 'en' ? 'Checking published FX artist cards.' : 'Проверяем опубликованные карточки FX.',
+            false
+        );
+    }
+
+    var serverBase = SYNC_URL.charAt(SYNC_URL.length - 1) === '/'
+        ? SYNC_URL.slice(0, -1) : SYNC_URL;
+    fetch(serverBase + '/api/catalog/artists?limit=36&q=' + encodeURIComponent(query), {
+        method: 'GET',
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(result) {
+            if (!response.ok || !result || result.status !== 'ok' || !Array.isArray(result.items)) {
+                throw new Error((result && result.message) || ('HTTP ' + response.status));
+            }
+            return result.items;
+        });
+    }).then(function(items) {
+        if (state.requestId !== requestId) return;
+        state.items = items;
+        state.loadedAt = Date.now();
+        state.error = '';
+        renderHomeCatalogArtists(items);
+    }).catch(function(error) {
+        if (state.requestId !== requestId) return;
+        state.error = String(error && error.message ? error.message : error);
+        renderHomeCatalogArtists([]);
+    }).finally(function() {
+        if (state.requestId === requestId) state.loading = false;
+    });
+}
+
+function fxSearchHomeCatalogArtists(value) {
+    if (fxHomeCatalogArtistsSearchTimer) window.clearTimeout(fxHomeCatalogArtistsSearchTimer);
+    fxHomeCatalogArtistsSearchTimer = window.setTimeout(function() {
+        loadHomeCatalogArtists(true, value);
+    }, 250);
+}
+
 function openHomeCatalogRelease(publicId) {
     if (!publicId) return;
     switchTab('media', { skipMediaRefresh: true });
@@ -2095,6 +2261,7 @@ function switchTab(tab, options) {
         var mainHeader = document.querySelector('.header');
         if (mainHeader) mainHeader.style.display = 'flex';
         loadHomeReleases(false);
+        loadHomeCatalogArtists(false);
         loadHomeFollowedArtists(false);
         loadHomeYouTubeVideos(false);
     }
