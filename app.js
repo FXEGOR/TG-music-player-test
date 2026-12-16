@@ -2153,8 +2153,9 @@ function loadHomeCatalogArtists(forceRefresh, requestedQuery) {
     ).trim().slice(0, 120);
     var state = fxHomeCatalogArtists;
     var now = Date.now();
+    var queryChanged = state.query !== query;
 
-    if (!forceRefresh && state.query === query && state.loadedAt && now - state.loadedAt < 30000) {
+    if (!forceRefresh && !queryChanged && state.loadedAt && now - state.loadedAt < 30000) {
         renderHomeCatalogArtists(state.items);
         return;
     }
@@ -2165,11 +2166,15 @@ function loadHomeCatalogArtists(forceRefresh, requestedQuery) {
         return;
     }
 
+    if (queryChanged) {
+        state.items = [];
+        state.loadedAt = 0;
+    }
     var requestId = ++state.requestId;
     state.query = query;
     state.loading = true;
     state.error = '';
-    if (!state.loadedAt || !state.items.length || state.query !== query) {
+    if (queryChanged || !state.loadedAt || !state.items.length) {
         renderHomeCatalogArtistState(
             fxLanguage === 'en' ? 'Loading artists…' : 'Загружаем музыкантов…',
             fxLanguage === 'en' ? 'Checking published FX artist cards.' : 'Проверяем опубликованные карточки FX.',
