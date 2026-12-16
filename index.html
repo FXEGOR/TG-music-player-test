@@ -55,6 +55,10 @@
         .home-shortcut span { color: var(--accent); font-size: 16px; }
         .home-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
         .home-section-heading .home-title { margin: 0; }
+        .home-mix-button { display:inline-flex; align-items:center; gap:9px; min-height:40px; padding:5px 15px 5px 6px; border:1px solid var(--accent); border-radius:999px; background:var(--accent); color:#101318; font-size:15px; font-weight:750; line-height:1; cursor:pointer; transition:transform .15s ease,filter .15s ease; }
+        .home-mix-button:active { transform:scale(.97); filter:brightness(.96); }
+        .home-mix-button-icon { width:28px; height:28px; display:grid; place-items:center; flex:0 0 28px; border-radius:50%; background:rgba(0,0,0,.14); }
+        .home-mix-button-icon svg { width:16px; height:16px; display:block; margin-left:2px; fill:currentColor; }
         .home-section-caption { color: var(--text-sub); font-size: 10px; text-align: right; }
         .home-empty-state { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 13px; border: 1px dashed var(--border); border-radius: 14px; background: var(--bg-card); }
         .home-empty-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: 12px; background: var(--bg-body); color: var(--accent); font-size: 21px; }
@@ -592,7 +596,7 @@
 
         <section class="home-section" aria-labelledby="home-music-feed-title">
             <div class="home-section-heading">
-                <h3 class="home-title" id="home-music-feed-title">Новые разные треки</h3>
+                <h3 class="home-title" id="home-music-feed-title"><button type="button" class="home-mix-button" onclick="playHomeMusicMix()" aria-label="Запустить Микс" title="Перемешать и запустить Микс"><span class="home-mix-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13L19 12z"/></svg></span><span>Микс</span></button></h3>
                 <div class="home-video-heading-actions">
                     <span class="home-section-caption">Общая музыкальная лента</span>
                     <button type="button" class="home-video-nav" aria-label="Обновить новые треки" title="Обновить" onclick="loadHomeMusicFeed(true)">↻</button>
