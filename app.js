@@ -112,7 +112,7 @@ var FX_EN_TRANSLATIONS = {
     "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min.",
     "Добавить следующим":"Play next",
     "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
-    "Главное":"Home","Музыка открывается здесь":"Music starts here","Мои исполнители":"My artists","Видео":"Videos","Загружаем релизы…":"Loading releases…","Проверяем опубликованные карточки FX.":"Checking published FX cards.","Пока нет опубликованных релизов":"No published releases yet","Здесь появятся проверенные и опубликованные карточки релизов FX.":"Published and verified FX release cards will appear here.","Каталог пока недоступен":"Catalog is not available yet","Не настроен адрес сервера FX.":"FX server URL is not configured.","Не удалось загрузить релизы":"Could not load releases","Повторить":"Try again","Без названия":"Untitled release","Исполнитель не указан":"Unknown artist","Новые релизы":"New releases","Альбомы и синглы":"Albums and singles","Здесь появятся новые релизы":"New releases will appear here","Мои исполнители":"My artists","Из личной Коллекции":"From your Collection","Загружаем исполнителей…":"Loading artists…","Берём их из твоей Коллекции.":"Loading them from your Collection.","Здесь появятся твои исполнители":"Your artists will appear here","Добавь карточку исполнителя в Коллекцию, чтобы видеть его обновления.":"Add an artist card to your Collection to follow their updates.","Карточка FX":"FX artist","Новое у моих исполнителей":"New from my artists","Релизы из каталога FX":"Releases from FX Catalog","Проверяем обновления…":"Checking updates…","Ищем опубликованные релизы твоих исполнителей.":"Looking for published releases from your artists.","Пока нет опубликованных обновлений":"No published updates yet","Новые проверенные релизы появятся здесь после публикации в FX.":"New verified releases will appear here when published in FX.","Альбомы и синглы исполнителей, за которыми вы решите следить.":"Albums and singles from artists you choose to follow.","Новые видео":"New videos","YouTube, VK и другие площадки":"YouTube, VK and other platforms","Обновления авторов будут здесь":"Creator updates will appear here","Новые видео и публикации каналов, которые вы добавите в отслеживание.":"New videos and posts from channels you follow.","Музыкальная лента":"Music feed","Подборки и новости FX":"FX picks and news","Лента пока готовит свою сцену":"The feed is getting ready","Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.":"Music news, playlists and editorial features will appear here.","Моя коллекция":"My Collection","Моё Медиа":"My Media","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
+    "Главное":"Home","Музыка открывается здесь":"Music starts here","Загружаем релизы…":"Loading releases…","Проверяем опубликованные карточки FX.":"Checking published FX cards.","Пока нет опубликованных релизов":"No published releases yet","Здесь появятся проверенные и опубликованные карточки релизов FX.":"Published and verified FX release cards will appear here.","Каталог пока недоступен":"Catalog is not available yet","Не настроен адрес сервера FX.":"FX server URL is not configured.","Не удалось загрузить релизы":"Could not load releases","Повторить":"Try again","Без названия":"Untitled release","Исполнитель не указан":"Unknown artist","Новые релизы":"New releases","Альбомы и синглы":"Albums and singles","Здесь появятся новые релизы":"New releases will appear here","Мои исполнители":"My artists","Из личной Коллекции":"From your Collection","Загружаем исполнителей…":"Loading artists…","Берём их из твоей Коллекции.":"Loading them from your Collection.","Здесь появятся твои исполнители":"Your artists will appear here","Добавь карточку исполнителя в Коллекцию, чтобы видеть его обновления.":"Add an artist card to your Collection to follow their updates.","Карточка FX":"FX artist","Новое у моих исполнителей":"New from my artists","Релизы из каталога FX":"Releases from FX Catalog","Проверяем обновления…":"Checking updates…","Ищем опубликованные релизы твоих исполнителей.":"Looking for published releases from your artists.","Пока нет опубликованных обновлений":"No published updates yet","Новые проверенные релизы появятся здесь после публикации в FX.":"New verified releases will appear here when published in FX.","Альбомы и синглы исполнителей, за которыми вы решите следить.":"Albums and singles from artists you choose to follow.","Новые видео":"New videos","YouTube, VK и другие площадки":"YouTube, VK and other platforms","Обновления авторов будут здесь":"Creator updates will appear here","Новые видео и публикации каналов, которые вы добавите в отслеживание.":"New videos and posts from channels you follow.","Музыкальная лента":"Music feed","Подборки и новости FX":"FX picks and news","Лента пока готовит свою сцену":"The feed is getting ready","Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.":"Music news, playlists and editorial features will appear here.","Моя коллекция":"My Collection","Моё Медиа":"My Media","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
     "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
     "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links",
     "Результаты поиска":"Search results","Ищем новые поступления…":"Searching incoming tracks…","Поиск поступлений временно недоступен.":"Incoming search is temporarily unavailable.","В плейлисте:":"In playlists:","Поступление":"Incoming","В каталоге FX":"In FX Catalog"
@@ -1356,6 +1356,8 @@ function renderHomeFollowedArtists(items) {
         image.src = item.cover || (publicArtist && publicArtist.image_url) || defaultCover;
         image.onerror = function() { this.onerror = null; this.src = defaultCover; };
 
+        var copy = document.createElement('span');
+        copy.className = 'home-artist-card-copy';
         var name = document.createElement('span');
         name.className = 'home-artist-card-name';
         name.textContent = item.title || (fxLanguage === 'en' ? 'Artist' : 'Исполнитель');
@@ -1364,8 +1366,8 @@ function renderHomeFollowedArtists(items) {
         type.textContent = publicArtist
             ? (fxLanguage === 'en' ? 'FX artist' : 'Карточка FX')
             : (fxLanguage === 'en' ? 'Collection' : 'Коллекция');
-
-        card.append(image, name, type);
+        copy.append(name, type);
+        card.append(image, copy);
         card.addEventListener('click', function() {
             if (publicArtistId) {
                 openHomeCatalogArtist(publicArtistId);
@@ -4740,8 +4742,12 @@ function renderFxCatalogEntityPage() {
         var tracksSection = fxCatalogSection(page, fxLanguage === 'en' ? 'Track list' : 'Трек-лист');
         if (Array.isArray(data.tracks) && data.tracks.length) {
             data.tracks.forEach(function(track, index) {
+                var releaseTrack = Object.assign({}, track);
+                if (!releaseTrack.artwork_url && data.artwork_url) {
+                    releaseTrack.artwork_url = data.artwork_url;
+                }
                 tracksSection.appendChild(fxCatalogTrackCard(
-                    track, String(track.disc_number || 1) + '.' + String(track.track_number || index + 1),
+                    releaseTrack, String(track.disc_number || 1) + '.' + String(track.track_number || index + 1),
                     fxCatalogPage.id
                 ));
             });
