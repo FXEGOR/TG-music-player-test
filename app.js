@@ -112,7 +112,7 @@ var FX_EN_TRANSLATIONS = {
     "Время плейлиста:":"Playlist time:","рассчитывается":"calculating","0 мин.":"0 min.",
     "Добавить следующим":"Play next",
     "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
-    "Главное":"Home","Музыка открывается здесь":"Music starts here","Загружаем релизы…":"Loading releases…","Проверяем опубликованные карточки FX.":"Checking published FX cards.","Пока нет опубликованных релизов":"No published releases yet","Здесь появятся проверенные и опубликованные карточки релизов FX.":"Published and verified FX release cards will appear here.","Каталог пока недоступен":"Catalog is not available yet","Не настроен адрес сервера FX.":"FX server URL is not configured.","Не удалось загрузить релизы":"Could not load releases","Повторить":"Try again","Без названия":"Untitled release","Исполнитель не указан":"Unknown artist","Новые релизы":"New releases","Альбомы и синглы":"Albums and singles","Здесь появятся новые релизы":"New releases will appear here","Мои исполнители":"My artists","Из личной Коллекции":"From your Collection","Загружаем исполнителей…":"Loading artists…","Берём их из твоей Коллекции.":"Loading them from your Collection.","Здесь появятся твои исполнители":"Your artists will appear here","Добавь карточку исполнителя в Коллекцию, чтобы видеть его обновления.":"Add an artist card to your Collection to follow their updates.","Карточка FX":"FX artist","Новое у моих исполнителей":"New from my artists","Релизы из каталога FX":"Releases from FX Catalog","Проверяем обновления…":"Checking updates…","Ищем опубликованные релизы твоих исполнителей.":"Looking for published releases from your artists.","Пока нет опубликованных обновлений":"No published updates yet","Новые проверенные релизы появятся здесь после публикации в FX.":"New verified releases will appear here when published in FX.","Альбомы и синглы исполнителей, за которыми вы решите следить.":"Albums and singles from artists you choose to follow.","Новые видео":"New videos","YouTube, VK и другие площадки":"YouTube, VK and other platforms","Обновления авторов будут здесь":"Creator updates will appear here","Новые видео и публикации каналов, которые вы добавите в отслеживание.":"New videos and posts from channels you follow.","Музыкальная лента":"Music feed","Подборки и новости FX":"FX picks and news","Лента пока готовит свою сцену":"The feed is getting ready","Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.":"Music news, playlists and editorial features will appear here.","Моя коллекция":"My Collection","Моё Медиа":"My Media","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
+    "Главное":"Home","Музыка открывается здесь":"Music starts here","Мои исполнители":"My artists","Видео":"Videos","Загружаем релизы…":"Loading releases…","Проверяем опубликованные карточки FX.":"Checking published FX cards.","Пока нет опубликованных релизов":"No published releases yet","Здесь появятся проверенные и опубликованные карточки релизов FX.":"Published and verified FX release cards will appear here.","Каталог пока недоступен":"Catalog is not available yet","Не настроен адрес сервера FX.":"FX server URL is not configured.","Не удалось загрузить релизы":"Could not load releases","Повторить":"Try again","Без названия":"Untitled release","Исполнитель не указан":"Unknown artist","Новые релизы":"New releases","Альбомы и синглы":"Albums and singles","Здесь появятся новые релизы":"New releases will appear here","Мои исполнители":"My artists","Из личной Коллекции":"From your Collection","Загружаем исполнителей…":"Loading artists…","Берём их из твоей Коллекции.":"Loading them from your Collection.","Здесь появятся твои исполнители":"Your artists will appear here","Добавь карточку исполнителя в Коллекцию, чтобы видеть его обновления.":"Add an artist card to your Collection to follow their updates.","Карточка FX":"FX artist","Новое у моих исполнителей":"New from my artists","Релизы из каталога FX":"Releases from FX Catalog","Проверяем обновления…":"Checking updates…","Ищем опубликованные релизы твоих исполнителей.":"Looking for published releases from your artists.","Пока нет опубликованных обновлений":"No published updates yet","Новые проверенные релизы появятся здесь после публикации в FX.":"New verified releases will appear here when published in FX.","Альбомы и синглы исполнителей, за которыми вы решите следить.":"Albums and singles from artists you choose to follow.","Новые видео":"New videos","YouTube, VK и другие площадки":"YouTube, VK and other platforms","Обновления авторов будут здесь":"Creator updates will appear here","Новые видео и публикации каналов, которые вы добавите в отслеживание.":"New videos and posts from channels you follow.","Музыкальная лента":"Music feed","Подборки и новости FX":"FX picks and news","Лента пока готовит свою сцену":"The feed is getting ready","Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.":"Music news, playlists and editorial features will appear here.","Моя коллекция":"My Collection","Моё Медиа":"My Media","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
     "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
     "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links",
     "Результаты поиска":"Search results","Ищем новые поступления…":"Searching incoming tracks…","Поиск поступлений временно недоступен.":"Incoming search is temporarily unavailable.","В плейлисте:":"In playlists:","Поступление":"Incoming","В каталоге FX":"In FX Catalog"
@@ -1652,6 +1652,32 @@ function fxScrollHomeList(targetId, direction) {
     box.scrollBy({ left: step * (direction < 0 ? -1 : 1), behavior: 'smooth' });
 }
 
+function fxScrollHomeSection(targetId) {
+    var section = document.getElementById(targetId);
+    if (!section) return;
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function fxCreateAppleMusicBadge(storeUrl) {
+    var url = String(storeUrl || '').trim();
+    if (!/^https:\/\/music\.apple\.com\//i.test(url)) return null;
+
+    var link = document.createElement('a');
+    link.className = 'home-apple-store-link';
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.title = fxLanguage === 'en' ? 'Listen on Apple Music' : 'Открыть в Apple Music';
+    link.setAttribute('aria-label', link.title);
+
+    var badge = document.createElement('img');
+    badge.loading = 'lazy';
+    badge.alt = fxLanguage === 'en' ? 'Listen on Apple Music' : 'Открыть в Apple Music';
+    badge.src = 'https://tools.applemediaservices.com/api/badges/listen-on-apple-music/white/en-us?size=250x83';
+    link.appendChild(badge);
+    return link;
+}
+
 var fxHomeWheelBoundElements = typeof WeakSet === 'function' ? new WeakSet() : null;
 
 function fxBindHomeHorizontalScroll(box) {
@@ -1692,7 +1718,6 @@ function renderHomeYouTubeVideos(options) {
     var opts = options || {};
     var items = Array.isArray(fxHomeYouTube.items) ? fxHomeYouTube.items : [];
     var visible = items;
-    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
 
     function addEmpty(title, description, showAdd) {
@@ -1906,10 +1931,9 @@ function loadHomeYouTubeVideos(forceRefresh) {
     });
 }
 
-function renderHomeReleaseState(title, description, retry) {
-    var box = document.getElementById('home-release-list');
+function renderHomeReleaseState(title, description, retry, targetId) {
+    var box = document.getElementById(targetId || 'home-release-list');
     if (!box) return;
-    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
     var state = document.createElement('div');
     state.className = 'home-empty-state home-release-empty';
@@ -1931,30 +1955,34 @@ function renderHomeReleaseState(title, description, retry) {
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'home-shortcut';
-        button.style.flex = '0 0 auto';
         button.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
-        button.addEventListener('click', function() { loadHomeReleases(true); });
+        button.addEventListener('click', function() {
+            if ((targetId || '') === 'home-followed-release-list') loadHomeFollowedArtists(true);
+            else loadHomeReleases(true);
+        });
         box.appendChild(button);
     }
-}
-
-function renderHomeReleases(items, targetId) {
+}function renderHomeReleases(items, targetId) {
     var box = document.getElementById(targetId || 'home-release-list');
     if (!box) return;
-    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
     if (!Array.isArray(items) || !items.length) {
         renderHomeReleaseState(
             fxLanguage === 'en' ? 'No published releases yet' : 'Пока нет опубликованных релизов',
             fxLanguage === 'en'
                 ? 'Published and verified FX release cards will appear here.'
-                : 'Здесь появятся проверенные и опубликованные карточки релизов FX.'
+                : 'Здесь появятся проверенные и опубликованные карточки релизов FX.',
+            false,
+            targetId
         );
         return;
     }
 
     items.forEach(function(item) {
         if (!item || !item.public_id) return;
+        var row = document.createElement('div');
+        row.className = 'home-release-row';
+
         var card = document.createElement('button');
         card.type = 'button';
         card.className = 'home-release-card';
@@ -1965,6 +1993,9 @@ function renderHomeReleases(items, targetId) {
         cover.alt = '';
         cover.src = item.artwork_url || defaultCover;
         cover.onerror = function() { this.onerror = null; this.src = defaultCover; };
+
+        var copy = document.createElement('span');
+        copy.className = 'home-release-card-copy';
 
         var title = document.createElement('span');
         title.className = 'home-release-card-title';
@@ -1985,17 +2016,22 @@ function renderHomeReleases(items, targetId) {
         };
         var meta = document.createElement('span');
         meta.className = 'home-release-card-meta';
-        meta.textContent = [typeLabels[item.release_type] || item.release_type || '',
-            item.release_date || '', (Number(item.track_count) || 0) + (fxLanguage === 'en' ? ' tracks' : ' треков')]
-            .filter(Boolean).join(' · ');
+        meta.textContent = [
+            typeLabels[item.release_type] || item.release_type || '',
+            item.release_date || '',
+            (Number(item.track_count) || 0) + (fxLanguage === 'en' ? ' tracks' : ' треков')
+        ].filter(Boolean).join(' · ');
 
-        card.append(cover, title, artist, meta);
+        copy.append(title, artist, meta);
+        card.append(cover, copy);
         card.addEventListener('click', function() { openHomeCatalogRelease(item.public_id); });
-        box.appendChild(card);
-    });
-}
+        row.appendChild(card);
 
-function loadHomeReleases(forceRefresh) {
+        var appleBadge = fxCreateAppleMusicBadge(item.artwork_store_url);
+        if (appleBadge) row.appendChild(appleBadge);
+        box.appendChild(row);
+    });
+}function loadHomeReleases(forceRefresh) {
     var now = Date.now();
     if (fxHomeReleases.loading) return;
     if (!forceRefresh && fxHomeReleases.loadedAt && now - fxHomeReleases.loadedAt < 60000) {
@@ -2084,7 +2120,6 @@ function renderHomeCatalogArtistState(title, description, retry) {
 function renderHomeCatalogArtists(items) {
     var box = document.getElementById('home-catalog-artist-list');
     if (!box) return;
-    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
 
     if (!Array.isArray(items) || !items.length) {
@@ -2118,6 +2153,9 @@ function renderHomeCatalogArtists(items) {
         image.src = item.image_url || defaultCover;
         image.onerror = function() { this.onerror = null; this.src = defaultCover; };
 
+        var copy = document.createElement('span');
+        copy.className = 'home-artist-card-copy';
+
         var name = document.createElement('span');
         name.className = 'home-artist-card-name';
         name.textContent = item.name || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель');
@@ -2136,7 +2174,8 @@ function renderHomeCatalogArtists(items) {
         type.className = 'home-artist-card-type';
         type.textContent = meta;
 
-        card.append(image, name, type);
+        copy.append(name, type);
+        card.append(image, copy);
         card.addEventListener('click', function() {
             openHomeCatalogArtist(item.public_id);
         });
@@ -4608,6 +4647,10 @@ function renderFxCatalogEntityPage() {
                 .filter(Boolean).join(' · ')
             : [data.release_type, data.release_date, data.label].filter(Boolean).join(' · '));
     hero.appendChild(subtitle);
+    if (fxCatalogPage.type === 'release') {
+        var heroAppleBadge = fxCreateAppleMusicBadge(data.artwork_store_url);
+        if (heroAppleBadge) hero.appendChild(heroAppleBadge);
+    }
     if (data.disambiguation) {
         hero.appendChild(fxCatalogCreateText('div', 'fx-catalog-subtitle', data.disambiguation));
     }
@@ -4656,7 +4699,12 @@ function renderFxCatalogEntityPage() {
                 );
                 row.append(cover, main);
                 row.addEventListener('click', function() { openFxCatalogRelease(release.public_id); });
-                releases.appendChild(row);
+                var releaseRow = document.createElement('div');
+                releaseRow.className = 'fx-catalog-release-row';
+                releaseRow.appendChild(row);
+                var releaseAppleBadge = fxCreateAppleMusicBadge(release.artwork_store_url);
+                if (releaseAppleBadge) releaseRow.appendChild(releaseAppleBadge);
+                releases.appendChild(releaseRow);
             });
         } else {
             releases.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
