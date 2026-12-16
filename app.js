@@ -25,7 +25,7 @@ var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 var FX_EN_TRANSLATIONS = {
     "Музыканты FX":"FX Artists","Опубликованные карточки":"Published cards","Найти музыканта в каталоге":"Find an artist in the catalog","Обновить список музыкантов":"Refresh artist list","Карточка появляется здесь сразу после подтверждения музыканта — ждать завершения всей индексации не нужно.":"A card appears here as soon as an artist is confirmed; there is no need to wait for the full indexing run.",
     "Друзья":"Friends","Записи профиля":"Profile posts","Мои плейлисты":"My playlists","Публичные плейлисты":"Public playlists","Юзернейм Telegram: не указан":"Telegram username: not set","ID профиля FX":"FX profile ID","Копировать":"Copy","Поделиться профилем":"Share profile","Добавить":"Add","Добавить друга":"Add friend","Моя лента":"My wall","О чём хочешь рассказать?":"What would you like to share?","Опубликовать":"Post","Запись не найдена":"Post not found","Лента":"Feed","Новости FX":"FX news",
-    "Микс":"Mix","Запустить Микс":"Play Mix","Перемешать и запустить Микс":"Shuffle and play Mix","Общая музыкальная лента":"Shared music feed","Загружаем новые треки…":"Loading new tracks…","Пока нет доступных треков":"No playable tracks yet","Добавить в Моё Медиа":"Add to My Media","В Моём Медиа":"In My Media","Не удалось загрузить музыкальную ленту":"Could not load music feed",
+    "Микс":"Mix","Запустить Микс":"Play Mix","Перемешать и запустить Микс":"Shuffle and play Mix","Слушать Микс":"Listen to Mix","Музыкальные рекомендации для тебя":"Music recommendations for you","Сейчас играет Микс":"Your Mix is playing now","Общая музыкальная лента":"Shared music feed","Загружаем новые треки…":"Loading new tracks…","Пока нет доступных треков":"No playable tracks yet","Добавить в Моё Медиа":"Add to My Media","В Моём Медиа":"In My Media","Не удалось загрузить музыкальную ленту":"Could not load music feed",
     "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
@@ -2161,107 +2161,43 @@ function playHomeMusicMix() {
     );
 }
 
-function renderHomeMusicFeed(items, error) {
-    var box = document.getElementById('home-music-feed-list');
-    if (!box) return;
-    fxBindHomeHorizontalScroll(box);
-    box.replaceChildren();
+function syncHomeMixPlaybackState(queue, state) {
+    var hero = document.getElementById('home-mix-hero');
+    if (!hero) return;
+    var source = String(queue && queue.source || '').trim().toLowerCase();
+    var isMix = source === 'микс' || source === 'mix';
+    var isPlaying = isMix && !!(queue && queue.isPlaying);
+    hero.classList.toggle('is-playing', isPlaying);
+    hero.setAttribute('data-playback-state', isMix ? String(state || 'idle') : 'idle');
 
-    if (!Array.isArray(items) || !items.length) {
-        var state = document.createElement('div');
-        state.className = 'home-empty-state home-release-empty';
-        var icon = document.createElement('div');
-        icon.className = 'home-empty-icon';
-        icon.textContent = '♫';
-        var copy = document.createElement('div');
-        copy.className = 'home-empty-copy';
-        var heading = document.createElement('div');
-        heading.className = 'home-empty-title';
-        heading.textContent = error
-            ? (fxLanguage === 'en' ? 'Music feed is temporarily unavailable' : 'Музыкальная лента временно недоступна')
-            : (fxLanguage === 'en' ? 'No playable tracks yet' : 'Пока нет доступных треков');
-        var detail = document.createElement('div');
-        detail.className = 'home-empty-description';
-        detail.textContent = error
-            ? String(error)
-            : (fxLanguage === 'en'
-                ? 'New tracks from the shared archive and FX Collection will appear here when a shared audio source is available.'
-                : 'Здесь появятся новые треки из общего архива и FX Collection, когда для них будет доступен общий аудиоисточник.');
-        copy.append(heading, detail);
-        state.append(icon, copy);
-        box.appendChild(state);
+    var status = document.getElementById('home-mix-status');
+    if (status) {
+        status.textContent = isPlaying
+            ? (fxLanguage === 'en' ? 'Your Mix is playing now' : 'Сейчас играет Микс')
+            : (fxLanguage === 'en' ? 'Music recommendations for you' : 'Музыкальные рекомендации для тебя');
+    }
+}
+
+function renderHomeMusicFeed(items, error) {
+    var count = document.getElementById('home-mix-count');
+    if (count) {
         if (error) {
-            var retry = document.createElement('button');
-            retry.type = 'button';
-            retry.className = 'home-shortcut';
-            retry.style.flex = '0 0 auto';
-            retry.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
-            retry.addEventListener('click', function() { loadHomeMusicFeed(true); });
-            box.appendChild(retry);
+            count.textContent = fxLanguage === 'en'
+                ? 'Could not load tracks · Tap refresh'
+                : 'Не удалось загрузить треки · Нажми обновить';
+        } else if (Array.isArray(items) && items.length) {
+            count.textContent = fxLanguage === 'en'
+                ? items.length + ' tracks in the mix'
+                : items.length + ' треков в подборке';
+        } else if (fxHomeMusicFeed.loading) {
+            count.textContent = fxLanguage === 'en' ? 'Finding music for you…' : 'Ищем музыку для тебя…';
+        } else {
+            count.textContent = fxLanguage === 'en' ? 'No tracks yet' : 'Пока нет доступных треков';
         }
-        return;
     }
 
-    var tracksForQueue = items.map(fxHomeMusicTrackFromItem);
-    items.forEach(function(item, index) {
-        var track = tracksForQueue[index];
-        var card = document.createElement('div');
-        card.className = 'home-music-track';
-
-        var playButton = document.createElement('button');
-        playButton.type = 'button';
-        playButton.className = 'home-music-play';
-        playButton.title = fxLanguage === 'en' ? 'Play track' : 'Слушать трек';
-        var cover = document.createElement('img');
-        cover.loading = 'lazy';
-        cover.alt = '';
-        cover.src = track.cover;
-        cover.onerror = function() { this.onerror = null; this.src = defaultCover; };
-
-        var info = document.createElement('span');
-        info.className = 'home-music-track-info';
-        var title = document.createElement('strong');
-        title.textContent = track.title;
-        var artist = document.createElement('small');
-        artist.textContent = track.artist || (fxLanguage === 'en' ? 'Unknown artist' : 'Исполнитель не указан');
-        var meta = document.createElement('small');
-        var duration = track.duration
-            ? Math.floor(track.duration / 60) + ':' + String(track.duration % 60).padStart(2, '0')
-            : '';
-        meta.textContent = [item.release_title || '', item.source_label || '', duration].filter(Boolean).join(' · ');
-        info.append(title, artist);
-        if (meta.textContent) info.appendChild(meta);
-        playButton.append(cover, info);
-        playButton.addEventListener('click', function() {
-            startQueueFromList(tracksForQueue, index, activeQueueSlot,
-                fxLanguage === 'en' ? 'New tracks' : 'Новые треки');
-        });
-
-        var addButton = document.createElement('button');
-        addButton.type = 'button';
-        var saved = isTrackInPersonalMedia(track);
-        addButton.className = 'home-music-add' + (saved ? ' saved' : '');
-        addButton.textContent = saved ? '✓' : '+';
-        addButton.title = saved
-            ? (fxLanguage === 'en' ? 'In My Media' : 'В Моём Медиа')
-            : (fxLanguage === 'en' ? 'Add to My Media' : 'Добавить в Моё Медиа');
-        addButton.setAttribute('aria-label', addButton.title);
-        addButton.setAttribute('aria-pressed', saved ? 'true' : 'false');
-        addButton.disabled = saved;
-        addButton.addEventListener('click', function() {
-            if (addTrackToPersonalMedia(track)) {
-                addButton.classList.add('saved');
-                addButton.textContent = '✓';
-                addButton.title = fxLanguage === 'en' ? 'In My Media' : 'В Моём Медиа';
-                addButton.setAttribute('aria-label', addButton.title);
-                addButton.setAttribute('aria-pressed', 'true');
-                addButton.disabled = true;
-            }
-        });
-
-        card.append(playButton, addButton);
-        box.appendChild(card);
-    });
+    var activeQueue = queueSlots && queueSlots[activeQueueSlot];
+    syncHomeMixPlaybackState(activeQueue, activeQueue && activeQueue.playbackState);
 }
 
 function loadHomeMusicFeed(forceRefresh) {
@@ -2283,7 +2219,7 @@ function loadHomeMusicFeed(forceRefresh) {
         renderHomeMusicFeed([], '');
     }
     var serverBase = SYNC_URL.replace(/\/$/, '');
-    fetch(serverBase + '/api/catalog/discovery/tracks?limit=30', {
+    fetch(serverBase + '/api/catalog/discovery/tracks?limit=500', {
         method: 'GET',
         cache: 'no-store'
     }).then(function(response) {
@@ -5866,6 +5802,7 @@ function setPlaybackState(state, session, mediaElement) {
 
     q.playbackState = state;
     q.isPlaying = (state === 'playing' || state === 'buffering');
+    syncHomeMixPlaybackState(q, state);
     updateMediaSessionPlaybackState(state);
     var icons = {
         loading: '⏳',
