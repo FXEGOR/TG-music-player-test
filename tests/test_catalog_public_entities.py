@@ -56,7 +56,7 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
                 disc_number INTEGER, track_number INTEGER, track_title_override TEXT
             );
             CREATE TABLE artwork_assets (
-                id INTEGER PRIMARY KEY, source_url TEXT, rights_status TEXT
+                id INTEGER PRIMARY KEY, source_url TEXT, rights_status TEXT, provider TEXT
             );
             CREATE TABLE artist_images (
                 artist_id INTEGER, artwork_id INTEGER, is_primary INTEGER, position INTEGER
@@ -122,8 +122,12 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.conn.execute(
             "INSERT INTO release_external_ids VALUES (1,10,'MusicBrainz','release-mbid','https://musicbrainz.org/release/1','confirmed')"
         )
-        self.conn.execute("INSERT INTO artwork_assets VALUES (1,'https://img.example/licensed.jpg','licensed')")
-        self.conn.execute("INSERT INTO artwork_assets VALUES (2,'https://img.example/unknown.jpg','unknown')")
+        self.conn.execute(
+            "INSERT INTO artwork_assets (id,source_url,rights_status) VALUES (1,'https://img.example/licensed.jpg','licensed')"
+        )
+        self.conn.execute(
+            "INSERT INTO artwork_assets (id,source_url,rights_status) VALUES (2,'https://img.example/unknown.jpg','unknown')"
+        )
         self.conn.execute("INSERT INTO artist_images VALUES (1,1,1,0)")
         self.conn.execute("INSERT INTO release_artworks VALUES (10,2,1,0)")
         self.conn.execute(
@@ -158,7 +162,9 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.assertIsNone(get_public_artist(self.conn, "missing"))
 
     def test_public_release_listing_returns_only_verified_public_metadata(self):
-        self.conn.execute("INSERT INTO artwork_assets VALUES (3,'https://img.example/release-licensed.jpg','licensed')")
+        self.conn.execute(
+            "INSERT INTO artwork_assets (id,source_url,rights_status) VALUES (3,'https://img.example/release-licensed.jpg','licensed')"
+        )
         self.conn.execute("INSERT INTO release_artworks VALUES (10,3,1,1)")
         items = list_public_releases(self.conn, limit=16)
         self.assertEqual([item["public_id"] for item in items], ["release-public"])
@@ -174,7 +180,7 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
 
     def test_collection_artist_lookup_matches_public_names_and_aliases_only(self):
         self.conn.execute(
-            "INSERT INTO artwork_assets VALUES (3,'https://img.example/release-cover.jpg','licensed')"
+            "INSERT INTO artwork_assets (id,source_url,rights_status) VALUES (3,'https://img.example/release-cover.jpg','licensed')"
         )
         self.conn.execute("INSERT INTO release_artworks VALUES (10,3,1,1)")
 
