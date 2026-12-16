@@ -25,7 +25,7 @@ var recentTracks = JSON.parse(localStorage.getItem('fx_recent') || '[]');
 var FX_EN_TRANSLATIONS = {
     "Музыканты FX":"FX Artists","Опубликованные карточки":"Published cards","Найти музыканта в каталоге":"Find an artist in the catalog","Обновить список музыкантов":"Refresh artist list","Карточка появляется здесь сразу после подтверждения музыканта — ждать завершения всей индексации не нужно.":"A card appears here as soon as an artist is confirmed; there is no need to wait for the full indexing run.",
     "Друзья":"Friends","Записи профиля":"Profile posts","Мои плейлисты":"My playlists","Публичные плейлисты":"Public playlists","Юзернейм Telegram: не указан":"Telegram username: not set","ID профиля FX":"FX profile ID","Копировать":"Copy","Поделиться профилем":"Share profile","Добавить":"Add","Добавить друга":"Add friend","Моя лента":"My wall","О чём хочешь рассказать?":"What would you like to share?","Опубликовать":"Post","Запись не найдена":"Post not found","Лента":"Feed","Новости FX":"FX news",
-    "Новые разные треки":"New mixed tracks","Общая музыкальная лента":"Shared music feed","Загружаем новые треки…":"Loading new tracks…","Пока нет доступных треков":"No playable tracks yet","Добавить в Моё Медиа":"Add to My Media","В Моём Медиа":"In My Media","Не удалось загрузить музыкальную ленту":"Could not load music feed",
+    "Микс":"Mix","Запустить Микс":"Play Mix","Перемешать и запустить Микс":"Shuffle and play Mix","Общая музыкальная лента":"Shared music feed","Загружаем новые треки…":"Loading new tracks…","Пока нет доступных треков":"No playable tracks yet","Добавить в Моё Медиа":"Add to My Media","В Моём Медиа":"In My Media","Не удалось загрузить музыкальную ленту":"Could not load music feed",
     "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
@@ -146,7 +146,7 @@ var fxCatalogPageStack = [];
 var fxCatalogReturnSection = null;
 var fxCatalogReturnTab = null;
 var fxHomeReleases = { items: [], loadedAt: 0, loading: false, error: '' };
-var fxHomeMusicFeed = { items: [], loadedAt: 0, loading: false, error: '' };
+var fxHomeMusicFeed = { items: [], loadedAt: 0, loading: false, error: '', playAfterLoad: false, lastMixOrder: '' };
 var fxHomeFollowedArtists = { items: [], releases: [], loadedAt: 0, signature: '', loading: false, error: '' };
 var fxHomeCatalogArtists = { items: [], loadedAt: 0, loading: false, error: '', query: '', requestId: 0 };
 var fxHomeCatalogArtistsSearchTimer = null;
@@ -2120,6 +2120,47 @@ function fxHomeMusicTrackFromItem(item) {
     };
 }
 
+function playHomeMusicMix() {
+    // If the feed is still loading (or has not loaded yet), start the mix
+    // as soon as the current refresh finishes.
+    if (fxHomeMusicFeed.loading) {
+        fxHomeMusicFeed.playAfterLoad = true;
+        return false;
+    }
+
+    var items = Array.isArray(fxHomeMusicFeed.items) ? fxHomeMusicFeed.items : [];
+    if (!items.length) {
+        fxHomeMusicFeed.playAfterLoad = true;
+        loadHomeMusicFeed(true);
+        return false;
+    }
+
+    // Shuffle a copy so the order of cards on Home never changes.
+    var shuffledTracks = items.map(fxHomeMusicTrackFromItem);
+    for (var i = shuffledTracks.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = shuffledTracks[i];
+        shuffledTracks[i] = shuffledTracks[j];
+        shuffledTracks[j] = tmp;
+    }
+
+    // Avoid repeating the exact same order on two consecutive Mix presses.
+    var orderKey = shuffledTracks.map(trackIdentity).join('|');
+    if (shuffledTracks.length > 1 && orderKey === fxHomeMusicFeed.lastMixOrder) {
+        shuffledTracks.push(shuffledTracks.shift());
+        orderKey = shuffledTracks.map(trackIdentity).join('|');
+    }
+    fxHomeMusicFeed.lastMixOrder = orderKey;
+
+    return startQueueFromList(
+        shuffledTracks,
+        0,
+        activeQueueSlot,
+        fxLanguage === 'en' ? 'Mix' : 'Микс',
+        { keepAll: true, shuffleOn: true }
+    );
+}
+
 function renderHomeMusicFeed(items, error) {
     var box = document.getElementById('home-music-feed-list');
     if (!box) return;
@@ -2231,6 +2272,7 @@ function loadHomeMusicFeed(forceRefresh) {
         return;
     }
     if (!SYNC_URL) {
+        fxHomeMusicFeed.playAfterLoad = false;
         fxHomeMusicFeed.error = fxLanguage === 'en' ? 'FX server URL is not configured.' : 'Не настроен адрес сервера FX.';
         renderHomeMusicFeed([], fxHomeMusicFeed.error);
         return;
@@ -2261,6 +2303,12 @@ function loadHomeMusicFeed(forceRefresh) {
         renderHomeMusicFeed([], fxHomeMusicFeed.error);
     }).finally(function() {
         fxHomeMusicFeed.loading = false;
+        if (fxHomeMusicFeed.playAfterLoad) {
+            fxHomeMusicFeed.playAfterLoad = false;
+            if (fxHomeMusicFeed.items.length && !fxHomeMusicFeed.error) {
+                playHomeMusicMix();
+            }
+        }
     });
 }
 
