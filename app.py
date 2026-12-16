@@ -61,7 +61,7 @@ from backend.catalog_index_queue import (
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
 from backend.catalog_public import search_public_tracks
-from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
+from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_artists, list_public_releases, lookup_public_collection_artists
 from backend.telegram_intake import (
     find_user_media_duplicate,
     resolve_media_duration,
@@ -1325,6 +1325,30 @@ def list_youtube_collection_videos():
             "code": "YOUTUBE_VIDEOS_UNAVAILABLE",
             "message": "Не удалось загрузить новые видео.",
         }), 502
+
+
+@app.get("/api/catalog/artists")
+def list_public_catalog_artists():
+    """List recently published artist cards for the public FX catalog."""
+    query = (request.args.get("q") or "").strip()[:120]
+    try:
+        limit = max(1, min(int(request.args.get("limit", 24)), 60))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Некорректный лимит"}), 400
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            items = list_public_artists(catalog_conn, query=query, limit=limit)
+        response = jsonify({
+            "status": "ok",
+            "total": len(items),
+            "items": items,
+        })
+        response.headers["Cache-Control"] = "public, max-age=30"
+        return response
+    except Exception:
+        logger.exception("Public catalog artist directory failed")
+        return jsonify({"status": "error", "message": "Не удалось загрузить карточки исполнителей"}), 500
 
 
 @app.get("/api/catalog/releases")
