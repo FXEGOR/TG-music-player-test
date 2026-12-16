@@ -311,12 +311,12 @@ def list_public_artists(
         like = "%" + escaped + "%"
         where_sql = r"""
           AND (
-               fx_casefold(a.name) LIKE ? ESCAPE '\\'
-               OR fx_casefold(COALESCE(a.sort_name, '')) LIKE ? ESCAPE '\\'
+               fx_casefold(a.name) LIKE ? ESCAPE '\'
+               OR fx_casefold(COALESCE(a.sort_name, '')) LIKE ? ESCAPE '\'
                OR EXISTS (
                    SELECT 1 FROM artist_aliases alias
                     WHERE alias.artist_id=a.id
-                      AND fx_casefold(alias.alias) LIKE ? ESCAPE '\\'
+                      AND fx_casefold(alias.alias) LIKE ? ESCAPE '\'
                )
           )
         """
