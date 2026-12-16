@@ -7,6 +7,7 @@ var defaultCover = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My
 var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
 var fxHapticsEnabled = localStorage.getItem('fx_haptics') !== '0';
+var fxMediaSessionEnabled = localStorage.getItem('fx_track_info_notification') !== '0';
 var fxMediaSortMode = localStorage.getItem('fx_media_sort') || 'default';
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
@@ -114,7 +115,7 @@ var FX_EN_TRANSLATIONS = {
     "Добавить следующим":"Play next",
     "Сортировка":"Sort","По умолчанию":"Default","По дате добавления":"Date added","По названию":"Title","По исполнителю":"Artist","По году":"Year","Видео":"Videos",
     "Главное":"Home","Музыка открывается здесь":"Music starts here","Загружаем релизы…":"Loading releases…","Проверяем опубликованные карточки FX.":"Checking published FX cards.","Пока нет опубликованных релизов":"No published releases yet","Здесь появятся проверенные и опубликованные карточки релизов FX.":"Published and verified FX release cards will appear here.","Каталог пока недоступен":"Catalog is not available yet","Не настроен адрес сервера FX.":"FX server URL is not configured.","Не удалось загрузить релизы":"Could not load releases","Повторить":"Try again","Без названия":"Untitled release","Исполнитель не указан":"Unknown artist","Новые релизы":"New releases","Альбомы и синглы":"Albums and singles","Здесь появятся новые релизы":"New releases will appear here","Мои исполнители":"My artists","Из личной Коллекции":"From your Collection","Загружаем исполнителей…":"Loading artists…","Берём их из твоей Коллекции.":"Loading them from your Collection.","Здесь появятся твои исполнители":"Your artists will appear here","Добавь карточку исполнителя в Коллекцию, чтобы видеть его обновления.":"Add an artist card to your Collection to follow their updates.","Карточка FX":"FX artist","Новое у моих исполнителей":"New from my artists","Релизы из каталога FX":"Releases from FX Catalog","Проверяем обновления…":"Checking updates…","Ищем опубликованные релизы твоих исполнителей.":"Looking for published releases from your artists.","Пока нет опубликованных обновлений":"No published updates yet","Новые проверенные релизы появятся здесь после публикации в FX.":"New verified releases will appear here when published in FX.","Альбомы и синглы исполнителей, за которыми вы решите следить.":"Albums and singles from artists you choose to follow.","Новые видео":"New videos","YouTube, VK и другие площадки":"YouTube, VK and other platforms","Обновления авторов будут здесь":"Creator updates will appear here","Новые видео и публикации каналов, которые вы добавите в отслеживание.":"New videos and posts from channels you follow.","Музыкальная лента":"Music feed","Подборки и новости FX":"FX picks and news","Лента пока готовит свою сцену":"The feed is getting ready","Здесь смогут появляться музыкальные новости, подборки и редакционные материалы.":"Music news, playlists and editorial features will appear here.","Моя коллекция":"My Collection","Моё Медиа":"My Media","Коллекция":"Collection","Плейлисты":"Playlists","Аккаунт":"Account",
-    "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button",
+    "Внешний альбом":"External album","SoundCloud":"SoundCloud","Кнопка громкости в полноразмерном плеере":"Full-player volume button","Воспроизведение":"Playback","Информационное окно при запуске трека":"Track information panel when playback starts","Данные о треке и кнопки управления в системной панели воспроизведения.":"Track details and controls in the system media panel.","В Моём Медиа":"In My Media","Добавить в Моё Медиа":"Add to My Media",
     "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links",
     "Результаты поиска":"Search results","Ищем новые поступления…":"Searching incoming tracks…","Поиск поступлений временно недоступен.":"Incoming search is temporarily unavailable.","В плейлисте:":"In playlists:","Поступление":"Incoming","В каталоге FX":"In FX Catalog"
 };
@@ -599,17 +600,33 @@ function updateFullPlayerArtistLink(track) {
 function updateFullPlayerPrimaryAction(track) {
     var button = document.getElementById('fp-track-primary-action');
     if (!button) return;
+
     var isIncoming = !!(track && track.type === 'fx_incoming');
-    var removeIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>';
-    var addIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
-    button.innerHTML = isIncoming ? addIcon : removeIcon;
-    button.setAttribute('aria-label', isIncoming
-        ? (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист')
-        : (fxLanguage === 'en' ? 'Remove current track' : 'Удалить текущий трек'));
-    button.setAttribute('title', isIncoming
-        ? (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист')
-        : (fxLanguage === 'en' ? 'Remove from library' : 'Удалить из медиатеки'));
-    button.style.color = isIncoming ? 'var(--accent)' : 'var(--text-sub)';
+    var isSaved = !isIncoming && isTrackInPersonalMedia(track);
+    var plusIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>';
+    var checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>';
+
+    button.innerHTML = isSaved ? checkIcon : plusIcon;
+    button.disabled = !!isSaved;
+    button.onclick = null;
+    button.setAttribute('aria-pressed', isSaved ? 'true' : 'false');
+
+    if (isIncoming) {
+        button.setAttribute('aria-label', fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист');
+        button.setAttribute('title', fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист');
+        button.onclick = deleteCurrentTrack;
+    } else if (isSaved) {
+        button.setAttribute('aria-label', fxLanguage === 'en' ? 'In My Media' : 'В Моём Медиа');
+        button.setAttribute('title', fxLanguage === 'en' ? 'In My Media' : 'В Моём Медиа');
+    } else {
+        button.setAttribute('aria-label', fxLanguage === 'en' ? 'Add to My Media' : 'Добавить в Моё Медиа');
+        button.setAttribute('title', fxLanguage === 'en' ? 'Add to My Media' : 'Добавить в Моё Медиа');
+        button.onclick = function() {
+            if (addTrackToPersonalMedia(track)) updateFullPlayerPrimaryAction(track);
+        };
+    }
+
+    button.style.color = 'var(--accent)';
 }
 
 function getLivePlaybackStateForTrack(track) {
@@ -1291,6 +1308,7 @@ if (savedVol !== null) {
     initializeFullPlayerSwipe();
     updateMediaSortMenuSelection();
     restoreLocalQueuePlayerUI();
+    setTrackInfoNotificationEnabled(localStorage.getItem('fx_track_info_notification') !== '0');
     loadTgMedia();
     persistDualQueues();
     loadCloudTracks(function() {
@@ -6039,6 +6057,11 @@ bindMediaPlaybackEvents(document.getElementById('tg-video'), 'tg_video');
 function updateMediaSessionMetadata(track) {
     if (!('mediaSession' in navigator)) return;
     try {
+        if (!fxMediaSessionEnabled) {
+            navigator.mediaSession.metadata = null;
+            navigator.mediaSession.playbackState = 'none';
+            return;
+        }
         if (!track) {
             navigator.mediaSession.metadata = null;
             return;
@@ -6065,6 +6088,10 @@ function updateMediaSessionMetadata(track) {
 function updateMediaSessionPlaybackState(state) {
     if (!('mediaSession' in navigator)) return;
     try {
+        if (!fxMediaSessionEnabled) {
+            navigator.mediaSession.playbackState = 'none';
+            return;
+        }
         if (state === 'playing' || state === 'buffering') navigator.mediaSession.playbackState = 'playing';
         else if (state === 'paused' || state === 'loading' || state === 'error' || state === 'idle') {
             navigator.mediaSession.playbackState = state === 'idle' ? 'none' : 'paused';
@@ -6073,7 +6100,7 @@ function updateMediaSessionPlaybackState(state) {
 }
 
 function updateMediaSessionPosition(current, duration) {
-    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+    if (!fxMediaSessionEnabled || !('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
     if (!Number.isFinite(current) || !Number.isFinite(duration) || duration <= 0) return;
     try {
         navigator.mediaSession.setPositionState({
@@ -8452,6 +8479,42 @@ function fxHaptic(kind) {
             navigator.vibrate(kind === 'strong' ? 24 : (kind === 'success' ? 16 : 10));
         }
     } catch (e) {}
+}
+
+function setTrackInfoNotificationEnabled(show) {
+    fxMediaSessionEnabled = !!show;
+    try { localStorage.setItem('fx_track_info_notification', fxMediaSessionEnabled ? '1' : '0'); } catch (e) {}
+
+    var on = document.getElementById('track-info-on');
+    var off = document.getElementById('track-info-off');
+    if (on) on.classList.toggle('active', fxMediaSessionEnabled);
+    if (off) off.classList.toggle('active', !fxMediaSessionEnabled);
+
+    if (!('mediaSession' in navigator)) return;
+    try {
+        if (!fxMediaSessionEnabled) {
+            navigator.mediaSession.metadata = null;
+            navigator.mediaSession.playbackState = 'none';
+            return;
+        }
+
+        var track = currentList && currentList[idx];
+        if (track) {
+            updateMediaSessionMetadata(track);
+            var queue = typeof getActiveQueue === 'function' ? getActiveQueue() : null;
+            var isPlaying = !!(queue && (
+                queue.isPlaying ||
+                queue.playbackState === 'playing' ||
+                queue.playbackState === 'buffering'
+            ));
+            updateMediaSessionPlaybackState(isPlaying ? 'playing' : 'paused');
+        } else {
+            updateMediaSessionMetadata(null);
+            updateMediaSessionPlaybackState('idle');
+        }
+    } catch (e) {
+        console.warn('[FX media session] could not update track information setting', e);
+    }
 }
 
 function setVolumeButtonVisible(show) {
