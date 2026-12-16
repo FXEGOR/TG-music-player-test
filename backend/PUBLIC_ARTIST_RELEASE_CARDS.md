@@ -5,6 +5,7 @@
 The public APIs expose catalog metadata only; they never return audio sources, Telegram file IDs, personal owners, private notes or stream URLs.
 
 - `GET /api/catalog/artists/<public_id>` returns a published and verified artist card.
+- `GET /api/catalog/artists?limit=24&q=...` returns a searchable directory of recently updated, published and verified artist cards. The Home page shows this directory so each musician becomes discoverable as soon as their own profile is confirmed; other indexing jobs can continue.
 - `GET /api/catalog/releases/<public_id>` returns a published and verified release card.
 
 An entity must have both `visibility_status='public'` and `verification_status='verified'`. Non-public or unverified cards return 404.

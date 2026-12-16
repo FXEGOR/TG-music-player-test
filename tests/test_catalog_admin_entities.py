@@ -8,7 +8,7 @@ from flask import Flask, g
 
 from backend.catalog_admin import create_catalog_admin_blueprint
 from backend.catalog_db import connect_catalog_db
-from backend.catalog_public_entities import get_public_artist, get_public_release
+from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_artists
 
 
 def fake_telegram_auth(view):
@@ -149,6 +149,54 @@ class ArtistReleaseAdminFlowTests(unittest.TestCase):
             },
         )
         self.assertEqual(release.status_code, 400, release.get_json())
+
+
+    def test_public_artist_directory_lists_each_published_artist_immediately(self):
+        first = self.client.post(
+            "/api/catalog/admin/artists",
+            json={
+                "name": "First Confirmed Artist",
+                "artist_type": "person",
+                "verification_status": "verified",
+                "visibility_status": "public",
+            },
+        )
+        self.assertEqual(first.status_code, 201, first.get_json())
+        first_id = first.get_json()["public_id"]
+
+        # A published musician is discoverable immediately; the rest of the
+        # artist-processing queue does not need to be empty.
+        with connect_catalog_db(self.db_path) as conn:
+            first_page = list_public_artists(conn, limit=20)
+        self.assertEqual([item["public_id"] for item in first_page], [first_id])
+
+        second = self.client.post(
+            "/api/catalog/admin/artists",
+            json={
+                "name": "Second Confirmed Artist",
+                "artist_type": "group",
+                "verification_status": "verified",
+                "visibility_status": "public",
+            },
+        )
+        self.assertEqual(second.status_code, 201, second.get_json())
+        second_id = second.get_json()["public_id"]
+
+        private = self.client.post(
+            "/api/catalog/admin/artists",
+            json={"name": "Unpublished Draft"},
+        )
+        self.assertEqual(private.status_code, 201, private.get_json())
+        private_id = private.get_json()["public_id"]
+
+        with connect_catalog_db(self.db_path) as conn:
+            all_public = list_public_artists(conn, limit=20)
+            filtered = list_public_artists(conn, query="second confirmed", limit=20)
+
+        public_ids = {item["public_id"] for item in all_public}
+        self.assertEqual(public_ids, {first_id, second_id})
+        self.assertNotIn(private_id, public_ids)
+        self.assertEqual([item["public_id"] for item in filtered], [second_id])
 
 
 if __name__ == "__main__":
