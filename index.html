@@ -71,6 +71,10 @@
         .home-release-empty { flex:1 0 100%; }
         .home-artist-scroll { display:flex; gap:13px; overflow-x:auto; padding:2px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; }
         .home-artist-scroll::-webkit-scrollbar { display:none; }
+        .home-artist-directory-tools { display:flex; align-items:center; gap:8px; margin:0 0 9px; }
+        .home-artist-directory-search { flex:1; min-width:0; height:36px; box-sizing:border-box; padding:0 11px; border:1px solid var(--border); border-radius:11px; background:var(--bg-card); color:var(--text-main); font:inherit; font-size:12px; }
+        .home-artist-directory-note { margin:0 0 8px; color:var(--text-sub); font-size:10px; line-height:1.4; }
+
         .home-artist-card { flex:0 0 82px; width:82px; display:flex; flex-direction:column; align-items:center; gap:7px; padding:0; border:0; background:transparent; color:var(--text-main); text-align:center; cursor:pointer; scroll-snap-align:start; }
         .home-artist-card img { width:68px; height:68px; border-radius:50%; object-fit:cover; background:var(--bg-card); border:2px solid var(--border); }
         .home-artist-card.is-linked img { border-color:var(--accent); }
@@ -595,6 +599,37 @@
                     <div class="home-empty-icon">♫</div>
                     <div class="home-empty-copy">
                         <div class="home-empty-title">Загружаем релизы…</div>
+                        <div class="home-empty-description">Проверяем опубликованные карточки FX.</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="home-section" aria-labelledby="home-catalog-artists-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-catalog-artists-title">Музыканты FX</h3>
+                <span class="home-section-caption">Опубликованные карточки</span>
+            </div>
+            <div class="home-artist-directory-tools">
+                <input
+                    id="home-catalog-artist-search"
+                    class="home-artist-directory-search"
+                    type="search"
+                    maxlength="120"
+                    autocomplete="off"
+                    enterkeyhint="search"
+                    placeholder="Найти музыканта в каталоге"
+                    aria-label="Найти музыканта в каталоге"
+                    oninput="fxSearchHomeCatalogArtists(this.value)"
+                >
+                <button type="button" class="home-video-nav" aria-label="Обновить список музыкантов" title="Обновить" onclick="loadHomeCatalogArtists(true)">↻</button>
+            </div>
+            <div class="home-artist-directory-note">Карточка появляется здесь сразу после подтверждения музыканта — ждать завершения всей индексации не нужно.</div>
+            <div class="home-artist-scroll" id="home-catalog-artist-list" aria-live="polite">
+                <div class="home-empty-state home-release-empty">
+                    <div class="home-empty-icon">♫</div>
+                    <div class="home-empty-copy">
+                        <div class="home-empty-title">Загружаем музыкантов…</div>
                         <div class="home-empty-description">Проверяем опубликованные карточки FX.</div>
                     </div>
                 </div>
