@@ -606,6 +606,8 @@ function updateFullPlayerPrimaryAction(track) {
     var checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>';
     button.innerHTML = (isIncoming || isSaved) ? checkIcon : plusIcon;
     button.disabled = isSaved && !isIncoming;
+    button.style.opacity = '1';
+    button.style.cursor = isSaved ? 'default' : 'pointer';
     button.setAttribute('aria-pressed', isSaved ? 'true' : 'false');
     button.setAttribute('aria-label', isIncoming
         ? (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист')
