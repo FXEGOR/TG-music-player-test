@@ -1413,7 +1413,15 @@ def list_public_discovery_tracks():
             ensure_discovery_feed_schema(catalog_conn)
             archive_items = list_archive_discovery_tracks(catalog_conn, limit=limit)
             catalog_items = list_public_playable_tracks(catalog_conn, limit=limit)
-        items = (archive_items + catalog_items)[:limit]
+        # Alternate both sources so a busy Telegram archive does not hide
+        # already-published FX Collection tracks from the shared feed.
+        items = []
+        for index in range(max(len(archive_items), len(catalog_items))):
+            if index < len(archive_items):
+                items.append(archive_items[index])
+            if index < len(catalog_items):
+                items.append(catalog_items[index])
+        items = items[:limit]
         response = jsonify({"status": "ok", "total": len(items), "items": items})
         response.headers["Cache-Control"] = "public, max-age=30"
         return response
