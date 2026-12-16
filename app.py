@@ -60,7 +60,16 @@ from backend.catalog_index_queue import (
 )
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
-from backend.catalog_public import search_public_tracks
+from backend.discovery_feed import (
+    ensure_discovery_feed_schema, ingest_archive_channel_post,
+    list_archive_discovery_tracks, get_archive_discovery_track,
+)
+from backend.catalog_public import (
+    get_public_telegram_audio_source,
+    get_public_track_audio_source,
+    list_public_playable_tracks,
+    search_public_tracks, 
+)
 from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_artists, list_public_releases, lookup_public_collection_artists
 from backend.telegram_intake import (
     find_user_media_duplicate,
@@ -1374,6 +1383,9 @@ def list_public_catalog_releases():
         return jsonify({"status": "error", "message": "Не удалось загрузить релизы"}), 500
 
 
+
+
+
 @app.get("/api/catalog/releases/<public_id>")
 def get_public_catalog_release(public_id: str):
     """Return a published release card and its published tracks."""
@@ -1388,6 +1400,222 @@ def get_public_catalog_release(public_id: str):
     except Exception:
         logger.exception("Public release card request failed")
         return jsonify({"status": "error", "message": "Не удалось открыть карточку релиза"}), 500
+
+
+
+@app.get("/api/catalog/discovery/tracks")
+def list_public_discovery_tracks():
+    """Return a shared feed of playable FX tracks and posts from the configured archive."""
+    try:
+        limit = max(1, min(int(request.args.get("limit", 24)), 60))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Некорректный лимит"}), 400
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            ensure_discovery_feed_schema(catalog_conn)
+            archive_items = list_archive_discovery_tracks(catalog_conn, limit=limit)
+            catalog_items = list_public_playable_tracks(catalog_conn, limit=limit)
+        # Alternate both sources so a busy Telegram archive does not hide
+        # already-published FX Collection tracks from the shared feed.
+        items = []
+        for index in range(max(len(archive_items), len(catalog_items))):
+            if index < len(archive_items):
+                items.append(archive_items[index])
+            if index < len(catalog_items):
+                items.append(catalog_items[index])
+        items = items[:limit]
+        response = jsonify({"status": "ok", "total": len(items), "items": items})
+        response.headers["Cache-Control"] = "public, max-age=30"
+        return response
+    except Exception:
+        logger.exception("Public discovery feed failed")
+        return jsonify({"status": "error", "message": "Не удалось загрузить музыкальную ленту"}), 500
+
+
+@app.get("/api/catalog/discovery/archive/<int:track_id>/stream-url")
+def create_archive_discovery_stream_url(track_id: int):
+    """Mint a short-lived URL for an audio post intentionally placed in the FX archive."""
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            source = get_archive_discovery_track(catalog_conn, int(track_id))
+        if not source or not source["telegram_file_id"]:
+            return jsonify({"status": "error", "message": "Трек не найден в общей ленте"}), 404
+        token = catalog_preview_signer.dumps({
+            "audience": "public-archive-discovery",
+            "archive_id": int(track_id),
+        })
+        stream_url = (
+            request.url_root.rstrip("/")
+            + "/api/catalog/public-archive-stream/"
+            + str(int(track_id))
+            + "?token="
+            + quote(token, safe="")
+        )
+        response = jsonify({"status": "ok", "url": stream_url, "direct": False})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except Exception:
+        logger.exception("Archive discovery stream URL creation failed for track %s", track_id)
+        return jsonify({"status": "error", "message": "Не удалось подготовить воспроизведение"}), 500
+
+
+@app.route("/api/catalog/public-archive-stream/<int:track_id>", methods=["GET", "HEAD"])
+def stream_public_archive_discovery_audio(track_id: int):
+    """Stream only audio that has been posted to the configured public FX archive."""
+    token = request.args.get("token", "")
+    try:
+        payload = catalog_preview_signer.loads(
+            token, max_age=CATALOG_PREVIEW_TOKEN_MAX_AGE_SECONDS
+        )
+        token_track_id = int(payload.get("archive_id", -1))
+        audience = str(payload.get("audience") or "")
+    except (BadSignature, SignatureExpired, ValueError, TypeError):
+        return jsonify({"status": "error", "message": "Ссылка на аудио недействительна или устарела"}), 403
+
+    if audience != "public-archive-discovery" or token_track_id != int(track_id):
+        return jsonify({"status": "error", "message": "Нет доступа к этому аудиоисточнику"}), 403
+    if not BOT_TOKEN:
+        return jsonify({"status": "error", "message": "На сервере не настроен Telegram Bot API"}), 503
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            source = get_archive_discovery_track(catalog_conn, int(track_id))
+        if not source or not source["telegram_file_id"]:
+            return "File not found", 404
+
+        file_path = fetch_tg_file_path(str(source["telegram_file_id"]))
+        if not file_path:
+            return jsonify({"status": "error", "message": "Telegram не смог предоставить файл"}), 502
+
+        range_header = request.headers.get("Range")
+        upstream_headers = {"Range": range_header} if range_header else {}
+        upstream = telegram_file_request(
+            f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_path}",
+            headers=upstream_headers,
+            stream=request.method != "HEAD",
+            is_head=request.method == "HEAD",
+            timeout=(8, 90 if request.method != "HEAD" else 30),
+        )
+        if upstream.status_code not in (200, 206, 416):
+            status_code = upstream.status_code
+            upstream.close()
+            logger.warning("Public archive audio returned HTTP %s for track_id=%s", status_code, track_id)
+            return jsonify({"status": "error", "message": "Не удалось получить аудио из Telegram"}), 502
+
+        return _forward_file_response(
+            upstream,
+            str(source["mime_type"] or "audio/mpeg"),
+            is_head=request.method == "HEAD",
+        )
+    except requests.RequestException as exc:
+        logger.warning("Public archive audio stream failed (%s)", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Ошибка связи с Telegram при загрузке аудио"}), 502
+    except Exception:
+        logger.exception("Public archive audio stream failed for track %s", track_id)
+        return jsonify({"status": "error", "message": "Не удалось воспроизвести трек"}), 500
+
+
+@app.get("/api/catalog/discovery/tracks/<public_id>/stream-url")
+def create_public_discovery_stream_url(public_id: str):
+    """Mint a short-lived URL only for an explicitly shareable public catalog source."""
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            source = get_public_track_audio_source(catalog_conn, public_id)
+        if not source:
+            return jsonify({
+                "status": "error",
+                "message": "Для этого трека нет доступного общего аудиоисточника",
+            }), 404
+
+        source_url = str(source.get("source_url") or "").strip()
+        if source_url:
+            parsed = urlparse(source_url)
+            if parsed.scheme != "https" or not parsed.netloc:
+                return jsonify({"status": "error", "message": "Недопустимый адрес аудиоисточника"}), 409
+            response = jsonify({"status": "ok", "url": source_url, "direct": True})
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        if source.get("source_type") != "telegram" or not source.get("telegram_file_id"):
+            return jsonify({"status": "error", "message": "Аудиоисточник пока не поддерживается"}), 409
+
+        token = catalog_preview_signer.dumps({
+            "audience": "public",
+            "source_id": int(source["id"]),
+        })
+        stream_url = (
+            request.url_root.rstrip("/")
+            + "/api/catalog/public-stream/"
+            + str(int(source["id"]))
+            + "?token="
+            + quote(token, safe="")
+        )
+        response = jsonify({"status": "ok", "url": stream_url, "direct": False})
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except Exception:
+        logger.exception("Public discovery stream URL creation failed")
+        return jsonify({"status": "error", "message": "Не удалось подготовить воспроизведение"}), 500
+
+
+@app.route("/api/catalog/public-stream/<int:source_id>", methods=["GET", "HEAD"])
+def stream_public_discovery_audio(source_id: int):
+    """Stream only public, verified tracks whose audio source is explicitly shareable."""
+    token = request.args.get("token", "")
+    try:
+        payload = catalog_preview_signer.loads(
+            token, max_age=CATALOG_PREVIEW_TOKEN_MAX_AGE_SECONDS
+        )
+        token_source_id = int(payload.get("source_id", -1))
+        audience = str(payload.get("audience") or "")
+    except (BadSignature, SignatureExpired, ValueError, TypeError):
+        return jsonify({"status": "error", "message": "Ссылка на аудио недействительна или устарела"}), 403
+
+    if audience != "public" or token_source_id != int(source_id):
+        return jsonify({"status": "error", "message": "Нет доступа к этому аудиоисточнику"}), 403
+    if not BOT_TOKEN:
+        return jsonify({"status": "error", "message": "На сервере не настроен Telegram Bot API"}), 503
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            source = get_public_telegram_audio_source(catalog_conn, int(source_id))
+        if not source or not source.get("telegram_file_id"):
+            return "File not found", 404
+
+        file_path = fetch_tg_file_path(str(source["telegram_file_id"]))
+        if not file_path:
+            return jsonify({"status": "error", "message": "Telegram не смог предоставить файл"}), 502
+
+        range_header = request.headers.get("Range")
+        upstream_headers = {"Range": range_header} if range_header else {}
+        upstream = telegram_file_request(
+            f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_path}",
+            headers=upstream_headers,
+            stream=request.method != "HEAD",
+            is_head=request.method == "HEAD",
+            timeout=(8, 90 if request.method != "HEAD" else 30),
+        )
+        if upstream.status_code not in (200, 206, 416):
+            status_code = upstream.status_code
+            upstream.close()
+            logger.warning(
+                "Public catalog audio returned HTTP %s for source_id=%s",
+                status_code, source_id,
+            )
+            return jsonify({"status": "error", "message": "Не удалось получить аудио из Telegram"}), 502
+
+        return _forward_file_response(
+            upstream,
+            str(source.get("mime_type") or "audio/mpeg"),
+            is_head=request.method == "HEAD",
+        )
+    except requests.RequestException as exc:
+        logger.warning("Public catalog audio stream failed (%s)", type(exc).__name__)
+        return jsonify({"status": "error", "message": "Ошибка связи с Telegram при загрузке аудио"}), 502
+    except Exception:
+        logger.exception("Public catalog audio stream failed for source_id=%s", source_id)
+        return jsonify({"status": "error", "message": "Не удалось воспроизвести трек"}), 500
 
 
 @app.get("/api/catalog/admin/tracks/<public_id>/preview-url")
@@ -4405,8 +4633,24 @@ def tg_webhook():
                 logger.warning("Legacy upload callback acknowledgement failed")
         return jsonify({"ok": True})
 
-    # Process only files that a person sends directly to the bot in a private
-    # chat. Group and channel content is not ingested or indexed.
+    # Public-feed audio is accepted only from the one configured FX archive.
+    # This bot does not ingest posts from arbitrary Telegram channels.
+    channel_post = update.get("channel_post")
+    if channel_post:
+        archive_chat_id = str(_setting("FX_DISCOVERY_ARCHIVE_CHAT_ID", "") or "").strip()
+        if archive_chat_id:
+            try:
+                with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+                    inserted_id = ingest_archive_channel_post(
+                        catalog_conn, channel_post, archive_chat_id
+                    )
+                if inserted_id:
+                    logger.info("Added Telegram archive audio to discovery feed: %s", inserted_id)
+            except Exception:
+                logger.exception("Could not ingest configured Telegram archive channel post")
+        return jsonify({"ok": True})
+
+    # Process only personal uploads in a private chat.
     msg = update.get("message")
     if not msg:
         return jsonify({"ok": True})

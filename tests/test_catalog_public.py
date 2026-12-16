@@ -2,7 +2,12 @@
 import sqlite3
 import unittest
 
-from backend.catalog_public import search_public_tracks
+from backend.catalog_public import (
+    get_public_track_audio_source,
+    get_public_telegram_audio_source,
+    list_public_playable_tracks,
+    search_public_tracks,
+)
 
 
 class PublicCatalogSearchTests(unittest.TestCase):
@@ -36,8 +41,9 @@ class PublicCatalogSearchTests(unittest.TestCase):
                 position INTEGER, artwork_id_alias INTEGER
             );
             CREATE TABLE audio_sources (
-                id INTEGER PRIMARY KEY, track_id INTEGER, telegram_file_id TEXT,
-                rights_status TEXT, provider TEXT
+                id INTEGER PRIMARY KEY, track_id INTEGER, source_type TEXT,
+                source_url TEXT, telegram_file_id TEXT, mime_type TEXT,
+                availability_status TEXT, rights_status TEXT, provider TEXT
             );
             """
         )
@@ -82,7 +88,18 @@ class PublicCatalogSearchTests(unittest.TestCase):
         self.conn.execute("INSERT INTO track_artworks VALUES (10,31,0,1,NULL)")
         # A private Telegram source must never leak through public catalog search.
         self.conn.execute(
-            "INSERT INTO audio_sources VALUES (40,10,'secret-telegram-file-id','personal','FX Personal Media')"
+            """INSERT INTO audio_sources
+               (id,track_id,source_type,telegram_file_id,mime_type,
+                availability_status,rights_status,provider)
+               VALUES (40,10,'telegram','secret-telegram-file-id','audio/mpeg',
+                       'available','personal','FX Personal Media')"""
+        )
+        self.conn.execute(
+            """INSERT INTO audio_sources
+               (id,track_id,source_type,telegram_file_id,mime_type,
+                availability_status,rights_status,provider)
+               VALUES (41,10,'telegram','PUBLIC_FILE_ID','audio/mpeg',
+                       'available','licensed','FX Shared Archive')"""
         )
 
     def tearDown(self):
@@ -119,9 +136,33 @@ class PublicCatalogSearchTests(unittest.TestCase):
         result = search_public_tracks(self.conn, "Ласточки")[0]
         self.assertIsNone(result["artwork_url"])
 
+
+    def test_discovery_feed_lists_only_public_tracks_with_shareable_audio(self):
+        items = list_public_playable_tracks(self.conn)
+        self.assertEqual([item["public_id"] for item in items], ["track-public"])
+        self.assertEqual(items[0]["artist_names"], "Станция Метро")
+        self.assertEqual(items[0]["artwork_url"], "https://img.example/licensed.jpg")
+        self.assertNotIn("telegram_file_id", items[0])
+        self.assertNotIn("source_id", items[0])
+        self.assertNotIn("audio_sources", items[0])
+
+    def test_public_audio_source_lookup_excludes_personal_and_unpublished_sources(self):
+        source = get_public_track_audio_source(self.conn, "track-public")
+        self.assertEqual(source["id"], 41)
+        self.assertEqual(source["telegram_file_id"], "PUBLIC_FILE_ID")
+        stream_source = get_public_telegram_audio_source(self.conn, 41)
+        self.assertEqual(stream_source["telegram_file_id"], "PUBLIC_FILE_ID")
+        self.assertIsNone(get_public_telegram_audio_source(self.conn, 40))
+        self.conn.execute(
+            "UPDATE tracks SET visibility_status='private' WHERE id=10"
+        )
+        self.assertIsNone(get_public_track_audio_source(self.conn, "track-public"))
+        self.assertIsNone(get_public_telegram_audio_source(self.conn, 41))
+
     def test_short_query_and_wildcard_characters(self):
         self.assertEqual(search_public_tracks(self.conn, "л"), [])
         self.assertEqual(search_public_tracks(self.conn, "%"), [])
+
 
 
 if __name__ == "__main__":

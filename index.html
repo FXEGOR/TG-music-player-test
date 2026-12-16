@@ -68,6 +68,17 @@
         .home-release-card-title { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:700; }
         .home-release-card-artist { display:block; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:11px; }
         .home-release-card-meta { display:block; margin-top:5px; color:var(--text-sub); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+        .home-music-feed-list { display:flex; gap:9px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
+        .home-music-feed-list::-webkit-scrollbar { display:none; }
+        .home-music-track { flex:0 0 246px; width:246px; min-width:0; display:flex; align-items:center; gap:9px; padding:8px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); scroll-snap-align:start; }
+        .home-music-play { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:9px; padding:0; border:0; background:transparent; color:var(--text-main); text-align:left; cursor:pointer; }
+        .home-music-play img { width:48px; height:48px; flex:0 0 48px; border-radius:8px; object-fit:cover; background:var(--bg-body); }
+        .home-music-track-info { display:flex; flex-direction:column; min-width:0; gap:4px; }
+        .home-music-track-info strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:700; }
+        .home-music-track-info small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:10px; }
+        .home-music-add { width:32px; height:32px; flex:0 0 32px; display:grid; place-items:center; border:1px solid var(--border); border-radius:9px; background:var(--bg-body); color:var(--accent); font-size:20px; line-height:1; cursor:pointer; }
+        .home-music-add.saved { background:var(--accent); border-color:var(--accent); color:#101318; font-size:16px; }
         .home-release-empty { flex:1 0 100%; }
         .home-artist-scroll { display:flex; gap:13px; overflow-x:auto; padding:2px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; }
         .home-artist-scroll::-webkit-scrollbar { display:none; }
@@ -577,6 +588,26 @@
 
         <!-- ГЛАВНОЕ -->
     <main id="tab-home" class="home-page" style="display:none;" aria-label="Главное">
+
+        <section class="home-section" aria-labelledby="home-music-feed-title">
+            <div class="home-section-heading">
+                <h3 class="home-title" id="home-music-feed-title">Новые разные треки</h3>
+                <div class="home-video-heading-actions">
+                    <span class="home-section-caption">Общая музыкальная лента</span>
+                    <button type="button" class="home-video-nav" aria-label="Обновить новые треки" title="Обновить" onclick="loadHomeMusicFeed(true)">↻</button>
+                </div>
+            </div>
+            <div class="home-music-feed-list" id="home-music-feed-list" aria-live="polite">
+                <div class="home-empty-state home-release-empty">
+                    <div class="home-empty-icon">♫</div>
+                    <div class="home-empty-copy">
+                        <div class="home-empty-title">Загружаем новые треки…</div>
+                        <div class="home-empty-description">Ищем доступные для общего прослушивания аудиозаписи.</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <section class="home-section" aria-labelledby="home-followed-releases-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-followed-releases-title">Новое у моих исполнителей</h3>
