@@ -282,6 +282,82 @@ def get_public_release(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]
     return release
 
 
+def list_public_artists(
+    catalog_conn, *, query: str = "", limit: int = 24
+) -> List[Dict[str, Any]]:
+    """List recently updated, explicitly published and verified artist cards.
+
+    This discovery endpoint never returns draft artists or personal media data.
+    Artwork is included only when its rights status permits public display.
+    """
+    try:
+        result_limit = max(1, min(int(limit), 60))
+    except (TypeError, ValueError, OverflowError):
+        result_limit = 24
+
+    catalog_conn.create_function(
+        "fx_casefold", 1, lambda value: str(value or "").casefold()
+    )
+    query_text = str(query or "").strip()[:120]
+    where_sql = ""
+    params: List[Any] = []
+    if query_text:
+        escaped = (
+            query_text.casefold()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        like = "%" + escaped + "%"
+        where_sql = r"""
+          AND (
+               fx_casefold(a.name) LIKE ? ESCAPE '\\'
+               OR fx_casefold(COALESCE(a.sort_name, '')) LIKE ? ESCAPE '\\'
+               OR EXISTS (
+                   SELECT 1 FROM artist_aliases alias
+                    WHERE alias.artist_id=a.id
+                      AND fx_casefold(alias.alias) LIKE ? ESCAPE '\\'
+               )
+          )
+        """
+        params.extend((like, like, like))
+
+    rows = catalog_conn.execute(
+        """
+        SELECT
+            a.public_id,
+            a.name,
+            a.artist_type,
+            a.disambiguation,
+            a.country_code,
+            a.begin_date,
+            a.end_date,
+            (
+                SELECT asset.source_url
+                  FROM artist_images image
+                  JOIN artwork_assets asset ON asset.id=image.artwork_id
+                 WHERE image.artist_id=a.id
+                   AND asset.rights_status IN ('licensed','public_domain')
+                   AND asset.source_url LIKE 'https://%'
+                 ORDER BY image.is_primary DESC, image.position, image.artwork_id DESC
+                 LIMIT 1
+            ) AS image_url
+          FROM artists a
+         WHERE a.visibility_status='public'
+           AND a.verification_status='verified'
+           {where_sql}
+         ORDER BY
+           CASE WHEN COALESCE(a.updated_at, '')='' THEN 1 ELSE 0 END,
+           a.updated_at DESC,
+           a.name COLLATE NOCASE,
+           a.id DESC
+         LIMIT ?
+        """.format(where_sql=where_sql),
+        (*params, result_limit),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any]]:
     """List recent published releases for public discovery surfaces.
 
