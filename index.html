@@ -78,7 +78,8 @@
         .home-music-track-info strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:700; }
         .home-music-track-info small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:10px; }
         .home-music-add { width:32px; height:32px; flex:0 0 32px; display:grid; place-items:center; border:1px solid var(--border); border-radius:9px; background:var(--bg-body); color:var(--accent); font-size:20px; line-height:1; cursor:pointer; }
-        .home-music-add.saved { background:var(--accent); border-color:var(--accent); color:#101318; font-size:16px; }
+        .home-music-add.saved { background:var(--bg-body); border-color:var(--accent); color:var(--accent); font-size:17px; }
+        .home-music-add:disabled { opacity:1; cursor:default; }
         .home-release-empty { flex:1 0 100%; }
         .home-artist-scroll { display:flex; gap:13px; overflow-x:auto; padding:2px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; }
         .home-artist-scroll::-webkit-scrollbar { display:none; }
@@ -1097,7 +1098,7 @@
 
     <!-- Название трека: крестик слева, меню действий справа -->
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:0 10px;margin-bottom:16px;">
-        <button class="icon-btn" id="fp-track-primary-action" onclick="deleteCurrentTrack()" aria-label="Удалить текущий трек" style="flex:0 0 34px;width:34px;padding:0;color:var(--text-sub);font-size:20px;">✕</button>
+        <button class="icon-btn" id="fp-track-primary-action" onclick="deleteCurrentTrack()" aria-label="Удалить текущий трек" title="Удалить из медиатеки" style="flex:0 0 34px;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--text-sub);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>
 
         <div style="text-align:center;flex:1;min-width:0;">
             <h2 id="big-title" style="margin:0 0 4px;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Название</h2>
