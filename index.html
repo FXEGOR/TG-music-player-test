@@ -1004,6 +1004,14 @@
                 <button class="seg-btn active" id="mc-on" onclick="setMiniClose(true)">Показывать</button>
                 <button class="seg-btn" id="mc-off" onclick="setMiniClose(false)">Скрывать</button>
             </div></div>
+            <div class="settings-subsection">
+                <p class="settings-subtitle">Информация о треке в системном плеере</p>
+                <p style="margin:-2px 0 9px;color:var(--text-sub);font-size:11px;line-height:1.4;">Название, исполнитель и обложка отображаются в системном медиаплеере телефона.</p>
+                <div class="seg-row">
+                    <button class="seg-btn active" id="track-info-on" onclick="setTrackInfoVisible(true)">Показывать</button>
+                    <button class="seg-btn" id="track-info-off" onclick="setTrackInfoVisible(false)">Скрывать</button>
+                </div>
+            </div>
             <div class="settings-subsection"><p class="settings-subtitle">Кнопка громкости в полноразмерном плеере</p><div class="seg-row">
                 <button class="seg-btn active" id="vol-btn-on" onclick="setVolumeButtonVisible(true)">Показывать</button>
                 <button class="seg-btn" id="vol-btn-off" onclick="setVolumeButtonVisible(false)">Скрывать</button>
@@ -1098,7 +1106,7 @@
 
     <!-- Название трека: крестик слева, меню действий справа -->
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:0 10px;margin-bottom:16px;">
-        <button class="icon-btn" id="fp-track-primary-action" onclick="deleteCurrentTrack()" aria-label="Удалить текущий трек" title="Удалить из медиатеки" style="flex:0 0 34px;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--text-sub);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg></button>
+        <button class="icon-btn" id="fp-track-primary-action" onclick="handleFullPlayerPrimaryAction()" aria-label="Добавить в Моё Медиа" title="Добавить в Моё Медиа" style="flex:0 0 34px;width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--accent);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>
 
         <div style="text-align:center;flex:1;min-width:0;">
             <h2 id="big-title" style="margin:0 0 4px;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Название</h2>
