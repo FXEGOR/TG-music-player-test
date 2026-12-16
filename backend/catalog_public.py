@@ -140,7 +140,7 @@ def list_public_playable_tracks(catalog_conn, *, limit: int = 24) -> List[Dict[s
     enter the shared listening feed.
     """
     try:
-        result_limit = max(1, min(int(limit), 60))
+        result_limit = max(1, min(int(limit), 500))
     except (TypeError, ValueError, OverflowError):
         result_limit = 24
 

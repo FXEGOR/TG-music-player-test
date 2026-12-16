@@ -243,7 +243,7 @@ def list_discovery_feed(conn, limit: int = 30) -> List[Dict[str, Any]]:
 def list_archive_discovery_tracks(conn, limit: int = 30) -> List[Dict[str, Any]]:
     """Return only entries intentionally published from the configured archive channel."""
     ensure_discovery_feed_schema(conn)
-    page_size = max(1, min(int(limit), 60))
+    page_size = max(1, min(int(limit), 500))
     rows = conn.execute(
         """SELECT id, title, artist, duration_seconds, source_label, source_url, created_at
              FROM discovery_feed_tracks

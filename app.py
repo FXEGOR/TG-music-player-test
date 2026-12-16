@@ -1407,7 +1407,7 @@ def get_public_catalog_release(public_id: str):
 def list_public_discovery_tracks():
     """Return a shared feed of playable FX tracks and posts from the configured archive."""
     try:
-        limit = max(1, min(int(request.args.get("limit", 24)), 60))
+        limit = max(1, min(int(request.args.get("limit", 24)), 500))
     except (TypeError, ValueError, OverflowError):
         return jsonify({"status": "error", "message": "Некорректный лимит"}), 400
 
