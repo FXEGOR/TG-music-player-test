@@ -1383,6 +1383,31 @@ def list_public_catalog_releases():
         return jsonify({"status": "error", "message": "Не удалось загрузить релизы"}), 500
 
 
+
+
+@app.get("/api/catalog/tracks")
+def list_public_catalog_tracks():
+    """List recent published FX tracks for the shared discovery feed."""
+    try:
+        limit = max(1, min(int(request.args.get("limit", 40)), 100))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Некорректный лимит"}), 400
+
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            items = list_public_tracks(catalog_conn, limit=limit)
+        response = jsonify({
+            "status": "ok",
+            "total": len(items),
+            "items": items,
+        })
+        response.headers["Cache-Control"] = "public, max-age=30"
+        return response
+    except Exception:
+        logger.exception("Public catalog track feed failed")
+        return jsonify({"status": "error", "message": "Не удалось загрузить новые треки"}), 500
+
+
 @app.get("/api/catalog/releases/<public_id>")
 def get_public_catalog_release(public_id: str):
     """Return a published release card and its published tracks."""
