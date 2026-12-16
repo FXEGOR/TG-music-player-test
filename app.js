@@ -1356,8 +1356,6 @@ function renderHomeFollowedArtists(items) {
         image.src = item.cover || (publicArtist && publicArtist.image_url) || defaultCover;
         image.onerror = function() { this.onerror = null; this.src = defaultCover; };
 
-        var copy = document.createElement('span');
-        copy.className = 'home-artist-card-copy';
         var name = document.createElement('span');
         name.className = 'home-artist-card-name';
         name.textContent = item.title || (fxLanguage === 'en' ? 'Artist' : 'Исполнитель');
@@ -1366,8 +1364,8 @@ function renderHomeFollowedArtists(items) {
         type.textContent = publicArtist
             ? (fxLanguage === 'en' ? 'FX artist' : 'Карточка FX')
             : (fxLanguage === 'en' ? 'Collection' : 'Коллекция');
-        copy.append(name, type);
-        card.append(image, copy);
+
+        card.append(image, name, type);
         card.addEventListener('click', function() {
             if (publicArtistId) {
                 openHomeCatalogArtist(publicArtistId);
@@ -1654,11 +1652,7 @@ function fxScrollHomeList(targetId, direction) {
     box.scrollBy({ left: step * (direction < 0 ? -1 : 1), behavior: 'smooth' });
 }
 
-function fxScrollHomeSection(targetId) {
-    var section = document.getElementById(targetId);
-    if (!section) return;
-    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
+var fxHomeWheelBoundElements = typeof WeakSet === 'function' ? new WeakSet() : null;
 
 function fxCreateAppleMusicBadge(storeUrl) {
     var url = String(storeUrl || '').trim();
@@ -1720,11 +1714,13 @@ function renderHomeYouTubeVideos(options) {
     var opts = options || {};
     var items = Array.isArray(fxHomeYouTube.items) ? fxHomeYouTube.items : [];
     var visible = items;
+    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
 
     function addEmpty(title, description, showAdd) {
         var state = document.createElement('div');
         state.className = 'home-empty-state';
+        state.style.flex = '0 0 100%';
         var icon = document.createElement('div');
         icon.className = 'home-empty-icon';
         icon.textContent = '▷';
@@ -1743,6 +1739,7 @@ function renderHomeYouTubeVideos(options) {
             var add = document.createElement('button');
             add.type = 'button';
             add.className = 'home-shortcut';
+            add.style.flex = '0 0 100%';
             add.textContent = fxLanguage === 'en' ? '＋ Add YouTube channel' : '＋ Добавить YouTube-канал';
             add.addEventListener('click', openAddYouTubeChannel);
             box.appendChild(add);
@@ -1786,6 +1783,7 @@ function renderHomeYouTubeVideos(options) {
         var retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'home-shortcut';
+        retry.style.flex = '0 0 100%';
         retry.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
         retry.addEventListener('click', function() { loadHomeYouTubeVideos(true); });
         box.appendChild(retry);
@@ -1930,9 +1928,10 @@ function loadHomeYouTubeVideos(forceRefresh) {
     });
 }
 
-function renderHomeReleaseState(title, description, retry, targetId) {
-    var box = document.getElementById(targetId || 'home-release-list');
+function renderHomeReleaseState(title, description, retry) {
+    var box = document.getElementById('home-release-list');
     if (!box) return;
+    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
     var state = document.createElement('div');
     state.className = 'home-empty-state home-release-empty';
@@ -1954,34 +1953,30 @@ function renderHomeReleaseState(title, description, retry, targetId) {
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'home-shortcut';
+        button.style.flex = '0 0 auto';
         button.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
-        button.addEventListener('click', function() {
-            if ((targetId || '') === 'home-followed-release-list') loadHomeFollowedArtists(true);
-            else loadHomeReleases(true);
-        });
+        button.addEventListener('click', function() { loadHomeReleases(true); });
         box.appendChild(button);
     }
-}function renderHomeReleases(items, targetId) {
+}
+
+function renderHomeReleases(items, targetId) {
     var box = document.getElementById(targetId || 'home-release-list');
     if (!box) return;
+    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
     if (!Array.isArray(items) || !items.length) {
         renderHomeReleaseState(
             fxLanguage === 'en' ? 'No published releases yet' : 'Пока нет опубликованных релизов',
             fxLanguage === 'en'
                 ? 'Published and verified FX release cards will appear here.'
-                : 'Здесь появятся проверенные и опубликованные карточки релизов FX.',
-            false,
-            targetId
+                : 'Здесь появятся проверенные и опубликованные карточки релизов FX.'
         );
         return;
     }
 
     items.forEach(function(item) {
         if (!item || !item.public_id) return;
-        var row = document.createElement('div');
-        row.className = 'home-release-row';
-
         var card = document.createElement('button');
         card.type = 'button';
         card.className = 'home-release-card';
@@ -1992,9 +1987,6 @@ function renderHomeReleaseState(title, description, retry, targetId) {
         cover.alt = '';
         cover.src = item.artwork_url || defaultCover;
         cover.onerror = function() { this.onerror = null; this.src = defaultCover; };
-
-        var copy = document.createElement('span');
-        copy.className = 'home-release-card-copy';
 
         var title = document.createElement('span');
         title.className = 'home-release-card-title';
@@ -2015,22 +2007,17 @@ function renderHomeReleaseState(title, description, retry, targetId) {
         };
         var meta = document.createElement('span');
         meta.className = 'home-release-card-meta';
-        meta.textContent = [
-            typeLabels[item.release_type] || item.release_type || '',
-            item.release_date || '',
-            (Number(item.track_count) || 0) + (fxLanguage === 'en' ? ' tracks' : ' треков')
-        ].filter(Boolean).join(' · ');
+        meta.textContent = [typeLabels[item.release_type] || item.release_type || '',
+            item.release_date || '', (Number(item.track_count) || 0) + (fxLanguage === 'en' ? ' tracks' : ' треков')]
+            .filter(Boolean).join(' · ');
 
-        copy.append(title, artist, meta);
-        card.append(cover, copy);
+        card.append(cover, title, artist, meta);
         card.addEventListener('click', function() { openHomeCatalogRelease(item.public_id); });
-        row.appendChild(card);
-
-        var appleBadge = fxCreateAppleMusicBadge(item.artwork_store_url);
-        if (appleBadge) row.appendChild(appleBadge);
-        box.appendChild(row);
+        box.appendChild(card);
     });
-}function loadHomeReleases(forceRefresh) {
+}
+
+function loadHomeReleases(forceRefresh) {
     var now = Date.now();
     if (fxHomeReleases.loading) return;
     if (!forceRefresh && fxHomeReleases.loadedAt && now - fxHomeReleases.loadedAt < 60000) {
@@ -2119,6 +2106,7 @@ function renderHomeCatalogArtistState(title, description, retry) {
 function renderHomeCatalogArtists(items) {
     var box = document.getElementById('home-catalog-artist-list');
     if (!box) return;
+    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
 
     if (!Array.isArray(items) || !items.length) {
@@ -2152,9 +2140,6 @@ function renderHomeCatalogArtists(items) {
         image.src = item.image_url || defaultCover;
         image.onerror = function() { this.onerror = null; this.src = defaultCover; };
 
-        var copy = document.createElement('span');
-        copy.className = 'home-artist-card-copy';
-
         var name = document.createElement('span');
         name.className = 'home-artist-card-name';
         name.textContent = item.name || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель');
@@ -2173,8 +2158,7 @@ function renderHomeCatalogArtists(items) {
         type.className = 'home-artist-card-type';
         type.textContent = meta;
 
-        copy.append(name, type);
-        card.append(image, copy);
+        card.append(image, name, type);
         card.addEventListener('click', function() {
             openHomeCatalogArtist(item.public_id);
         });
@@ -4555,6 +4539,45 @@ function fxSaveCatalogArtistToCollection(artist) {
     return { item: item, linked: true, added: true };
 }
 
+function fxRenderArtistCollectionStats(parent, artist) {
+    if (!parent || !artist) return;
+    var section = parent.querySelector('[data-fx-artist-collection-stats]');
+    if (!section) {
+        section = document.createElement('div');
+        section.className = 'fx-catalog-artist-stats';
+        section.setAttribute('data-fx-artist-collection-stats', '1');
+        var hero = parent.querySelector('.fx-catalog-artist-hero');
+        if (hero && hero.nextSibling) parent.insertBefore(section, hero.nextSibling);
+        else parent.appendChild(section);
+    }
+    section.replaceChildren();
+
+    var match = fxFindCollectionArtistEntry(artist);
+    var item = match && match.item ? match.item : null;
+    var status = item
+        ? getCollectionStatusPresentation(item.status || 'plan', false)
+        : { label: fxLanguage === 'en' ? 'Not in Collection' : 'Не в Коллекции', color: 'var(--text-sub)' };
+
+    var ratingCard = document.createElement('div');
+    ratingCard.className = 'fx-catalog-artist-stat';
+    ratingCard.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-stat-label',
+        fxLanguage === 'en' ? 'RATING' : 'ОЦЕНКА'));
+    var ratingValue = fxCatalogCreateText('div', 'fx-catalog-artist-stat-value',
+        item && item.score ? '★ ' + item.score + '/10' : (fxLanguage === 'en' ? 'Not rated' : 'Без оценки'));
+    ratingValue.style.color = item && item.score ? '#f59e0b' : 'var(--text-sub)';
+    ratingCard.appendChild(ratingValue);
+
+    var statusCard = document.createElement('div');
+    statusCard.className = 'fx-catalog-artist-stat';
+    statusCard.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-stat-label',
+        fxLanguage === 'en' ? 'STATUS' : 'СТАТУС'));
+    var statusValue = fxCatalogCreateText('div', 'fx-catalog-artist-stat-value', status.label);
+    statusValue.style.color = status.color || 'var(--text-sub)';
+    statusCard.appendChild(statusValue);
+
+    section.append(ratingCard, statusCard);
+}
+
 function fxRenderArtistCollectionAction(parent, artist) {
     var wrap = document.createElement('div');
     wrap.className = 'fx-catalog-collection-action-wrap';
@@ -4596,6 +4619,7 @@ function fxRenderArtistCollectionAction(parent, artist) {
         var result = fxSaveCatalogArtistToCollection(artist);
         if (!result || !result.item) return;
         updateState({ item: result.item, linked: true });
+        fxRenderArtistCollectionStats(parent, artist);
         fxHaptic('success');
     });
     wrap.append(button, hint);
@@ -4607,12 +4631,11 @@ function renderFxCatalogEntityPage() {
     if (!box || !fxCatalogPage) return;
     if (fxDurationObserver) fxDurationObserver.disconnect();
     box.replaceChildren();
-    fxCatalogShowSubpageHeader(
+    box.appendChild(fxCatalogCreateText('div', 'fx-catalog-page-heading',
         fxCatalogPage.data && fxCatalogPage.data.name
             ? fxCatalogPage.data.name
             : fxCatalogPage.data && fxCatalogPage.data.title
-                ? fxCatalogPage.data.title : 'Каталог FX'
-    );
+                ? fxCatalogPage.data.title : 'Каталог FX'));
 
     if (fxCatalogPage.loading) {
         box.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
@@ -4626,59 +4649,104 @@ function renderFxCatalogEntityPage() {
     }
 
     var data = fxCatalogPage.data;
+    var isArtistPage = fxCatalogPage.type === 'artist';
     var page = document.createElement('div');
-    page.className = 'fx-catalog-page';
+    page.className = 'fx-catalog-page' + (isArtistPage ? ' fx-catalog-artist-page' : '');
 
     var hero = document.createElement('div');
-    hero.className = 'fx-catalog-hero';
+    hero.className = isArtistPage ? 'fx-catalog-hero fx-catalog-artist-hero' : 'fx-catalog-hero';
     var image = document.createElement('img');
     image.src = data.image_url || data.artwork_url || defaultCover;
     image.alt = data.name || data.title || 'FX Catalog';
     image.onerror = function() { this.src = defaultCover; };
-    hero.appendChild(image);
 
-    var heading = fxCatalogCreateText('h2', '', data.name || data.title || 'Без названия');
-    hero.appendChild(heading);
-    var subtitle = fxCatalogCreateText('div', 'fx-catalog-subtitle',
-        fxCatalogPage.type === 'artist'
-            ? [data.artist_type, data.country_code, data.begin_date && data.end_date
-                ? data.begin_date + ' — ' + data.end_date : data.begin_date || data.end_date]
-                .filter(Boolean).join(' · ')
-            : [data.release_type, data.release_date, data.label].filter(Boolean).join(' · '));
-    hero.appendChild(subtitle);
-    if (fxCatalogPage.type === 'release') {
-        var heroAppleBadge = fxCreateAppleMusicBadge(data.artwork_store_url);
-        if (heroAppleBadge) hero.appendChild(heroAppleBadge);
+    if (isArtistPage) {
+        image.loading = 'eager';
+        hero.appendChild(image);
+
+        var identity = document.createElement('div');
+        identity.className = 'fx-catalog-artist-identity';
+        identity.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-kind',
+            fxLanguage === 'en' ? 'ARTIST' : 'ИСПОЛНИТЕЛЬ'));
+        identity.appendChild(fxCatalogCreateText('h1', 'fx-catalog-artist-name',
+            data.name || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель')));
+
+        var artistTypes = {
+            person: fxLanguage === 'en' ? 'Solo artist' : 'Сольный артист',
+            group: fxLanguage === 'en' ? 'Group' : 'Группа',
+            orchestra: fxLanguage === 'en' ? 'Orchestra' : 'Оркестр',
+            project: fxLanguage === 'en' ? 'Project' : 'Проект',
+            other: fxLanguage === 'en' ? 'Artist' : 'Исполнитель'
+        };
+        var artistType = String(data.artist_type || '').toLowerCase();
+        var dateRange = data.begin_date && data.end_date
+            ? data.begin_date + ' — ' + data.end_date
+            : data.begin_date || data.end_date || '';
+        var artistMeta = [
+            artistTypes[artistType] || data.artist_type || '',
+            data.country_code || '',
+            dateRange
+        ].filter(Boolean).join(' · ');
+        identity.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-subtitle', artistMeta));
+        if (data.disambiguation) {
+            identity.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-subtitle', data.disambiguation));
+        }
+    } else {
+        hero.appendChild(image);
+        hero.appendChild(fxCatalogCreateText('h2', '', data.name || data.title || 'Без названия'));
+        var releaseSubtitle = fxCatalogCreateText('div', 'fx-catalog-subtitle',
+            [data.release_type, data.release_date, data.label].filter(Boolean).join(' · '));
+        hero.appendChild(releaseSubtitle);
+        if (fxCatalogPage.type === 'release') {
+            var heroAppleBadge = fxCreateAppleMusicBadge(data.artwork_store_url);
+            if (heroAppleBadge) hero.appendChild(heroAppleBadge);
+        }
+        if (data.disambiguation) {
+            hero.appendChild(fxCatalogCreateText('div', 'fx-catalog-subtitle', data.disambiguation));
+        }
     }
-    if (data.disambiguation) {
-        hero.appendChild(fxCatalogCreateText('div', 'fx-catalog-subtitle', data.disambiguation));
-    }
+    if (isArtistPage) hero.appendChild(identity);
     page.appendChild(hero);
 
-    if (data.description) {
-        var description = fxCatalogCreateText('div', 'fx-catalog-description', data.description);
-        page.appendChild(description);
+    if (isArtistPage) {
+        fxRenderArtistCollectionStats(page, data);
     }
-    if (fxCatalogPage.type === 'artist' && Array.isArray(data.genres) && data.genres.length) {
+
+    if (data.description) {
+        if (isArtistPage) {
+            var about = fxCatalogSection(page, fxLanguage === 'en' ? 'About the artist' : 'Об исполнителе');
+            about.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-description', data.description));
+        } else {
+            page.appendChild(fxCatalogCreateText('div', 'fx-catalog-description', data.description));
+        }
+    }
+
+    if (isArtistPage && Array.isArray(data.genres) && data.genres.length) {
         var genres = fxCatalogSection(page, fxLanguage === 'en' ? 'Genres' : 'Жанры');
         data.genres.forEach(function(genre) {
             genres.appendChild(fxCatalogCreateText('span', 'fx-catalog-pill', genre.name));
         });
     }
-    fxCatalogRenderLinks(page, data.external_links);
+
+    if (isArtistPage && Array.isArray(data.external_links) && data.external_links.length) {
+        var profiles = fxCatalogSection(page, fxLanguage === 'en' ? 'Profiles and links' : 'Профили и ссылки');
+        fxCatalogRenderLinks(profiles, data.external_links);
+    } else if (!isArtistPage) {
+        fxCatalogRenderLinks(page, data.external_links);
+    }
 
     if (fxCatalogPage.type === 'release') {
         fxRenderReleaseCollectionAction(page, data);
     }
 
-    if (fxCatalogPage.type === 'artist') {
-        fxRenderArtistCollectionAction(page, data);
+    if (isArtistPage) {
         if (Array.isArray(data.aliases) && data.aliases.length) {
             var aliases = fxCatalogSection(page, fxLanguage === 'en' ? 'Also known as' : 'Другие имена');
             data.aliases.forEach(function(alias) {
                 aliases.appendChild(fxCatalogCreateText('span', 'fx-catalog-pill', alias.alias));
             });
         }
+
         var releases = fxCatalogSection(page, fxLanguage === 'en' ? 'Releases' : 'Релизы');
         if (Array.isArray(data.releases) && data.releases.length) {
             data.releases.forEach(function(release) {
@@ -4719,6 +4787,7 @@ function renderFxCatalogEntityPage() {
             tracksSection.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
                 fxLanguage === 'en' ? 'No published tracks yet.' : 'Опубликованных треков пока нет.'));
         }
+        fxRenderArtistCollectionAction(page, data);
     } else {
         var artists = fxCatalogSection(page, fxLanguage === 'en' ? 'Artists' : 'Исполнители');
         if (Array.isArray(data.artists) && data.artists.length) {
