@@ -5,7 +5,7 @@ personal media ownership, private notes and stream URLs are never selected.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 
 def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[Dict[str, Any]]:
