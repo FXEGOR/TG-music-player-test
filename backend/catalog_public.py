@@ -15,7 +15,7 @@ def search_public_tracks(catalog_conn, query: str, *, limit: int = 40) -> List[D
         return []
 
     try:
-        result_limit = max(1, min(int(limit), 60))
+        result_limit = max(1, min(int(limit), 500))
     except (TypeError, ValueError, OverflowError):
         result_limit = 40
 
