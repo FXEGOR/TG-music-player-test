@@ -240,6 +240,38 @@ def list_discovery_feed(conn, limit: int = 30) -> List[Dict[str, Any]]:
     return items[:page_size]
 
 
+def list_archive_discovery_tracks(conn, limit: int = 30) -> List[Dict[str, Any]]:
+    """Return only entries intentionally published from the configured archive channel."""
+    ensure_discovery_feed_schema(conn)
+    page_size = max(1, min(int(limit), 60))
+    rows = conn.execute(
+        """SELECT id, title, artist, duration_seconds, source_label, source_url, created_at
+             FROM discovery_feed_tracks
+            WHERE status='public'
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?""",
+        (page_size,),
+    ).fetchall()
+    return [
+        {
+            "public_id": "archive:" + str(row["id"]),
+            "archive_id": int(row["id"]),
+            "title": row["title"],
+            "artist_names": row["artist"] or "",
+            "primary_artist_name": row["artist"] or "",
+            "duration_ms": int(row["duration_seconds"]) * 1000 if row["duration_seconds"] else None,
+            "artwork_url": None,
+            "primary_artist_public_id": None,
+            "release_public_id": None,
+            "release_title": row["source_label"] or "Telegram",
+            "source_label": row["source_label"] or "Telegram",
+            "source_url": row["source_url"],
+            "created_at": row["created_at"],
+            "source_kind": "archive",
+        }
+        for row in rows
+    ]
+
 def get_archive_discovery_track(conn, track_id: int):
     ensure_discovery_feed_schema(conn)
     return conn.execute(

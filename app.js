@@ -2074,8 +2074,10 @@ function loadHomeReleases(forceRefresh) {
 
 
 function fxHomeMusicTrackFromItem(item) {
+    var archiveId = Number(item && item.archive_id) > 0 ? Number(item.archive_id) : null;
+    var publicId = String(item && item.public_id || '');
     return {
-        id: String(item.public_id || ''),
+        id: publicId,
         type: 'fx_shared',
         title: item.title || (fxLanguage === 'en' ? 'Untitled track' : 'Без названия'),
         artist: item.artist_names || item.primary_artist_name || '',
@@ -2085,10 +2087,12 @@ function fxHomeMusicTrackFromItem(item) {
         cover: item.artwork_url || defaultCover,
         cover_small: item.artwork_url || defaultCover,
         cover_large: item.artwork_url || null,
-        catalogTrackId: String(item.public_id || ''),
+        catalogTrackId: archiveId ? '' : publicId,
+        archiveDiscoveryId: archiveId,
         catalogArtistPublicId: item.primary_artist_public_id || null,
         catalogReleasePublicId: item.release_public_id || null,
-        releaseTitle: item.release_title || ''
+        releaseTitle: item.release_title || '',
+        sourceLabel: item.source_label || ''
     };
 }
 
@@ -2159,7 +2163,7 @@ function renderHomeMusicFeed(items, error) {
         var duration = track.duration
             ? Math.floor(track.duration / 60) + ':' + String(track.duration % 60).padStart(2, '0')
             : '';
-        meta.textContent = [item.release_title || '', duration].filter(Boolean).join(' · ');
+        meta.textContent = [item.release_title || '', item.source_label || '', duration].filter(Boolean).join(' · ');
         info.append(title, artist);
         if (meta.textContent) info.appendChild(meta);
         playButton.append(cover, info);
@@ -5326,22 +5330,25 @@ function deferCurrentMediaViewRefresh(session) {
 
 
 function requestFxSharedTrackStreamUrl(track) {
-    var publicId = track && (track.catalogTrackId || track.id);
-    if (!SYNC_URL || !publicId) {
+    var archiveId = track && Number(track.archiveDiscoveryId);
+    var publicId = track && (track.catalogTrackId || (!archiveId ? track.id : ''));
+    if (!SYNC_URL || (!archiveId && !publicId)) {
         return Promise.reject(new Error('Не удалось определить трек из общей ленты.'));
     }
-    return fetch(SYNC_URL.replace(/\/$/, '') + '/api/catalog/discovery/tracks/' +
-        encodeURIComponent(publicId) + '/stream-url', {
-            method: 'GET',
-            cache: 'no-store'
-        }).then(function(response) {
-            return response.json().catch(function() { return {}; }).then(function(result) {
-                if (!response.ok || !result || result.status !== 'ok' || !result.url) {
-                    throw new Error((result && result.message) || ('HTTP ' + response.status));
-                }
-                return result.url;
-            });
+    var path = archiveId
+        ? '/api/catalog/discovery/archive/' + encodeURIComponent(archiveId) + '/stream-url'
+        : '/api/catalog/discovery/tracks/' + encodeURIComponent(publicId) + '/stream-url';
+    return fetch(SYNC_URL.replace(/\/$/, '') + path, {
+        method: 'GET',
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(result) {
+            if (!response.ok || !result || result.status !== 'ok' || !result.url) {
+                throw new Error((result && result.message) || ('HTTP ' + response.status));
+            }
+            return result.url;
         });
+    });
 }
 
 function playQueueTrack(i, options) {
