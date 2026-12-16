@@ -1725,7 +1725,6 @@ function renderHomeYouTubeVideos(options) {
     function addEmpty(title, description, showAdd) {
         var state = document.createElement('div');
         state.className = 'home-empty-state';
-        state.style.flex = '0 0 100%';
         var icon = document.createElement('div');
         icon.className = 'home-empty-icon';
         icon.textContent = '▷';
@@ -1744,7 +1743,6 @@ function renderHomeYouTubeVideos(options) {
             var add = document.createElement('button');
             add.type = 'button';
             add.className = 'home-shortcut';
-            add.style.flex = '0 0 100%';
             add.textContent = fxLanguage === 'en' ? '＋ Add YouTube channel' : '＋ Добавить YouTube-канал';
             add.addEventListener('click', openAddYouTubeChannel);
             box.appendChild(add);
@@ -1788,7 +1786,6 @@ function renderHomeYouTubeVideos(options) {
         var retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'home-shortcut';
-        retry.style.flex = '0 0 100%';
         retry.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
         retry.addEventListener('click', function() { loadHomeYouTubeVideos(true); });
         box.appendChild(retry);
