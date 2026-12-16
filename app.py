@@ -60,7 +60,12 @@ from backend.catalog_index_queue import (
 )
 from backend.catalog_intake import find_catalog_matches
 from backend.catalog_media_search import search_incoming_audio_rows
-from backend.catalog_public import (\n    get_public_telegram_audio_source,\n    get_public_track_audio_source,\n    list_public_playable_tracks,\n    search_public_tracks,\n)
+from backend.catalog_public import (
+    get_public_telegram_audio_source,
+    get_public_track_audio_source,
+    list_public_playable_tracks,
+    search_public_tracks, 
+)
 from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_artists, list_public_releases, lookup_public_collection_artists
 from backend.telegram_intake import (
     find_user_media_duplicate,
