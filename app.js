@@ -4631,11 +4631,12 @@ function renderFxCatalogEntityPage() {
     if (!box || !fxCatalogPage) return;
     if (fxDurationObserver) fxDurationObserver.disconnect();
     box.replaceChildren();
-    box.appendChild(fxCatalogCreateText('div', 'fx-catalog-page-heading',
+    fxCatalogShowSubpageHeader(
         fxCatalogPage.data && fxCatalogPage.data.name
             ? fxCatalogPage.data.name
             : fxCatalogPage.data && fxCatalogPage.data.title
-                ? fxCatalogPage.data.title : 'Каталог FX'));
+                ? fxCatalogPage.data.title : 'Каталог FX'
+    );
 
     if (fxCatalogPage.loading) {
         box.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
