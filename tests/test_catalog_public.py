@@ -164,5 +164,31 @@ class PublicCatalogSearchTests(unittest.TestCase):
         self.assertEqual(search_public_tracks(self.conn, "%"), [])
 
 
+    def test_latest_public_track_listing_contains_safe_fx_metadata_only(self):
+        from backend.catalog_public import list_public_tracks
+
+        items = list_public_tracks(self.conn, limit=20)
+        self.assertEqual([item["public_id"] for item in items], ["track-public"])
+        item = items[0]
+        self.assertEqual(item["title"], "Ласточки")
+        self.assertEqual(item["artist_names"], "Станция Метро")
+        self.assertEqual(item["primary_artist_public_id"], "artist-public")
+        self.assertEqual(item["release_public_id"], "release-public")
+        self.assertEqual(item["release_title"], "Первый релиз")
+        self.assertEqual(item["release_date"], "2026-01-01")
+        self.assertEqual(item["artwork_url"], "https://img.example/licensed.jpg")
+        self.assertNotIn("telegram_file_id", item)
+        self.assertNotIn("rights_status", item)
+        self.assertNotIn("audio_sources", item)
+
+    def test_latest_public_track_listing_omits_uncleared_artwork(self):
+        from backend.catalog_public import list_public_tracks
+
+        self.conn.execute("DELETE FROM track_artworks WHERE artwork_id=30")
+        self.conn.execute("INSERT INTO track_artworks VALUES (10,31,1,0,NULL)")
+        item = list_public_tracks(self.conn, limit=1)[0]
+        self.assertIsNone(item["artwork_url"])
+
+
 if __name__ == "__main__":
     unittest.main()
