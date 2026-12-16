@@ -2,7 +2,12 @@
 import sqlite3
 import unittest
 
-from backend.catalog_public import (\n    get_public_track_audio_source,\n    get_public_telegram_audio_source,\n    list_public_playable_tracks,\n    search_public_tracks,\n)
+from backend.catalog_public import (
+    get_public_track_audio_source,
+    get_public_telegram_audio_source,
+    list_public_playable_tracks,
+    search_public_tracks,
+)
 
 
 class PublicCatalogSearchTests(unittest.TestCase):
