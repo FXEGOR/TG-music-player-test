@@ -600,7 +600,9 @@ function updateFullPlayerPrimaryAction(track) {
     var button = document.getElementById('fp-track-primary-action');
     if (!button) return;
     var isIncoming = !!(track && track.type === 'fx_incoming');
-    button.textContent = isIncoming ? '✓' : '✕';
+    var removeIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>';
+    var addIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
+    button.innerHTML = isIncoming ? addIcon : removeIcon;
     button.setAttribute('aria-label', isIncoming
         ? (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист')
         : (fxLanguage === 'en' ? 'Remove current track' : 'Удалить текущий трек'));
@@ -2181,6 +2183,7 @@ function renderHomeMusicFeed(items, error) {
             ? (fxLanguage === 'en' ? 'In My Media' : 'В Моём Медиа')
             : (fxLanguage === 'en' ? 'Add to My Media' : 'Добавить в Моё Медиа');
         addButton.setAttribute('aria-label', addButton.title);
+        addButton.setAttribute('aria-pressed', saved ? 'true' : 'false');
         addButton.disabled = saved;
         addButton.addEventListener('click', function() {
             if (addTrackToPersonalMedia(track)) {
@@ -2188,6 +2191,7 @@ function renderHomeMusicFeed(items, error) {
                 addButton.textContent = '✓';
                 addButton.title = fxLanguage === 'en' ? 'In My Media' : 'В Моём Медиа';
                 addButton.setAttribute('aria-label', addButton.title);
+                addButton.setAttribute('aria-pressed', 'true');
                 addButton.disabled = true;
             }
         });
