@@ -95,11 +95,16 @@ class ArtistReleaseAdminFlowTests(unittest.TestCase):
                     "track_number": 1,
                 }],
                 "artwork_url": "https://images.example/release.jpg",
-                "artwork_rights_status": "licensed",
+                "artwork_rights_status": "not_cleared",
                 "external_ids": [{
                     "provider": "MusicBrainz",
                     "external_id": "release-mbid-test",
                     "external_url": "https://musicbrainz.org/release/release-mbid-test",
+                    "match_status": "confirmed",
+                }, {
+                    "provider": "Apple Music",
+                    "external_id": "apple-album-123",
+                    "external_url": "https://music.apple.com/us/album/fx-test-single/123",
                     "match_status": "confirmed",
                 }],
             },
@@ -107,13 +112,25 @@ class ArtistReleaseAdminFlowTests(unittest.TestCase):
         self.assertEqual(release_response.status_code, 201, release_response.get_json())
         release_public_id = release_response.get_json()["public_id"]
 
+        # The importer tags iTunes artwork with its provider. It remains
+        # promotable for the public release page only when the matching
+        # confirmed Apple Music destination is present.
         with connect_catalog_db(self.db_path) as catalog_conn:
+            catalog_conn.execute(
+                """UPDATE artwork_assets SET provider='Apple iTunes'
+                     WHERE source_url='https://images.example/release.jpg'"""
+            )
             artist_card = get_public_artist(catalog_conn, artist_public_id)
         self.assertIsNotNone(artist_card)
         self.assertEqual(artist_card["name"], "FX Test Artist")
         self.assertEqual(artist_card["image_url"], "https://images.example/artist.jpg")
         self.assertEqual(artist_card["external_links"][0]["provider"], "MusicBrainz")
         self.assertEqual(artist_card["releases"][0]["public_id"], release_public_id)
+        self.assertEqual(artist_card["releases"][0]["artwork_url"], "https://images.example/release.jpg")
+        self.assertEqual(
+            artist_card["releases"][0]["artwork_store_url"],
+            "https://music.apple.com/us/album/fx-test-single/123",
+        )
         self.assertEqual(artist_card["tracks"][0]["public_id"], track_public_id)
         self.assertEqual(artist_card["tracks"][0]["release_public_id"], release_public_id)
 
@@ -121,7 +138,12 @@ class ArtistReleaseAdminFlowTests(unittest.TestCase):
             release_card = get_public_release(catalog_conn, release_public_id)
         self.assertIsNotNone(release_card)
         self.assertEqual(release_card["title"], "FX Test Single")
-        self.assertEqual(release_card["external_links"][0]["provider"], "MusicBrainz")
+        self.assertEqual(release_card["artwork_url"], "https://images.example/release.jpg")
+        self.assertEqual(
+            release_card["artwork_store_url"],
+            "https://music.apple.com/us/album/fx-test-single/123",
+        )
+        self.assertEqual(release_card["external_links"][0]["provider"], "Apple Music")
         self.assertEqual(release_card["artists"][0]["public_id"], artist_public_id)
         self.assertEqual(release_card["tracks"][0]["public_id"], track_public_id)
 

@@ -1356,6 +1356,8 @@ function renderHomeFollowedArtists(items) {
         image.src = item.cover || (publicArtist && publicArtist.image_url) || defaultCover;
         image.onerror = function() { this.onerror = null; this.src = defaultCover; };
 
+        var copy = document.createElement('span');
+        copy.className = 'home-artist-card-copy';
         var name = document.createElement('span');
         name.className = 'home-artist-card-name';
         name.textContent = item.title || (fxLanguage === 'en' ? 'Artist' : 'Исполнитель');
@@ -1364,8 +1366,8 @@ function renderHomeFollowedArtists(items) {
         type.textContent = publicArtist
             ? (fxLanguage === 'en' ? 'FX artist' : 'Карточка FX')
             : (fxLanguage === 'en' ? 'Collection' : 'Коллекция');
-
-        card.append(image, name, type);
+        copy.append(name, type);
+        card.append(image, copy);
         card.addEventListener('click', function() {
             if (publicArtistId) {
                 openHomeCatalogArtist(publicArtistId);
@@ -1652,6 +1654,32 @@ function fxScrollHomeList(targetId, direction) {
     box.scrollBy({ left: step * (direction < 0 ? -1 : 1), behavior: 'smooth' });
 }
 
+function fxScrollHomeSection(targetId) {
+    var section = document.getElementById(targetId);
+    if (!section) return;
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function fxCreateAppleMusicBadge(storeUrl) {
+    var url = String(storeUrl || '').trim();
+    if (!/^https:\/\/music\.apple\.com\//i.test(url)) return null;
+
+    var link = document.createElement('a');
+    link.className = 'home-apple-store-link';
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.title = fxLanguage === 'en' ? 'Listen on Apple Music' : 'Открыть в Apple Music';
+    link.setAttribute('aria-label', link.title);
+
+    var badge = document.createElement('img');
+    badge.loading = 'lazy';
+    badge.alt = fxLanguage === 'en' ? 'Listen on Apple Music' : 'Открыть в Apple Music';
+    badge.src = 'https://tools.applemediaservices.com/api/badges/listen-on-apple-music/white/en-us?size=250x83';
+    link.appendChild(badge);
+    return link;
+}
+
 var fxHomeWheelBoundElements = typeof WeakSet === 'function' ? new WeakSet() : null;
 
 function fxBindHomeHorizontalScroll(box) {
@@ -1692,13 +1720,11 @@ function renderHomeYouTubeVideos(options) {
     var opts = options || {};
     var items = Array.isArray(fxHomeYouTube.items) ? fxHomeYouTube.items : [];
     var visible = items;
-    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
 
     function addEmpty(title, description, showAdd) {
         var state = document.createElement('div');
         state.className = 'home-empty-state';
-        state.style.flex = '0 0 100%';
         var icon = document.createElement('div');
         icon.className = 'home-empty-icon';
         icon.textContent = '▷';
@@ -1717,7 +1743,6 @@ function renderHomeYouTubeVideos(options) {
             var add = document.createElement('button');
             add.type = 'button';
             add.className = 'home-shortcut';
-            add.style.flex = '0 0 100%';
             add.textContent = fxLanguage === 'en' ? '＋ Add YouTube channel' : '＋ Добавить YouTube-канал';
             add.addEventListener('click', openAddYouTubeChannel);
             box.appendChild(add);
@@ -1761,7 +1786,6 @@ function renderHomeYouTubeVideos(options) {
         var retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'home-shortcut';
-        retry.style.flex = '0 0 100%';
         retry.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
         retry.addEventListener('click', function() { loadHomeYouTubeVideos(true); });
         box.appendChild(retry);
@@ -1906,10 +1930,9 @@ function loadHomeYouTubeVideos(forceRefresh) {
     });
 }
 
-function renderHomeReleaseState(title, description, retry) {
-    var box = document.getElementById('home-release-list');
+function renderHomeReleaseState(title, description, retry, targetId) {
+    var box = document.getElementById(targetId || 'home-release-list');
     if (!box) return;
-    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
     var state = document.createElement('div');
     state.className = 'home-empty-state home-release-empty';
@@ -1931,30 +1954,34 @@ function renderHomeReleaseState(title, description, retry) {
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'home-shortcut';
-        button.style.flex = '0 0 auto';
         button.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
-        button.addEventListener('click', function() { loadHomeReleases(true); });
+        button.addEventListener('click', function() {
+            if ((targetId || '') === 'home-followed-release-list') loadHomeFollowedArtists(true);
+            else loadHomeReleases(true);
+        });
         box.appendChild(button);
     }
-}
-
-function renderHomeReleases(items, targetId) {
+}function renderHomeReleases(items, targetId) {
     var box = document.getElementById(targetId || 'home-release-list');
     if (!box) return;
-    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
     if (!Array.isArray(items) || !items.length) {
         renderHomeReleaseState(
             fxLanguage === 'en' ? 'No published releases yet' : 'Пока нет опубликованных релизов',
             fxLanguage === 'en'
                 ? 'Published and verified FX release cards will appear here.'
-                : 'Здесь появятся проверенные и опубликованные карточки релизов FX.'
+                : 'Здесь появятся проверенные и опубликованные карточки релизов FX.',
+            false,
+            targetId
         );
         return;
     }
 
     items.forEach(function(item) {
         if (!item || !item.public_id) return;
+        var row = document.createElement('div');
+        row.className = 'home-release-row';
+
         var card = document.createElement('button');
         card.type = 'button';
         card.className = 'home-release-card';
@@ -1965,6 +1992,9 @@ function renderHomeReleases(items, targetId) {
         cover.alt = '';
         cover.src = item.artwork_url || defaultCover;
         cover.onerror = function() { this.onerror = null; this.src = defaultCover; };
+
+        var copy = document.createElement('span');
+        copy.className = 'home-release-card-copy';
 
         var title = document.createElement('span');
         title.className = 'home-release-card-title';
@@ -1985,17 +2015,22 @@ function renderHomeReleases(items, targetId) {
         };
         var meta = document.createElement('span');
         meta.className = 'home-release-card-meta';
-        meta.textContent = [typeLabels[item.release_type] || item.release_type || '',
-            item.release_date || '', (Number(item.track_count) || 0) + (fxLanguage === 'en' ? ' tracks' : ' треков')]
-            .filter(Boolean).join(' · ');
+        meta.textContent = [
+            typeLabels[item.release_type] || item.release_type || '',
+            item.release_date || '',
+            (Number(item.track_count) || 0) + (fxLanguage === 'en' ? ' tracks' : ' треков')
+        ].filter(Boolean).join(' · ');
 
-        card.append(cover, title, artist, meta);
+        copy.append(title, artist, meta);
+        card.append(cover, copy);
         card.addEventListener('click', function() { openHomeCatalogRelease(item.public_id); });
-        box.appendChild(card);
-    });
-}
+        row.appendChild(card);
 
-function loadHomeReleases(forceRefresh) {
+        var appleBadge = fxCreateAppleMusicBadge(item.artwork_store_url);
+        if (appleBadge) row.appendChild(appleBadge);
+        box.appendChild(row);
+    });
+}function loadHomeReleases(forceRefresh) {
     var now = Date.now();
     if (fxHomeReleases.loading) return;
     if (!forceRefresh && fxHomeReleases.loadedAt && now - fxHomeReleases.loadedAt < 60000) {
@@ -2084,7 +2119,6 @@ function renderHomeCatalogArtistState(title, description, retry) {
 function renderHomeCatalogArtists(items) {
     var box = document.getElementById('home-catalog-artist-list');
     if (!box) return;
-    fxBindHomeHorizontalScroll(box);
     box.replaceChildren();
 
     if (!Array.isArray(items) || !items.length) {
@@ -2118,6 +2152,9 @@ function renderHomeCatalogArtists(items) {
         image.src = item.image_url || defaultCover;
         image.onerror = function() { this.onerror = null; this.src = defaultCover; };
 
+        var copy = document.createElement('span');
+        copy.className = 'home-artist-card-copy';
+
         var name = document.createElement('span');
         name.className = 'home-artist-card-name';
         name.textContent = item.name || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель');
@@ -2136,7 +2173,8 @@ function renderHomeCatalogArtists(items) {
         type.className = 'home-artist-card-type';
         type.textContent = meta;
 
-        card.append(image, name, type);
+        copy.append(name, type);
+        card.append(image, copy);
         card.addEventListener('click', function() {
             openHomeCatalogArtist(item.public_id);
         });
@@ -4608,6 +4646,10 @@ function renderFxCatalogEntityPage() {
                 .filter(Boolean).join(' · ')
             : [data.release_type, data.release_date, data.label].filter(Boolean).join(' · '));
     hero.appendChild(subtitle);
+    if (fxCatalogPage.type === 'release') {
+        var heroAppleBadge = fxCreateAppleMusicBadge(data.artwork_store_url);
+        if (heroAppleBadge) hero.appendChild(heroAppleBadge);
+    }
     if (data.disambiguation) {
         hero.appendChild(fxCatalogCreateText('div', 'fx-catalog-subtitle', data.disambiguation));
     }
@@ -4656,7 +4698,12 @@ function renderFxCatalogEntityPage() {
                 );
                 row.append(cover, main);
                 row.addEventListener('click', function() { openFxCatalogRelease(release.public_id); });
-                releases.appendChild(row);
+                var releaseRow = document.createElement('div');
+                releaseRow.className = 'fx-catalog-release-row';
+                releaseRow.appendChild(row);
+                var releaseAppleBadge = fxCreateAppleMusicBadge(release.artwork_store_url);
+                if (releaseAppleBadge) releaseRow.appendChild(releaseAppleBadge);
+                releases.appendChild(releaseRow);
             });
         } else {
             releases.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
@@ -4692,8 +4739,12 @@ function renderFxCatalogEntityPage() {
         var tracksSection = fxCatalogSection(page, fxLanguage === 'en' ? 'Track list' : 'Трек-лист');
         if (Array.isArray(data.tracks) && data.tracks.length) {
             data.tracks.forEach(function(track, index) {
+                var releaseTrack = Object.assign({}, track);
+                if (!releaseTrack.artwork_url && data.artwork_url) {
+                    releaseTrack.artwork_url = data.artwork_url;
+                }
                 tracksSection.appendChild(fxCatalogTrackCard(
-                    track, String(track.disc_number || 1) + '.' + String(track.track_number || index + 1),
+                    releaseTrack, String(track.disc_number || 1) + '.' + String(track.track_number || index + 1),
                     fxCatalogPage.id
                 ));
             });

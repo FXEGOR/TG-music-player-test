@@ -37,71 +37,62 @@
         .appearance-panel .seg-row { flex-wrap:wrap; }
         .appearance-panel .seg-btn { min-width:calc(50% - 4px); }
         .media-icon-btn:active,.icon-btn:active,.tab-item:active { transform:scale(.96); }
-        .home-section { margin-bottom: 24px; }
-        .home-title { font-size: 16px; font-weight: 700; margin: 0 0 12px 0; }
-        .home-scroll { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
-        .home-scroll::-webkit-scrollbar { display: none; }
-        .home-card { min-width: 120px; max-width: 120px; background: var(--bg-card); border-radius: 10px; padding: 8px; text-align: center; cursor: pointer; border: 1px solid var(--border); }
-        .home-card img { width: 100%; aspect-ratio: 1/1; border-radius: 8px; object-fit: cover; margin-bottom: 8px; }
-        .home-card .h-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .home-card .h-sub { font-size: 10px; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .home-page { padding-bottom: 20px; }
-        .home-intro { padding: 18px; margin: 4px 0 22px; border: 1px solid var(--border); border-radius: 18px; background: linear-gradient(135deg, var(--bg-card), var(--bg-body)); }
-        .home-intro-kicker { color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .14em; }
-        .home-intro h3 { margin: 8px 0 6px; font-size: 21px; line-height: 1.2; }
-        .home-intro p { margin: 0; color: var(--text-sub); font-size: 13px; line-height: 1.5; }
-        .home-shortcuts { display: flex; gap: 8px; margin-top: 15px; }
-        .home-shortcut { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-body); color: var(--text-main); font-size: 12px; font-weight: 650; cursor: pointer; }
-        .home-shortcut span { color: var(--accent); font-size: 16px; }
-        .home-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-        .home-section-heading .home-title { margin: 0; }
-        .home-section-caption { color: var(--text-sub); font-size: 10px; text-align: right; }
-        .home-empty-state { display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 13px; border: 1px dashed var(--border); border-radius: 14px; background: var(--bg-card); }
-        .home-empty-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: 12px; background: var(--bg-body); color: var(--accent); font-size: 21px; }
-        .home-empty-copy { min-width: 0; }
-        .home-empty-title { font-size: 13px; font-weight: 650; }
-        .home-empty-description { margin-top: 3px; color: var(--text-sub); font-size: 11px; line-height: 1.4; }
-        .home-release-scroll { display:flex; gap:12px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
-        .home-release-scroll::-webkit-scrollbar { display:none; }
-        .home-release-card { flex:0 0 142px; width:142px; min-width:0; padding:8px; border:1px solid var(--border); border-radius:13px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; scroll-snap-align:start; }
-        .home-release-card img { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:9px; background:var(--bg-body); margin-bottom:8px; }
-        .home-release-card-title { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:700; }
-        .home-release-card-artist { display:block; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:11px; }
-        .home-release-card-meta { display:block; margin-top:5px; color:var(--text-sub); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-        .home-release-empty { flex:1 0 100%; }
-        .home-artist-scroll { display:flex; gap:13px; overflow-x:auto; padding:2px 1px 9px; scrollbar-width:none; scroll-snap-type:x proximity; }
-        .home-artist-scroll::-webkit-scrollbar { display:none; }
-        .home-artist-directory-tools { display:flex; align-items:center; gap:8px; margin:0 0 9px; }
-        .home-artist-directory-search { flex:1; min-width:0; height:36px; box-sizing:border-box; padding:0 11px; border:1px solid var(--border); border-radius:11px; background:var(--bg-card); color:var(--text-main); font:inherit; font-size:12px; }
-        .home-artist-directory-note { margin:0 0 8px; color:var(--text-sub); font-size:10px; line-height:1.4; }
-
-        .home-artist-card { flex:0 0 82px; width:82px; display:flex; flex-direction:column; align-items:center; gap:7px; padding:0; border:0; background:transparent; color:var(--text-main); text-align:center; cursor:pointer; scroll-snap-align:start; }
-        .home-artist-card img { width:68px; height:68px; border-radius:50%; object-fit:cover; background:var(--bg-card); border:2px solid var(--border); }
-        .home-artist-card.is-linked img { border-color:var(--accent); }
-        .home-artist-card-name { width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; font-weight:650; }
-        .home-artist-card-type { margin-top:-5px; color:var(--text-sub); font-size:9px; }
+        /* Главная использует ту же сетку плиток и карточки, что и Коллекция. */
+        .home-page { padding-bottom:20px; }
+        .home-category-grid { margin-bottom:16px; }
+        .home-section { margin-bottom:20px; scroll-margin-top:12px; }
+        .home-section-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 10px; }
+        .home-title { margin:0; font-size:15px; line-height:1.3; font-weight:700; }
+        .home-section-caption { color:var(--text-sub); font-size:10px; text-align:right; }
         .home-video-heading-actions { display:flex; align-items:center; gap:7px; }
-        .home-video-all { padding:0; border:0; background:transparent; color:var(--text-sub); font-size:10px; white-space:nowrap; cursor:pointer; }
-        .home-video-nav { width:27px; height:27px; border:1px solid var(--border); border-radius:50%; background:var(--bg-card); color:var(--text-main); font-size:17px; line-height:1; cursor:pointer; }
+        .home-video-all { padding:5px 0; border:0; background:transparent; color:var(--accent); font-size:11px; font-weight:650; white-space:nowrap; cursor:pointer; }
+        .home-empty-state { display:flex; align-items:center; gap:12px; width:100%; min-height:68px; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); }
+        .home-empty-icon { width:40px; height:40px; flex:0 0 40px; display:grid; place-items:center; border-radius:10px; background:var(--bg-body); color:var(--accent); font-size:20px; }
+        .home-empty-copy { min-width:0; }
+        .home-empty-title { font-size:12px; font-weight:700; }
+        .home-empty-description { margin-top:3px; color:var(--text-sub); font-size:11px; line-height:1.4; }
+        .home-shortcut { display:flex; justify-content:space-between; align-items:center; gap:6px; width:100%; min-width:0; padding:10px 12px; border:1px solid var(--border); border-radius:11px; background:var(--bg-card); color:var(--text-main); font-size:12px; font-weight:650; cursor:pointer; }
+        .home-release-scroll,.home-artist-scroll,.home-video-grid { display:flex; flex-direction:column; gap:8px; width:100%; min-width:0; overflow:visible; padding:0; }
+        .home-release-empty { flex:0 0 auto; width:100%; }
+        .home-release-row { display:flex; align-items:center; gap:7px; width:100%; min-width:0; }
+        .home-release-card { display:flex; align-items:center; gap:10px; flex:1 1 auto; width:100%; min-width:0; padding:9px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; }
+        .home-release-card img { display:block; width:54px; height:54px; flex:0 0 54px; object-fit:cover; border-radius:8px; background:var(--bg-body); margin:0; }
+        .home-release-card-copy { display:flex; flex:1; flex-direction:column; justify-content:center; min-width:0; gap:3px; }
+        .home-release-card-title { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:700; }
+        .home-release-card-artist { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-sub); font-size:11px; }
+        .home-release-card-meta { display:block; overflow:hidden; margin-top:1px; color:var(--text-sub); font-size:10px; white-space:nowrap; text-overflow:ellipsis; }
+        .home-apple-store-link { display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center; max-width:76px; padding:5px; border:1px solid var(--border); border-radius:9px; background:#111; }
+        .home-apple-store-link img { display:block; width:66px; max-width:100%; height:auto; }
+        .home-artist-directory-tools { display:flex; align-items:center; gap:8px; margin:0 0 9px; }
+        .home-artist-directory-search { flex:1; min-width:0; height:38px; box-sizing:border-box; padding:0 12px; border:1px solid var(--border); border-radius:11px; background:var(--bg-card); color:var(--text-main); font:inherit; font-size:12px; outline:none; }
+        .home-artist-directory-search:focus { border-color:var(--accent); }
+        .home-artist-directory-note { margin:0 0 9px; color:var(--text-sub); font-size:10px; line-height:1.4; }
+        .home-video-nav { width:34px; height:34px; flex:0 0 34px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); color:var(--text-main); font-size:17px; line-height:1; cursor:pointer; }
         .home-video-nav:disabled { opacity:.28; cursor:default; }
-        .home-video-grid { display:flex; gap:10px; overflow-x:auto; overflow-y:hidden; padding:1px 1px 10px; scrollbar-width:none; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
-        #home-video-list { width:100%; max-width:100%; min-width:0; overscroll-behavior-x:contain; touch-action:pan-x; }
-        .home-video-grid::-webkit-scrollbar { display:none; }
-        .home-video-grid .home-empty-state { flex:0 0 100%; }
-        @media (hover: none) and (pointer: coarse) {
-            .home-video-nav { display:none; }
-        }
-
-        .home-video-card { display:block; flex:0 0 clamp(210px,42vw,260px); width:clamp(210px,42vw,260px); min-width:0; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; overflow:hidden; scroll-snap-align:start; }
-        .home-video-card-link { display:block; min-width:0; color:inherit; text-decoration:none; }
-        .home-video-card img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:var(--bg-body); }
-        .home-video-card-info-row { display:flex; align-items:center; gap:5px; min-width:0; margin-top:6px; }
+        .home-artist-card { display:flex; align-items:center; gap:10px; width:100%; min-width:0; padding:9px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; }
+        .home-artist-card img { width:48px; height:48px; flex:0 0 48px; border-radius:9px; object-fit:cover; background:var(--bg-body); border:1px solid var(--border); }
+        .home-artist-card.is-linked img { border-color:var(--accent); }
+        .home-artist-card-copy { display:flex; flex:1; flex-direction:column; gap:3px; min-width:0; }
+        .home-artist-card-name { display:block; width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:700; }
+        .home-artist-card-type { display:block; color:var(--text-sub); font-size:10px; }
+        .home-video-card { display:flex; align-items:center; gap:10px; width:100%; min-width:0; padding:9px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-align:left; overflow:hidden; }
+        .home-video-card-link { display:block; flex:0 0 96px; width:96px; min-width:0; color:inherit; text-decoration:none; }
+        .home-video-card img { display:block; width:96px; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:var(--bg-body); }
+        .home-video-card-info-row { display:flex; flex:1 1 auto; align-items:center; gap:7px; min-width:0; margin:0; }
         .home-video-card-info-link { display:flex; flex:1 1 auto; flex-direction:column; justify-content:center; min-width:0; color:inherit; text-decoration:none; }
-        .home-video-save { position:static; flex:0 0 29px; width:29px; height:29px; padding:5px; margin:0; display:flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.25); border-radius:9px; background:rgba(0,0,0,.76); color:#fff; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.22); }
+        .home-video-save { position:static; flex:0 0 32px; width:32px; height:32px; padding:6px; margin:0; display:flex; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:9px; background:var(--bg-body); color:var(--text-main); cursor:pointer; box-shadow:none; }
         .home-video-save svg { display:block; width:18px; height:18px; }
         .home-video-save.saved { border-color:var(--accent); background:var(--accent); color:#000; }
-        .home-video-card-title { display:block; min-width:0; overflow:hidden; margin:0; font-size:11px; line-height:1.4; font-weight:700; white-space:nowrap; text-overflow:ellipsis; }
-        .home-video-card-meta { display:block; min-width:0; margin-top:3px; color:var(--text-sub); font-size:9px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .home-video-card-title { display:block; min-width:0; overflow:hidden; margin:0; font-size:12px; line-height:1.4; font-weight:700; white-space:nowrap; text-overflow:ellipsis; }
+        .home-video-card-meta { display:block; min-width:0; margin-top:3px; color:var(--text-sub); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        @media (max-width: 360px) {
+            .home-category-grid { gap:8px; }
+            .home-section-caption { display:none; }
+            .home-release-card img { width:48px; height:48px; flex-basis:48px; }
+            .home-video-card-link,.home-video-card img { width:82px; flex-basis:82px; }
+            .home-apple-store-link { max-width:68px; }
+            .home-apple-store-link img { width:58px; }
+        }
         .collection-shortcuts-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:-4px 0 12px; }
         .collection-channel-shortcut { width:100%; min-width:0; box-sizing:border-box; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 7px; border:1px solid var(--border); border-radius:11px; background:transparent; color:var(--text-sub); font-size:11px; white-space:nowrap; cursor:pointer; }
         .collection-channel-shortcut.active { border-color:var(--accent); color:var(--accent); background:rgba(128,160,255,.07); }
@@ -137,6 +128,11 @@
         .fx-catalog-section { margin:14px 0 20px; }
         .fx-catalog-section h3 { margin:0 0 9px; font-size:16px; }
         .fx-catalog-row { display:flex; align-items:center; gap:10px; width:100%; min-width:0; padding:9px; margin:0 0 7px; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); border-radius:12px; text-align:left; }
+        .fx-catalog-release-row { display:flex; align-items:center; gap:7px; width:100%; min-width:0; margin:0 0 7px; }
+        .fx-catalog-release-row .fx-catalog-row { flex:1 1 auto; min-width:0; margin:0; }
+        .fx-catalog-release-row .home-apple-store-link { max-width:76px; }
+        .fx-catalog-hero .home-apple-store-link { max-width:132px; padding:7px 10px; }
+        .fx-catalog-hero .home-apple-store-link img { width:112px; }
         .fx-catalog-row img { width:52px; height:52px; flex:0 0 52px; border-radius:8px; object-fit:cover; background:var(--bg-body); }
         .fx-catalog-row-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
         .fx-catalog-row-title { font-size:13px; font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -549,7 +545,22 @@
 
         <!-- ГЛАВНОЕ -->
     <main id="tab-home" class="home-page" style="display:none;" aria-label="Главное">
-        <section class="home-section" aria-labelledby="home-followed-releases-title">
+        <div class="collection-category-grid home-category-grid" aria-label="Разделы Главной">
+            <button type="button" class="collection-category-card" onclick="fxScrollHomeSection('home-followed-section')">
+                <span class="category-icon">🎤</span><span class="category-title">Мои исполнители</span>
+            </button>
+            <button type="button" class="collection-category-card" onclick="fxScrollHomeSection('home-releases-section')">
+                <span class="category-icon">💿</span><span class="category-title">Новые релизы</span>
+            </button>
+            <button type="button" class="collection-category-card" onclick="fxScrollHomeSection('home-artists-section')">
+                <span class="category-icon">🎼</span><span class="category-title">Музыканты FX</span>
+            </button>
+            <button type="button" class="collection-category-card" onclick="fxScrollHomeSection('home-videos-section')">
+                <span class="category-icon">▶</span><span class="category-title">Видео</span>
+            </button>
+        </div>
+
+        <section class="home-section" id="home-followed-section" aria-labelledby="home-followed-releases-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-followed-releases-title">Новое у моих исполнителей</h3>
                 <span class="home-section-caption">Релизы из каталога FX</span>
@@ -565,17 +576,15 @@
             </div>
         </section>
 
-<section class="home-section" aria-labelledby="home-videos-title">
+        <section class="home-section" id="home-videos-section" aria-labelledby="home-videos-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-videos-title">Новые видео</h3>
                 <div class="home-video-heading-actions">
-                    <button type="button" class="home-video-nav" aria-label="Предыдущие видео" title="Влево" onclick="fxScrollHomeList('home-video-list', -1)">‹</button>
-                    <button type="button" class="home-video-nav" aria-label="Следующие видео" title="Вправо" onclick="fxScrollHomeList('home-video-list', 1)">›</button>
                     <button type="button" class="home-video-all" onclick="openHomeYouTubeChannels()">Все каналы →</button>
                 </div>
             </div>
             <div class="home-video-grid" id="home-video-list" aria-live="polite">
-                <div class="home-empty-state" style="grid-column:1/-1;">
+                <div class="home-empty-state">
                     <div class="home-empty-icon">▷</div>
                     <div class="home-empty-copy">
                         <div class="home-empty-title">Новые видео появятся здесь</div>
@@ -585,14 +594,10 @@
             </div>
         </section>
 
-<section class="home-section" aria-labelledby="home-releases-title">
+        <section class="home-section" id="home-releases-section" aria-labelledby="home-releases-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-releases-title">Новые релизы</h3>
-                <div class="home-video-heading-actions">
-                    <button type="button" class="home-video-nav" aria-label="Предыдущие релизы" title="Влево" onclick="fxScrollHomeList('home-release-list', -1)">‹</button>
-                    <button type="button" class="home-video-nav" aria-label="Следующие релизы" title="Вправо" onclick="fxScrollHomeList('home-release-list', 1)">›</button>
-                    <span class="home-section-caption">Альбомы и синглы</span>
-                </div>
+                <span class="home-section-caption">Альбомы и синглы</span>
             </div>
             <div class="home-release-scroll" id="home-release-list" aria-live="polite">
                 <div class="home-empty-state">
@@ -605,7 +610,7 @@
             </div>
         </section>
 
-        <section class="home-section" aria-labelledby="home-catalog-artists-title">
+        <section class="home-section" id="home-artists-section" aria-labelledby="home-catalog-artists-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-catalog-artists-title">Музыканты FX</h3>
                 <span class="home-section-caption">Опубликованные карточки</span>
@@ -636,7 +641,7 @@
             </div>
         </section>
 
-<section class="home-section" aria-labelledby="home-feed-title">
+        <section class="home-section" id="home-feed-section" aria-labelledby="home-feed-title">
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-feed-title">Лента</h3>
                 <span class="home-section-caption">Новости FX</span>
