@@ -7,6 +7,7 @@ var defaultCover = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My
 var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
 var fxHapticsEnabled = localStorage.getItem('fx_haptics') !== '0';
+var fxShowTrackInfo = localStorage.getItem('fx_show_track_info') !== '0';
 var fxMediaSortMode = localStorage.getItem('fx_media_sort') || 'default';
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
@@ -34,7 +35,7 @@ var FX_EN_TRANSLATIONS = {
     "Пользователь":"User","Подключение аккаунта VK":"Connect VK account","Оформление интерфейса":"Appearance",
     "🌑 Стандартная":"🌑 Standard","🖤 Тёмная (AMOLED)":"🖤 Dark (AMOLED)","Стартовый экран при запуске":"Startup screen",
     "▶️ Медиа":"▶️ Media","📝 Заметки":"📝 Collection","Быстрый переход 🔗 в заметках":"Quick links in Collection",
-    "VK Музыка":"VK Music","Яндекс":"Yandex Music","Из поиска":"From search","Крестик закрытия мини-плеера":"Mini-player close button",
+    "VK Музыка":"VK Music","Яндекс":"Yandex Music","Из поиска":"From search","Крестик закрытия мини-плеера":"Mini-player close button","Информация о треке в системном плеере":"Track information in system player","Название, исполнитель и обложка отображаются в системном медиаплеере телефона.":"The title, artist and artwork appear in your phone's system media player.",
     "Показывать":"Show","Скрывать":"Hide","Тактильная отдача":"Haptic feedback","Включена":"Enabled","Выключена":"Disabled","Короткая вибрация только для важных действий: воспроизведение, добавление и удаление.":"A short vibration only for important actions: playback, adding and deleting.","Картинка в картинке":"Picture-in-picture","Облачная синхронизация":"Cloud sync","📤 Сохранить в облако":"📤 Save to cloud",
     "📥 Загрузить из облака":"📥 Restore from cloud","Обратная связь":"Feedback","Автор проекта в Telegram":"Project creator on Telegram",
     "Администрирование":"Administration","🎚 Управление каталогом FX":"🎚 FX Catalog Admin",
@@ -600,16 +601,36 @@ function updateFullPlayerPrimaryAction(track) {
     var button = document.getElementById('fp-track-primary-action');
     if (!button) return;
     var isIncoming = !!(track && track.type === 'fx_incoming');
-    var removeIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></svg>';
-    var addIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
-    button.innerHTML = isIncoming ? addIcon : removeIcon;
+    var isSaved = !!(track && !isIncoming && isTrackInPersonalMedia(track));
+    var plusIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>';
+    var checkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>';
+    button.innerHTML = (isIncoming || isSaved) ? checkIcon : plusIcon;
+    button.disabled = isSaved && !isIncoming;
+    button.style.opacity = '1';
+    button.style.cursor = isSaved ? 'default' : 'pointer';
+    button.setAttribute('aria-pressed', isSaved ? 'true' : 'false');
     button.setAttribute('aria-label', isIncoming
         ? (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист')
-        : (fxLanguage === 'en' ? 'Remove current track' : 'Удалить текущий трек'));
+        : isSaved
+            ? (fxLanguage === 'en' ? 'In My Media' : 'В Моём Медиа')
+            : (fxLanguage === 'en' ? 'Add to My Media' : 'Добавить в Моё Медиа'));
     button.setAttribute('title', isIncoming
         ? (fxLanguage === 'en' ? 'Add to playlist' : 'Добавить в плейлист')
-        : (fxLanguage === 'en' ? 'Remove from library' : 'Удалить из медиатеки'));
-    button.style.color = isIncoming ? 'var(--accent)' : 'var(--text-sub)';
+        : isSaved
+            ? (fxLanguage === 'en' ? 'In My Media' : 'В Моём Медиа')
+            : (fxLanguage === 'en' ? 'Add to My Media' : 'Добавить в Моё Медиа'));
+    button.style.color = 'var(--accent)';
+}
+
+function handleFullPlayerPrimaryAction() {
+    var track = currentList && currentList[idx];
+    if (!track || track.type === 'note') return;
+    if (track.type === 'fx_incoming') {
+        openSelectPlaylistModal(track);
+        return;
+    }
+    if (isTrackInPersonalMedia(track)) return;
+    if (addTrackToPersonalMedia(track)) updateFullPlayerPrimaryAction(track);
 }
 
 function getLivePlaybackStateForTrack(track) {
@@ -1291,6 +1312,7 @@ if (savedVol !== null) {
     initializeFullPlayerSwipe();
     updateMediaSortMenuSelection();
     restoreLocalQueuePlayerUI();
+    setTrackInfoVisible(fxShowTrackInfo);
     loadTgMedia();
     persistDualQueues();
     loadCloudTracks(function() {
@@ -6039,7 +6061,7 @@ bindMediaPlaybackEvents(document.getElementById('tg-video'), 'tg_video');
 function updateMediaSessionMetadata(track) {
     if (!('mediaSession' in navigator)) return;
     try {
-        if (!track) {
+        if (!track || !fxShowTrackInfo) {
             navigator.mediaSession.metadata = null;
             return;
         }
@@ -8473,6 +8495,18 @@ function setMiniClose(show) {
     var bOff = document.getElementById('mc-off');
     if (bOn) bOn.classList.toggle('active', show);
     if (bOff) bOff.classList.toggle('active', !show);
+}
+
+function setTrackInfoVisible(show) {
+    fxShowTrackInfo = !!show;
+    try { localStorage.setItem('fx_show_track_info', fxShowTrackInfo ? '1' : '0'); } catch (e) {}
+    var on = document.getElementById('track-info-on');
+    var off = document.getElementById('track-info-off');
+    if (on) on.classList.toggle('active', fxShowTrackInfo);
+    if (off) off.classList.toggle('active', !fxShowTrackInfo);
+
+    var track = currentList && currentList.length ? currentList[idx] : null;
+    updateMediaSessionMetadata(fxShowTrackInfo ? track : null);
 }
 
 var tgMediaTracks = [];
