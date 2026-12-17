@@ -27,7 +27,7 @@ def _artwork_url(conn, table: str, owner_column: str, owner_id: int) -> Optional
               FROM {table} rel
               JOIN artwork_assets aa ON aa.id=rel.artwork_id
              WHERE rel.{owner_column}=?
-               AND aa.rights_status IN ('licensed','public_domain')
+               AND aa.rights_status IN ('licensed','public_domain','unknown','user_supplied')
              ORDER BY rel.is_primary DESC, rel.position, rel.artwork_id DESC
              LIMIT 1""",
         (owner_id,),
@@ -127,7 +127,7 @@ def _public_track_rows(conn, where_sql: str, params: tuple) -> List[Dict[str, An
                   FROM track_artworks ta
                   JOIN artwork_assets aa ON aa.id=ta.artwork_id
                  WHERE ta.track_id=t.id
-                   AND aa.rights_status IN ('licensed','public_domain')
+                   AND aa.rights_status IN ('licensed','public_domain','unknown','user_supplied')
                    AND aa.source_url LIKE 'https://%'
                  ORDER BY ta.is_primary DESC, ta.position, ta.artwork_id DESC
                  LIMIT 1
@@ -221,6 +221,19 @@ def get_public_artist(catalog_conn, public_id: str) -> Optional[Dict[str, Any]]:
         release_id = int(release.pop("id"))
         release.update(_release_artwork_fields(catalog_conn, release_id))
         artist["releases"].append(release)
+
+    # Keep an album-art fallback ready for the UI in case an artist portrait
+    # is missing or its image host is temporarily unavailable.
+    artist["fallback_image_url"] = next(
+        (
+            str(release.get("artwork_url") or "").strip()
+            for release in artist["releases"]
+            if str(release.get("artwork_url") or "").strip().startswith("https://")
+        ),
+        None,
+    )
+    if not artist.get("image_url"):
+        artist["image_url"] = artist["fallback_image_url"]
 
     artist["tracks"] = _public_track_rows(
         catalog_conn,
@@ -378,7 +391,7 @@ def list_public_artists(
                   FROM artist_images image
                   JOIN artwork_assets asset ON asset.id=image.artwork_id
                  WHERE image.artist_id=a.id
-                   AND asset.rights_status IN ('licensed','public_domain')
+                   AND asset.rights_status IN ('licensed','public_domain','unknown','user_supplied')
                    AND asset.source_url LIKE 'https://%'
                  ORDER BY image.is_primary DESC, image.position, image.artwork_id DESC
                  LIMIT 1
@@ -637,6 +650,16 @@ def lookup_public_collection_artists(
             release["artist_name"] = row["name"]
             release["artist_public_id"] = row["public_id"]
             artist["latest_releases"].append(release)
+        artist["fallback_image_url"] = next(
+            (
+                str(release.get("artwork_url") or "").strip()
+                for release in artist["latest_releases"]
+                if str(release.get("artwork_url") or "").strip().startswith("https://")
+            ),
+            None,
+        )
+        if not artist.get("image_url"):
+            artist["image_url"] = artist["fallback_image_url"]
         results.append(artist)
 
     return results
