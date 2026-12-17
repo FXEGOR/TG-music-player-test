@@ -26,7 +26,7 @@ var FX_EN_TRANSLATIONS = {
     "Музыканты FX":"FX Artists","Опубликованные карточки":"Published cards","Найти музыканта в каталоге":"Find an artist in the catalog","Обновить список музыкантов":"Refresh artist list","Карточка появляется здесь сразу после подтверждения музыканта — ждать завершения всей индексации не нужно.":"A card appears here as soon as an artist is confirmed; there is no need to wait for the full indexing run.",
     "Друзья":"Friends","Записи профиля":"Profile posts","Мои плейлисты":"My playlists","Публичные плейлисты":"Public playlists","Юзернейм Telegram: не указан":"Telegram username: not set","ID профиля FX":"FX profile ID","Копировать":"Copy","Поделиться профилем":"Share profile","Добавить":"Add","Добавить друга":"Add friend","Моя лента":"My wall","О чём хочешь рассказать?":"What would you like to share?","Опубликовать":"Post","Запись не найдена":"Post not found","Лента":"Feed","Новости FX":"FX news",
     "Микс":"Mix","Запустить Микс":"Play Mix","Перемешать и запустить Микс":"Shuffle and play Mix","Слушать Микс":"Listen to Mix","Треки из общего архива и каталога FX":"Tracks from the shared archive and FX catalog","Загружаем треки…":"Loading tracks…","Сейчас играет Микс":"Your Mix is playing now","Общая музыкальная лента":"Shared music feed","Загружаем новые треки…":"Loading new tracks…","Пока нет доступных треков":"No playable tracks yet","Добавить в Моё Медиа":"Add to My Media","В Моём Медиа":"In My Media","Не удалось загрузить музыкальную ленту":"Could not load music feed",
-    "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","Все каналы":"All channels","Авторы музыкальных миксов":"Music mix channels","Добавляй каналы, чтобы видеть их новые видео":"Follow channels to see their new videos","Назад":"Back","Добавить канал":"Add channel","Микс-каналы":"Mix channels","Добавить из списка":"Choose from directory","Описание FX":"FX description","Последние видео":"Latest videos","Редактировать описание":"Edit description","Сохранить":"Save","Отмена":"Cancel","Добавить в Коллекцию":"Add to Collection","✓ В Коллекции":"✓ In Collection","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
+    "Новые видео":"New videos","FX советует":"FX recommends","Подборка видео от FX":"Video picks from FX","＋ Видео":"＋ Video","Ссылка на видео YouTube":"YouTube video link","Комментарий FX (необязательно)":"FX note (optional)","Добавить в FX советует":"Add to FX recommends","Показать ещё видео":"Load more videos","Все видео канала":"All channel videos","Видео загружаются…":"Loading videos…","Загружаем ещё видео…":"Loading more videos…","Пока нет рекомендаций":"No recommendations yet","Здесь будут видео, которые рекомендует FX.":"Videos selected by FX will appear here.","Удалить из FX советует":"Remove from FX recommends","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","Все каналы":"All channels","Авторы музыкальных миксов":"Music mix channels","Добавляй каналы, чтобы видеть их новые видео":"Follow channels to see their new videos","Назад":"Back","Добавить канал":"Add channel","Микс-каналы":"Mix channels","Добавить из списка":"Choose from directory","Описание FX":"FX description","Последние видео":"Latest videos","Редактировать описание":"Edit description","Сохранить":"Save","Отмена":"Cancel","Добавить в Коллекцию":"Add to Collection","✓ В Коллекции":"✓ In Collection","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
     "Ссылка на YouTube-канал или @handle":"YouTube channel link or @handle",
@@ -153,7 +153,12 @@ var fxHomeCatalogArtists = { items: [], loadedAt: 0, loading: false, error: '', 
 var fxHomeCatalogArtistsSearchTimer = null;
 var fxHomeYouTube = { items: [], page: 0, loadedAt: 0, signature: '', loading: false, error: '' };
 var fxHomeYouTubeFeatured = { items: [], loadedAt: 0, loading: false, error: '' };
-var fxYouTubeDirectory = { view: 'list', channelId: '', item: null, videos: [], formMode: '', formReturnView: 'list', loading: false, requestId: 0 };
+var fxHomeFxRecommendations = { items: [], loadedAt: 0, loading: false, error: '' };
+var fxYouTubeDirectory = {
+    view: 'list', channelId: '', item: null, videos: [], nextPageToken: '',
+    formMode: '', formReturnView: 'list', loading: false, loadingMore: false,
+    requestId: 0, pageRequestId: 0, error: ''
+};
 
 function applyLanguage(lang) {
     lang = lang === 'ru' ? 'ru' : 'en';
@@ -1837,6 +1842,98 @@ function saveYouTubeVideoToCollection(video) {
 }
 
 
+function createFxYouTubeVideoCard(video, options) {
+    var opts = options || {};
+    var card = document.createElement('article');
+    card.className = 'home-video-card' +
+        (opts.directory ? ' youtube-directory-video-card' : '') +
+        (opts.recommended ? ' fx-recommended-video-card' : '');
+
+    var videoId = String(video && video.video_id || '');
+    var videoUrl = String(video && video.video_url ||
+        ('https://www.youtube.com/watch?v=' + encodeURIComponent(videoId)));
+
+    var imageLink = document.createElement('a');
+    imageLink.className = 'home-video-card-link';
+    imageLink.href = videoUrl;
+    imageLink.target = '_blank';
+    imageLink.rel = 'noopener noreferrer';
+
+    var image = document.createElement('img');
+    image.loading = 'lazy';
+    image.alt = '';
+    image.src = video.thumbnail_url || defaultCover;
+    image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+    imageLink.appendChild(image);
+
+    if (opts.recommended) {
+        var badge = document.createElement('span');
+        badge.className = 'fx-recommended-video-badge';
+        badge.textContent = fxLanguage === 'en' ? 'FX recommends' : 'FX советует';
+        imageLink.appendChild(badge);
+    }
+
+    var infoRow = document.createElement('div');
+    infoRow.className = 'home-video-card-info-row';
+
+    var infoLink = document.createElement('a');
+    infoLink.className = 'home-video-card-info-link';
+    infoLink.href = videoUrl;
+    infoLink.target = '_blank';
+    infoLink.rel = 'noopener noreferrer';
+
+    var title = document.createElement('span');
+    title.className = 'home-video-card-title';
+    title.textContent = video.title || (fxLanguage === 'en' ? 'YouTube video' : 'Видео YouTube');
+    title.title = title.textContent;
+
+    var meta = document.createElement('span');
+    meta.className = 'home-video-card-meta';
+    var dateLabel = '';
+    if (video.published_at) {
+        var parsedDate = new Date(video.published_at);
+        if (!isNaN(parsedDate.getTime())) {
+            dateLabel = parsedDate.toLocaleDateString(fxLanguage === 'en' ? 'en' : 'ru', {
+                day: 'numeric', month: 'short'
+            });
+        }
+    }
+    meta.textContent = [video.channel_title, dateLabel].filter(Boolean).join(' · ');
+    infoLink.append(title, meta);
+    infoRow.appendChild(infoLink);
+
+    var saveButton = document.createElement('button');
+    saveButton.type = 'button';
+    saveButton.className = 'home-video-save';
+    saveButton.addEventListener('click', function(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        saveYouTubeVideoToCollection(video);
+        updateHomeYouTubeSaveButton(saveButton, video);
+    });
+    updateHomeYouTubeSaveButton(saveButton, video);
+    infoRow.appendChild(saveButton);
+
+    if (opts.allowRemove && fxIsCatalogAdmin) {
+        var removeButton = document.createElement('button');
+        removeButton.type = 'button';
+        removeButton.className = 'fx-recommendation-remove';
+        removeButton.textContent = '×';
+        removeButton.title = fxLanguage === 'en' ? 'Remove from FX recommends' : 'Убрать из FX советует';
+        removeButton.setAttribute('aria-label', removeButton.title);
+        removeButton.addEventListener('click', function(event) {
+            event.preventDefault();
+            event.stopPropagation();
+            deleteFxRecommendedVideo(video);
+        });
+        infoRow.appendChild(removeButton);
+    }
+
+    card.append(imageLink, infoRow);
+    return card;
+}
+
+
 function fxYoutubeApiRequest(path, options) {
     if (!SYNC_URL) return Promise.reject(new Error('Не настроен адрес сервера FX.'));
     var requestOptions = Object.assign({ method: 'GET', cache: 'no-store' }, options || {});
@@ -1994,14 +2091,7 @@ function renderHomeYouTubeChannelStrip() {
         label.textContent = channel.title || 'YouTube';
         button.append(avatarWrap, label);
         button.addEventListener('click', function() {
-            if (channel.is_featured !== false && id) {
-                openYoutubeDirectoryDetail(id);
-            } else {
-                var url = String(channel.channel_url || '');
-                if (/^https:\/\/www\.youtube\.com\/channel\/UC[A-Za-z0-9_-]{22}$/.test(url)) {
-                    window.open(url, '_blank', 'noopener');
-                }
-            }
+            if (id) openYoutubeDirectoryDetail(id, channel);
         });
         strip.appendChild(button);
     });
@@ -2195,23 +2285,37 @@ function renderYoutubeDirectoryList() {
     content.appendChild(grid);
 }
 
-function openYoutubeDirectoryDetail(channelId) {
+function openYoutubeDirectoryDetail(channelId, fallbackItem) {
     var id = String(channelId || '').trim();
     if (!/^UC[A-Za-z0-9_-]{22}$/.test(id)) return;
+    var featuredItem = (fxHomeYouTubeFeatured.items || []).find(function(item) {
+        return fxYoutubeChannelId(item) === id;
+    });
     fxYouTubeDirectory.view = 'detail';
     fxYouTubeDirectory.channelId = id;
-    fxYouTubeDirectory.item = (fxHomeYouTubeFeatured.items || []).find(function(item) {
-        return fxYoutubeChannelId(item) === id;
-    }) || null;
+    fxYouTubeDirectory.item = featuredItem || (fallbackItem ? {
+        channel_id: id,
+        title: fallbackItem.title || fallbackItem.youtube_title || id,
+        image_url: fallbackItem.image_url || fallbackItem.cover || '',
+        handle: fallbackItem.handle || fallbackItem.youtubeHandle || '',
+        youtube_description: fallbackItem.youtube_description || fallbackItem.youtubeDescription || '',
+        channel_url: fallbackItem.channel_url || fallbackItem.url || ('https://www.youtube.com/channel/' + id),
+        is_featured: false
+    } : { channel_id: id, title: id, is_featured: false });
     fxYouTubeDirectory.videos = [];
+    fxYouTubeDirectory.nextPageToken = '';
     fxYouTubeDirectory.error = '';
     fxYouTubeDirectory.loading = true;
+    fxYouTubeDirectory.loadingMore = false;
     var requestId = ++fxYouTubeDirectory.requestId;
+    syncTelegramPlayerBackButton();
     renderYoutubeDirectoryDetail();
-    fxYoutubeApiRequest('/api/youtube/featured-channels/' + encodeURIComponent(id)).then(function(result) {
+    loadHomeFxRecommendations(false);
+    fxYoutubeApiRequest('/api/youtube/channels/' + encodeURIComponent(id)).then(function(result) {
         if (requestId !== fxYouTubeDirectory.requestId) return;
-        fxYouTubeDirectory.item = result.item || fxYouTubeDirectory.item;
+        fxYouTubeDirectory.item = Object.assign({}, fxYouTubeDirectory.item || {}, result.item || {});
         fxYouTubeDirectory.videos = Array.isArray(result.videos) ? result.videos : [];
+        fxYouTubeDirectory.nextPageToken = String(result.next_page_token || '');
         fxYouTubeDirectory.loading = false;
         renderYoutubeDirectoryDetail();
     }).catch(function(error) {
@@ -2219,6 +2323,39 @@ function openYoutubeDirectoryDetail(channelId) {
         fxYouTubeDirectory.loading = false;
         fxYouTubeDirectory.error = String(error && (error.code || error.message) || error);
         renderYoutubeDirectoryDetail();
+    });
+}
+
+function loadMoreYoutubeDirectoryVideos() {
+    var id = String(fxYouTubeDirectory.channelId || '');
+    var token = String(fxYouTubeDirectory.nextPageToken || '');
+    if (!id || !token || fxYouTubeDirectory.loadingMore) return;
+    var requestId = ++fxYouTubeDirectory.pageRequestId;
+    fxYouTubeDirectory.loadingMore = true;
+    renderYoutubeDirectoryDetail();
+    fxYoutubeApiRequest('/api/youtube/channels/' + encodeURIComponent(id) +
+        '/videos?pageToken=' + encodeURIComponent(token)).then(function(result) {
+        if (requestId !== fxYouTubeDirectory.pageRequestId ||
+            fxYouTubeDirectory.view !== 'detail' || fxYouTubeDirectory.channelId !== id) return;
+        var seen = Object.create(null);
+        fxYouTubeDirectory.videos.forEach(function(video) {
+            seen[String(video.video_id || '')] = true;
+        });
+        (Array.isArray(result.videos) ? result.videos : []).forEach(function(video) {
+            var videoId = String(video.video_id || '');
+            if (videoId && !seen[videoId]) {
+                seen[videoId] = true;
+                fxYouTubeDirectory.videos.push(video);
+            }
+        });
+        fxYouTubeDirectory.nextPageToken = String(result.next_page_token || '');
+    }).catch(function(error) {
+        fxYouTubeDirectory.error = String(error && (error.code || error.message) || error);
+    }).finally(function() {
+        fxYouTubeDirectory.loadingMore = false;
+        if (fxYouTubeDirectory.view === 'detail' && fxYouTubeDirectory.channelId === id) {
+            renderYoutubeDirectoryDetail();
+        }
     });
 }
 
@@ -2293,52 +2430,68 @@ function renderYoutubeDirectoryDetail() {
             : 'Для этого канала пока не добавлено описание FX.');
     content.appendChild(description);
 
+    var channelId = fxYoutubeChannelId(item);
+    var recommendations = (fxHomeFxRecommendations.items || []).filter(function(video) {
+        return String(video.channel_id || '') === channelId;
+    });
+    if (recommendations.length) {
+        var recommendedHeading = document.createElement('h3');
+        recommendedHeading.className = 'youtube-directory-section-title';
+        recommendedHeading.textContent = fxLanguage === 'en' ? 'FX recommends' : 'FX советует';
+        content.appendChild(recommendedHeading);
+        var recommendedGrid = document.createElement('div');
+        recommendedGrid.className = 'youtube-directory-video-list';
+        recommendations.forEach(function(video) {
+            recommendedGrid.appendChild(createFxYouTubeVideoCard(video, {
+                directory: true, recommended: true, allowRemove: true
+            }));
+        });
+        content.appendChild(recommendedGrid);
+    }
+
     var heading = document.createElement('h3');
-    heading.style.margin = '18px 2px 10px';
-    heading.style.fontSize = '14px';
-    heading.textContent = fxLanguage === 'en' ? 'Latest videos' : 'Последние видео';
+    heading.className = 'youtube-directory-section-title';
+    heading.textContent = fxLanguage === 'en' ? 'All channel videos' : 'Все видео канала';
     content.appendChild(heading);
 
     if (fxYouTubeDirectory.loading) {
         var loading = document.createElement('div');
         loading.className = 'youtube-directory-empty';
-        loading.textContent = fxLanguage === 'en' ? 'Loading recent videos…' : 'Загружаем последние видео…';
+        loading.textContent = fxLanguage === 'en' ? 'Loading videos…' : 'Загружаем видео…';
         content.appendChild(loading);
     } else if (fxYouTubeDirectory.error && !fxYouTubeDirectory.videos.length) {
         var error = document.createElement('div');
         error.className = 'youtube-directory-empty';
         error.textContent = fxLanguage === 'en'
-            ? 'Recent videos are temporarily unavailable.'
-            : 'Последние видео временно недоступны. Попробуй открыть карточку позже.';
+            ? 'Channel videos are temporarily unavailable.'
+            : 'Видео канала временно недоступны. Попробуй открыть карточку позже.';
         content.appendChild(error);
     } else if (!fxYouTubeDirectory.videos.length) {
         var noVideos = document.createElement('div');
         noVideos.className = 'youtube-directory-empty';
         noVideos.textContent = fxLanguage === 'en'
-            ? 'No recent public videos were found.'
+            ? 'No public videos were found.'
             : 'Публичные видео пока не найдены.';
         content.appendChild(noVideos);
     } else {
         var videoGrid = document.createElement('div');
         videoGrid.className = 'youtube-directory-video-list';
         fxYouTubeDirectory.videos.forEach(function(video) {
-            var link = document.createElement('a');
-            link.className = 'youtube-directory-video';
-            link.href = video.video_url || ('https://www.youtube.com/watch?v=' + encodeURIComponent(video.video_id || ''));
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            var thumb = document.createElement('img');
-            thumb.loading = 'lazy';
-            thumb.alt = '';
-            thumb.src = video.thumbnail_url || defaultCover;
-            thumb.onerror = function() { this.onerror = null; this.src = defaultCover; };
-            var title = document.createElement('span');
-            title.className = 'youtube-directory-video-title';
-            title.textContent = video.title || (fxLanguage === 'en' ? 'YouTube video' : 'Видео YouTube');
-            link.append(thumb, title);
-            videoGrid.appendChild(link);
+            videoGrid.appendChild(createFxYouTubeVideoCard(video, { directory: true }));
         });
         content.appendChild(videoGrid);
+    }
+
+    if (fxYouTubeDirectory.nextPageToken) {
+        var more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'youtube-directory-load-more';
+        more.disabled = fxYouTubeDirectory.loadingMore;
+        more.textContent = fxYouTubeDirectory.loadingMore
+            ? (fxLanguage === 'en' ? 'Loading…' : 'Загружаем ещё видео…')
+            : (fxLanguage === 'en' ? 'Load more videos' : 'Показать ещё видео');
+        more.addEventListener('click', loadMoreYoutubeDirectoryVideos);
+        content.appendChild(more);
     }
 }
 
@@ -2651,66 +2804,7 @@ function renderHomeYouTubeVideos(options) {
         );
     } else {
         visible.forEach(function(video) {
-            var card = document.createElement('article');
-            card.className = 'home-video-card';
-
-            var videoUrl = video.video_url || ('https://www.youtube.com/watch?v=' + encodeURIComponent(video.video_id || ''));
-
-            var imageLink = document.createElement('a');
-            imageLink.className = 'home-video-card-link';
-            imageLink.href = videoUrl;
-            imageLink.target = '_blank';
-            imageLink.rel = 'noopener noreferrer';
-
-            var image = document.createElement('img');
-            image.loading = 'lazy';
-            image.alt = '';
-            image.src = video.thumbnail_url || defaultCover;
-            image.onerror = function() { this.onerror = null; this.src = defaultCover; };
-            imageLink.appendChild(image);
-
-            var infoRow = document.createElement('div');
-            infoRow.className = 'home-video-card-info-row';
-
-            var infoLink = document.createElement('a');
-            infoLink.className = 'home-video-card-info-link';
-            infoLink.href = videoUrl;
-            infoLink.target = '_blank';
-            infoLink.rel = 'noopener noreferrer';
-
-            var title = document.createElement('span');
-            title.className = 'home-video-card-title';
-            title.textContent = video.title || (fxLanguage === 'en' ? 'YouTube video' : 'Видео YouTube');
-            title.title = title.textContent;
-
-            var meta = document.createElement('span');
-            meta.className = 'home-video-card-meta';
-            var dateLabel = '';
-            if (video.published_at) {
-                var parsedDate = new Date(video.published_at);
-                if (!isNaN(parsedDate.getTime())) {
-                    dateLabel = parsedDate.toLocaleDateString(fxLanguage === 'en' ? 'en' : 'ru', {
-                        day: 'numeric', month: 'short'
-                    });
-                }
-            }
-            meta.textContent = [video.channel_title, dateLabel].filter(Boolean).join(' · ');
-            infoLink.append(title, meta);
-
-            var saveButton = document.createElement('button');
-            saveButton.type = 'button';
-            saveButton.className = 'home-video-save';
-            saveButton.addEventListener('click', function(event) {
-                event.preventDefault();
-                event.stopPropagation();
-                saveYouTubeVideoToCollection(video);
-                updateHomeYouTubeSaveButton(saveButton, video);
-            });
-            updateHomeYouTubeSaveButton(saveButton, video);
-
-            infoRow.append(infoLink, saveButton);
-            card.append(imageLink, infoRow);
-            box.appendChild(card);
+            box.appendChild(createFxYouTubeVideoCard(video));
         });
     }
 
