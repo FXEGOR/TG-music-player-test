@@ -1375,7 +1375,7 @@ var fxHomeArtistArtworkSaveTimer = null;
 function fxNormalizeHomeArtistName(value) {
     var name = String(value || '').trim().toLowerCase();
     try {
-        name = name.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
+        name = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     } catch (e) {}
     return name.replace(/&/g, 'and').replace(/[^a-z0-9а-яё]+/gi, '');
 }
@@ -1428,7 +1428,7 @@ function fxLookupHomeArtistArtwork(artistName) {
 
 function fxSaveHomeArtistArtwork(item, imageUrl) {
     var url = String(imageUrl || '').trim();
-    if (!item || !/^https:\\/\\/\\S+$/i.test(url) || String(item.cover || '').trim() === url) return;
+    if (!item || url.toLowerCase().indexOf('https://') !== 0 || /\s/.test(url) || String(item.cover || '').trim() === url) return;
     item.cover = url;
     if (fxHomeArtistArtworkSaveTimer) return;
     fxHomeArtistArtworkSaveTimer = setTimeout(function() {
@@ -1476,7 +1476,7 @@ function renderHomeFollowedArtists(items) {
         var imageCandidates = [];
         function addImageCandidate(value) {
             var url = String(value || '').trim();
-            if (!/^https:\\/\\/\\S+$/i.test(url) || imageCandidates.indexOf(url) !== -1) return;
+            if (url.toLowerCase().indexOf('https://') !== 0 || /\s/.test(url) || imageCandidates.indexOf(url) !== -1) return;
             imageCandidates.push(url);
         }
         if (hasSavedCover) addImageCandidate(savedCover);
