@@ -261,6 +261,19 @@
         .items-list.grid-view .track-item { flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 110px; }
         .items-list.grid-view .note-cover-img { width: 100%; height: auto; aspect-ratio: 1 / 1; border-radius: 8px; margin-bottom: 8px; object-fit: cover; }
         .items-list.grid-view .track-item { padding: 10px; box-sizing: border-box; }
+        #rel-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; width:100%; }
+        #rel-links .rel-platform-link { display:flex; align-items:center; gap:9px; min-width:0; min-height:44px; box-sizing:border-box; padding:9px 10px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-decoration:none; transition:border-color .15s ease,transform .15s ease,background .15s ease; }
+        #rel-links .rel-platform-link:active { transform:scale(.98); border-color:var(--accent); background:rgba(128,160,255,.07); }
+        .rel-platform-icon { display:block; width:20px; height:20px; flex:0 0 20px; object-fit:contain; }
+        .rel-platform-fallback { display:block; width:20px; height:20px; flex:0 0 20px; color:var(--text-sub); }
+        .rel-platform-name { flex:1; min-width:0; overflow:hidden; color:var(--text-main); font-size:12px; font-weight:700; line-height:1.2; text-overflow:ellipsis; white-space:nowrap; }
+        .rel-platform-arrow { flex:0 0 14px; color:var(--text-sub); opacity:.72; }
+        @media (max-width:360px) {
+            #rel-links { gap:6px; }
+            #rel-links .rel-platform-link { min-height:42px; gap:7px; padding:8px; }
+            .rel-platform-icon,.rel-platform-fallback { width:18px; height:18px; flex-basis:18px; }
+            .rel-platform-name { font-size:11px; }
+        }
         .note-source-strip { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:29px; box-sizing:border-box; margin-top:5px; padding:5px 9px; border:1px solid var(--border); border-left:3px solid var(--source-color,var(--accent)); border-radius:8px; background:var(--bg-body); color:var(--text-main); text-decoration:none; font-size:11px; font-weight:700; letter-spacing:.01em; }
         .note-source-strip svg { width:14px; height:14px; flex-shrink:0; color:var(--source-color,var(--accent)); }
         .note-source-detected { align-items:center; gap:7px; margin:-2px 0 9px; padding:7px 9px; border-left:3px solid var(--source-color,var(--accent)); border-radius:7px; background:var(--bg-card); color:var(--text-sub); font-size:11px; }
@@ -1245,7 +1258,7 @@
             </div>
             <div style="margin-bottom: 20px;">
                 <div id="rel-links-title" style="font-size: 12px; color: var(--text-sub); margin-bottom: 8px; font-weight: bold;">СЛУШАТЬ НА:</div>
-                <div style="display:flex; gap: 8px; flex-wrap: wrap;" id="rel-links"></div>
+                <div id="rel-links"></div>
             </div>
             <div id="rel-video-description-wrap" style="display:none; margin-bottom:20px;">
                 <div id="rel-video-description-title" style="font-size:12px; color:var(--text-sub); margin-bottom:8px; font-weight:bold;">ОПИСАНИЕ ВИДЕО:</div>

@@ -8430,6 +8430,69 @@ function renderDescriptionWithLinks(container, value) {
     }
 }
 
+function createCollectionReleasePlatformLink(url, platformId, label) {
+    var iconFiles = {
+        spotify: 'spotify.svg',
+        apple: 'applemusic.svg',
+        bandcamp: 'bandcamp.svg',
+        deezer: 'deezer.svg',
+        tidal: 'tidal.svg',
+        soundcloud: 'soundcloud.svg',
+        youtube: 'youtube.svg',
+        vk: 'vk.svg'
+    };
+    var anchor = document.createElement('a');
+    anchor.className = 'rel-platform-link';
+    anchor.href = url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.setAttribute('aria-label', (fxLanguage === 'en' ? 'Open ' : 'Открыть ') + label);
+    anchor.title = label;
+
+    function appendFallbackIcon() {
+        var fallback = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        fallback.setAttribute('viewBox', '0 0 24 24');
+        fallback.setAttribute('width', '20');
+        fallback.setAttribute('height', '20');
+        fallback.setAttribute('aria-hidden', 'true');
+        fallback.setAttribute('class', 'rel-platform-fallback');
+        fallback.innerHTML = '<path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.28 1.28M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 11 21.07l1.28-1.28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
+        anchor.appendChild(fallback);
+    }
+
+    var iconFile = iconFiles[String(platformId || '').toLowerCase()];
+    if (iconFile) {
+        var icon = document.createElement('img');
+        icon.className = 'rel-platform-icon';
+        icon.src = 'assets/platform-icons/' + iconFile;
+        icon.alt = '';
+        icon.loading = 'lazy';
+        icon.decoding = 'async';
+        icon.onerror = function() {
+            this.remove();
+            appendFallbackIcon();
+        };
+        anchor.appendChild(icon);
+    } else {
+        appendFallbackIcon();
+    }
+
+    var name = document.createElement('span');
+    name.className = 'rel-platform-name';
+    name.textContent = label;
+    anchor.appendChild(name);
+
+    var arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    arrow.setAttribute('viewBox', '0 0 24 24');
+    arrow.setAttribute('width', '14');
+    arrow.setAttribute('height', '14');
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.setAttribute('class', 'rel-platform-arrow');
+    arrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
+    anchor.appendChild(arrow);
+    return anchor;
+}
+
 function openReleaseDetails(id) {
     var item = savedTracks.find(function(t) { return String(t.id) === String(id); });
     if (!item) return;
@@ -8551,27 +8614,20 @@ function openReleaseDetails(id) {
     if ((isPlaylistCard || isYouTubeChannel || isYouTubeVideo) && sourceEntries.length) {
         sourceEntries.forEach(function(entry) {
             var sourceInfo = getCollectionSourceInfo(entry.url, entry.provider);
-            var sourceLink = document.createElement('a');
-            sourceLink.href = entry.url;
-            sourceLink.target = '_blank';
-            sourceLink.rel = 'noopener noreferrer';
-            sourceLink.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; box-sizing:border-box; padding:11px 13px; margin-bottom:7px; border-radius:10px; text-decoration:none; color:var(--text-main); font-size:13px; font-weight:700; background:var(--bg-card); border:1px solid ' + (sourceInfo ? sourceInfo.color : 'var(--border)') + '; border-left:4px solid ' + (sourceInfo ? sourceInfo.color : 'var(--accent)') + ';';
-            sourceLink.textContent = isYouTubeVideo
-                ? (fxLanguage === 'en' ? 'Open on YouTube' : 'Открыть на YouTube')
-                : (fxLanguage === 'en' ? 'Open on ' : 'Открыть на ') +
-                    (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'external service' : 'внешнем сервисе'));
-            var sourceArrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            sourceArrow.setAttribute('viewBox', '0 0 24 24');
-            sourceArrow.setAttribute('width', '17');
-            sourceArrow.setAttribute('height', '17');
-            sourceArrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
-            sourceLink.appendChild(sourceArrow);
+            var label = isYouTubeChannel || isYouTubeVideo
+                ? 'YouTube'
+                : (sourceInfo ? sourceInfo.name : (fxLanguage === 'en' ? 'External source' : 'Внешний источник'));
+            var sourceLink = createCollectionReleasePlatformLink(
+                entry.url,
+                sourceInfo ? sourceInfo.id : '',
+                label
+            );
             sourceLink.onclick = function(e) { e.stopPropagation(); };
             linksContainer.appendChild(sourceLink);
         });
     } else {
         var query = encodeURIComponent((item.artist ? item.artist + ' ' : '') + qTitle);
-        var isAppleUrl = u.indexOf('://apple.com') !== -1;
+        var isAppleUrl = /music\.apple\.com|itunes\.apple\.com/i.test(u);
         var isSpotifyUrl = u.indexOf('spotify.com') !== -1 || u.indexOf('spotify.link') !== -1;
         var isDeezerUrl = u.indexOf('deezer.com') !== -1;
         var isMbUrl = u.indexOf('musicbrainz.org') !== -1;
@@ -8579,41 +8635,37 @@ function openReleaseDetails(id) {
 
         var mainBtn = {
             name: 'Apple Music',
-            icon: '🍎',
-            url: isAppleUrl ? u : (atob('aHR0cHM6Ly9tdXNpYy5hcHBsZS5jb20vcnUvc2VhcmNoP3Rlcm09') + query),
-            color: '#FA243C'
+            platform: 'apple',
+            url: isAppleUrl ? u : (atob('aHR0cHM6Ly9tdXNpYy5hcHBsZS5jb20vcnUvc2VhcmNoP3Rlcm09') + query)
         };
         if (isSpotifyUrl) {
-            mainBtn = { name: 'Spotify', icon: '●', url: u, color: '#1DB954' };
+            mainBtn = { name: 'Spotify', platform: 'spotify', url: u };
         } else if (isDeezerUrl) {
-            mainBtn = { name: 'Deezer', icon: '🎧', url: u, color: '#A238FF' };
+            mainBtn = { name: 'Deezer', platform: 'deezer', url: u };
         } else if (isMbUrl) {
-            mainBtn = { name: 'MusicBrainz', icon: '🎼', url: u, color: '#BA478F' };
+            mainBtn = { name: 'MusicBrainz', platform: 'other', url: u };
         } else if (isSoundCloudUrl) {
-            mainBtn = { name: 'SoundCloud', icon: 'SC', url: u, color: '#ff5500' };
+            mainBtn = { name: 'SoundCloud', platform: 'soundcloud', url: u };
         }
 
         var services = [
             mainBtn,
-            { name: 'VK Музыка', icon: '🎵', url: atob('aHR0cHM6Ly92ay5jb20vYXVkaW8/cT0=') + query, color: '#0077FF' },
-            { name: 'Яндекс', icon: '🔔', url: atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + query, color: '#FFCC00' },
-            { name: 'YouTube', icon: '▶', url: atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + query, color: '#FF0000' },
-            { name: 'Spotify', icon: '●', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query), color: '#1DB954' },
-            { name: 'SoundCloud', icon: 'SC', url: isSoundCloudUrl ? u : ('https://soundcloud.com/search?q=' + query), color: '#ff5500' }
+            { name: 'VK Музыка', platform: 'vk', url: atob('aHR0cHM6Ly92ay5jb20vYXVkaW8/cT0=') + query },
+            { name: 'Яндекс Музыка', platform: 'yandex', url: atob('aHR0cHM6Ly9tdXNpYy55YW5kZXgucnUvc2VhcmNoP3RleHQ9') + query },
+            { name: 'YouTube Music', platform: 'youtube', url: atob('aHR0cHM6Ly9tdXNpYy55b3V0dWJlLmNvbS9zZWFyY2g/cT0=') + query },
+            { name: 'Spotify', platform: 'spotify', url: isSpotifyUrl ? u : (atob('aHR0cHM6Ly9vcGVuLnNwb3RpZnkuY29tL3NlYXJjaC8=') + query) },
+            { name: 'SoundCloud', platform: 'soundcloud', url: isSoundCloudUrl ? u : ('https://soundcloud.com/search?q=' + query) }
         ];
 
-        services.forEach(function(s) {
-            if (!s.url) return;
-            var a = document.createElement('a');
-            a.href = s.url;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.style.cssText = 'display:flex; align-items:center; gap:6px; background: var(--bg-card); padding: 8px 12px; border-radius: 8px; text-decoration: none; color: var(--text-main); font-size: 12px; font-weight: bold; border: 1px solid var(--border); transition: 0.2s;';
-            a.onmouseover = function() { a.style.borderColor = s.color; };
-            a.onmouseout = function() { a.style.borderColor = 'var(--border)'; };
-            a.innerHTML = '<span>' + s.icon + '</span> ' + s.name;
-            a.onclick = function(e) { e.stopPropagation(); };
-            linksContainer.appendChild(a);
+        services.forEach(function(service) {
+            if (!service.url) return;
+            var link = createCollectionReleasePlatformLink(
+                service.url,
+                service.platform,
+                service.name
+            );
+            link.onclick = function(e) { e.stopPropagation(); };
+            linksContainer.appendChild(link);
         });
     }
     var actBtn = document.getElementById('rel-action-btn');
