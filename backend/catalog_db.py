@@ -19,8 +19,9 @@ PROVIDER_ENRICHMENT_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema
 BACKFILL_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v6.sql"
 ARTIST_METADATA_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v7.sql"
 FEATURED_YOUTUBE_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v8.sql"
+RECOMMENDED_YOUTUBE_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v9.sql"
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "catalog.db"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 MIGRATIONS = (
     (1, "catalog-core-v1", SCHEMA_PATH),
@@ -31,6 +32,7 @@ MIGRATIONS = (
     (6, "catalog-automatic-library-backfill-v6", BACKFILL_MIGRATION_PATH),
     (7, "catalog-provider-verified-artist-metadata-v7", ARTIST_METADATA_MIGRATION_PATH),
     (8, "catalog-featured-youtube-mix-channels-v8", FEATURED_YOUTUBE_MIGRATION_PATH),
+    (9, "catalog-youtube-fx-recommendations-v9", RECOMMENDED_YOUTUBE_MIGRATION_PATH),
 )
 
 

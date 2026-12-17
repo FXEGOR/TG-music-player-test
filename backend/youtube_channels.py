@@ -141,3 +141,32 @@ def playlist_items_to_videos(payload: Any, *, fallback_channel: Optional[Dict[st
             "video_url": f"https://www.youtube.com/watch?v={video_id}",
         })
     return videos
+
+
+
+def youtube_video_resource_to_item(resource: Any) -> Optional[Dict[str, Any]]:
+    """Convert a YouTube videos.list resource to a safe public video card."""
+    if not isinstance(resource, dict):
+        return None
+    video_id = str(resource.get("id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        return None
+    snippet = resource.get("snippet") or {}
+    thumbnails = snippet.get("thumbnails") or {}
+    thumbnail = ""
+    for key in ("maxres", "high", "standard", "medium", "default"):
+        item = thumbnails.get(key) or {}
+        candidate = str(item.get("url") or "").strip()
+        if candidate.startswith("https://"):
+            thumbnail = candidate[:2000]
+            break
+    return {
+        "video_id": video_id,
+        "title": str(snippet.get("title") or "YouTube video")[:300],
+        "description": str(snippet.get("description") or "")[:500],
+        "thumbnail_url": thumbnail,
+        "published_at": str(snippet.get("publishedAt") or "")[:40],
+        "channel_id": str(snippet.get("channelId") or ""),
+        "channel_title": str(snippet.get("channelTitle") or "")[:200],
+        "video_url": "https://www.youtube.com/watch?v=" + video_id,
+    }

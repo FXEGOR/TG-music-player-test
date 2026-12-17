@@ -4,6 +4,7 @@ from backend.youtube_channels import (
     channel_resource_to_collection_item,
     parse_youtube_channel_reference,
     playlist_items_to_videos,
+    youtube_video_resource_to_item,
 )
 
 
@@ -80,6 +81,25 @@ class YouTubeChannelPayloadTests(unittest.TestCase):
     def test_rejects_missing_or_malformed_video_ids(self):
         result = playlist_items_to_videos({"items": [{"snippet": {"title": "No video"}}]})
         self.assertEqual(result, [])
+
+
+    def test_video_resource_payload_is_normalized(self):
+        result = youtube_video_resource_to_item({
+            "id": "abcdefghijk",
+            "snippet": {
+                "title": "FX mix",
+                "channelId": "UC" + "c" * 22,
+                "channelTitle": "Mix channel",
+                "publishedAt": "2026-12-17T10:00:00Z",
+                "thumbnails": {"high": {"url": "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg"}},
+            },
+        })
+        self.assertEqual(result["video_id"], "abcdefghijk")
+        self.assertEqual(result["channel_title"], "Mix channel")
+        self.assertEqual(result["video_url"], "https://www.youtube.com/watch?v=abcdefghijk")
+
+    def test_video_resource_rejects_malformed_id(self):
+        self.assertIsNone(youtube_video_resource_to_item({"id": "bad"}))
 
 
 if __name__ == "__main__":

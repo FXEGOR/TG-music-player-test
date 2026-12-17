@@ -59,6 +59,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_youtube_channels.py' -v
       - name: Test curated YouTube music-mix channels
         run: python -m unittest discover -s tests -p 'test_youtube_featured_channels.py' -v
+      - name: Test FX YouTube video recommendations
+        run: python -m unittest discover -s tests -p 'test_youtube_recommended_videos.py' -v
       - name: Test provider metadata matching
         run: python -m unittest discover -s tests -p 'test_catalog_metadata_providers.py' -v
       - name: Test provider metadata queue
