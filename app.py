@@ -1330,7 +1330,7 @@ def _youtube_channel_upload_page(
     cached = _youtube_cache_get(cache_key)
     if cached is not None:
         return cached
-    if not _consume_youtube_user_rate_limit(rate_limit_scope):
+    if rate_limit_scope and not _consume_youtube_user_rate_limit(rate_limit_scope):
         raise YouTubeApiError("YOUTUBE_USER_RATE_LIMIT", 429)
     uploads_id = str(channel.get("uploads_playlist_id") or "")
     if not uploads_id:
@@ -1379,6 +1379,7 @@ def get_featured_youtube_channel(channel_id: str):
             }
 
         channel = _youtube_cache_get("youtube_channel:" + normalized)
+        channel_was_cached = bool(channel)
         if not channel:
             if not _consume_youtube_user_rate_limit("featured_detail"):
                 raise YouTubeApiError("YOUTUBE_USER_RATE_LIMIT", 429)
@@ -1390,7 +1391,7 @@ def get_featured_youtube_channel(channel_id: str):
             }), 404
 
         page = _youtube_channel_upload_page(
-            channel, "", rate_limit_scope="featured_detail"
+            channel, "", rate_limit_scope=("featured_detail" if channel_was_cached else "")
         )
         payload = _youtube_featured_channel_payload(record, channel)
         payload["is_featured"] = is_featured
