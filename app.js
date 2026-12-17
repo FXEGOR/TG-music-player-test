@@ -2006,14 +2006,6 @@ function renderHomeYouTubeChannelStrip() {
         strip.appendChild(button);
     });
 
-    var allButton = document.createElement('button');
-    allButton.type = 'button';
-    allButton.className = 'home-video-channel-circle home-video-channel-add';
-    allButton.innerHTML = '<span class="home-video-channel-avatar">＋</span><span class="home-video-channel-name"></span>';
-    allButton.querySelector('.home-video-channel-name').textContent =
-        fxLanguage === 'en' ? 'All channels' : 'Все каналы';
-    allButton.addEventListener('click', openHomeYouTubeChannels);
-    strip.appendChild(allButton);
 }
 
 function loadHomeYouTubeFeaturedChannels(forceRefresh) {
