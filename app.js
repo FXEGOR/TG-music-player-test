@@ -4478,6 +4478,7 @@ function fxCatalogRenderLinks(parent, links) {
         } else if (sourceInfo && sourceInfo.id !== 'other') {
             label = sourceInfo.name;
         }
+        if (!label && sourceInfo && sourceInfo.id === 'other') label = fxLanguage === 'en' ? 'External source' : 'Внешний источник';
         if (!label || /^MusicBrainz/i.test(label)) return;
 
         var anchor = document.createElement('a');
@@ -4965,6 +4966,16 @@ function fxCatalogArtistCountryName(code) {
     return fallback[value] || value;
 }
 
+function fxCatalogRussianYears(value) {
+    var number = Math.abs(Number(value) || 0);
+    var lastTwo = number % 100;
+    var last = number % 10;
+    if (lastTwo >= 11 && lastTwo <= 14) return 'лет';
+    if (last === 1) return 'год';
+    if (last >= 2 && last <= 4) return 'года';
+    return 'лет';
+}
+
 function fxCatalogArtistTimeline(artist) {
     var type = String(artist && artist.artist_type || '').toLowerCase();
     var startText = String(artist && artist.begin_date || '').trim();
@@ -4981,7 +4992,7 @@ function fxCatalogArtistTimeline(artist) {
             var ageAtDeath = Math.max(0, endYear - startYear);
             return fxLanguage === 'en'
                 ? 'Lived ' + startYear + '–' + endYear + (ageAtDeath ? ' · ' + ageAtDeath + ' years' : '')
-                : 'Жил: ' + startYear + '–' + endYear + (ageAtDeath ? ' · ' + ageAtDeath + ' лет' : '');
+                : 'Жил: ' + startYear + '–' + endYear + (ageAtDeath ? ' · ' + ageAtDeath + ' ' + fxCatalogRussianYears(ageAtDeath) : '');
         }
         var age = new Date().getFullYear() - startYear;
         if (start[2] && Number(start[2]) > 0) {
@@ -4992,7 +5003,7 @@ function fxCatalogArtistTimeline(artist) {
         }
         return fxLanguage === 'en'
             ? 'Born ' + startYear + (age >= 0 ? ' · ' + age + ' years old' : '')
-            : 'Родился: ' + startYear + (age >= 0 ? ' · ' + age + ' лет' : '');
+            : 'Родился: ' + startYear + (age >= 0 ? ' · ' + age + ' ' + fxCatalogRussianYears(age) : '');
     }
 
     if (startYear && endYear) {
@@ -5294,7 +5305,12 @@ function openFxCatalogEntity(type, publicId) {
     }).catch(function(error) {
         if (fxCatalogPage !== page) return;
         page.loading = false;
-        page.error = String(error && error.message ? error.message : error);
+        if (!page.data) {
+            page.error = String(error && error.message ? error.message : error);
+        } else {
+            // Keep the cached artist card visible if a background refresh fails.
+            console.warn('FX catalog card refresh failed:', error);
+        }
         renderFxCatalogEntityPage();
     });
 }
