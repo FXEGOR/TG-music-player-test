@@ -83,5 +83,43 @@ class YouTubeRecommendedVideosTests(unittest.TestCase):
             )
 
 
+class YouTubeRateLimitScopeTests(unittest.TestCase):
+    def test_all_youtube_rate_limit_scopes_are_declared(self):
+        import ast
+        from pathlib import Path
+
+        app_path = Path(__file__).resolve().parents[1] / "app.py"
+        tree = ast.parse(app_path.read_text(encoding="utf-8"))
+
+        declared = set()
+        referenced = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "_YOUTUBE_USER_RATE_LIMITS":
+                        if isinstance(node.value, ast.Dict):
+                            declared = {
+                                key.value for key in node.value.keys
+                                if isinstance(key, ast.Constant) and isinstance(key.value, str)
+                            }
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if node.func.id == "_consume_youtube_user_rate_limit" and node.args:
+                    scope = node.args[0]
+                    if isinstance(scope, ast.Constant) and isinstance(scope.value, str):
+                        referenced.add(scope.value)
+            if isinstance(node, ast.FunctionDef) and node.name == "_youtube_channel_upload_page":
+                arguments = node.args.args
+                defaults = node.args.defaults
+                offset = len(arguments) - len(defaults)
+                for index, argument in enumerate(arguments):
+                    if argument.arg == "rate_limit_scope" and index >= offset:
+                        default = defaults[index - offset]
+                        if isinstance(default, ast.Constant) and isinstance(default.value, str):
+                            referenced.add(default.value)
+
+        self.assertTrue(referenced)
+        self.assertEqual(referenced - declared, set())
+
+
 if __name__ == "__main__":
     unittest.main()

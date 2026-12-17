@@ -873,6 +873,12 @@ _YOUTUBE_USER_RATE_LIMITS = {
     "videos": (1, 60),
     "featured_channels": (20, 3600),
     "featured_detail": (30, 3600),
+    # These scopes are used by the FX recommendations endpoints and channel
+    # pagination. Keeping them explicit prevents valid requests from being
+    # rejected before the YouTube API is called.
+    "fx_recommendations": (30, 3600),
+    "fx_recommendations_admin": (20, 3600),
+    "featured_video_page": (30, 3600),
 }
 
 
