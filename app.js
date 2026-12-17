@@ -2303,6 +2303,7 @@ function openHomeYouTubeChannels() {
     fxYouTubeDirectory.videos = [];
     overlay.style.display = 'flex';
     renderYoutubeDirectoryList();
+    syncTelegramPlayerBackButton();
     loadHomeYouTubeFeaturedChannels(false);
 }
 
@@ -2311,12 +2312,15 @@ function closeYoutubeDirectory() {
     if (overlay) overlay.style.display = 'none';
     fxYouTubeDirectory.view = 'list';
     fxYouTubeDirectory.formMode = '';
+    fxYouTubeDirectory.pageRequestId += 1;
+    syncTelegramPlayerBackButton();
 }
 
 function youtubeDirectoryBack() {
     if (fxYouTubeDirectory.view === 'form') {
         fxYouTubeDirectory.view = fxYouTubeDirectory.formReturnView || 'list';
         renderYoutubeDirectory();
+        syncTelegramPlayerBackButton();
         return;
     }
     if (fxYouTubeDirectory.view === 'detail') {
@@ -2325,6 +2329,7 @@ function youtubeDirectoryBack() {
         fxYouTubeDirectory.item = null;
         fxYouTubeDirectory.videos = [];
         renderYoutubeDirectoryList();
+        syncTelegramPlayerBackButton();
         return;
     }
     closeYoutubeDirectory();
@@ -2654,6 +2659,7 @@ function openYoutubeDirectoryAddForm() {
     fxYouTubeDirectory.formReturnView = 'list';
     fxYouTubeDirectory.view = 'form';
     renderYoutubeDirectoryForm();
+    syncTelegramPlayerBackButton();
 }
 
 function openYoutubeDirectoryEditForm() {
@@ -2662,6 +2668,7 @@ function openYoutubeDirectoryEditForm() {
     fxYouTubeDirectory.formReturnView = 'detail';
     fxYouTubeDirectory.view = 'form';
     renderYoutubeDirectoryForm();
+    syncTelegramPlayerBackButton();
 }
 
 function renderYoutubeDirectoryForm() {
@@ -3565,6 +3572,8 @@ function switchTab(tab, options) {
 
     renderCurrentTab();
     applyLanguage(fxLanguage);
+    syncTelegramPlayerBackButton();
+    if (tab === 'home') loadHomeFxRecommendations(false);
 }
 
 function toggleSearch() {
@@ -3860,6 +3869,97 @@ function openCurrentTrackActions(event) {
 
 var fxTelegramPlayerBackButtonBound = false;
 
+function handleTelegramAppBack() {
+    var queue = document.getElementById('queue-modal');
+    if (queue && queue.classList.contains('open')) {
+        closeQueue();
+        return;
+    }
+
+    var youtubeOverlay = document.getElementById('youtube-directory-overlay');
+    if (youtubeOverlay && youtubeOverlay.style.display === 'flex') {
+        youtubeDirectoryBack();
+        return;
+    }
+
+    var imageViewer = document.getElementById('image-viewer');
+    if (imageViewer && imageViewer.classList.contains('open')) {
+        closeImageViewer();
+        return;
+    }
+
+    var actionSheet = document.getElementById('playlist-actions-sheet');
+    if (actionSheet) {
+        actionSheet.remove();
+        return;
+    }
+
+    var visibleModal = [
+        ['select-playlist-modal', closeSelectPlaylistModal],
+        ['playlist-modal', closePlaylistModal],
+        ['track-actions-modal', closeTrackActions],
+        ['confirm-modal', closeConfirmModal],
+        ['note-modal', closeNoteModal],
+        ['video-modal', closeVideoModal]
+    ];
+    for (var i = 0; i < visibleModal.length; i++) {
+        var modal = document.getElementById(visibleModal[i][0]);
+        if (modal && modal.style.display === 'flex') {
+            visibleModal[i][1]();
+            return;
+        }
+    }
+
+    var releaseModal = document.getElementById('release-modal');
+    if (releaseModal && releaseModal.classList.contains('open')) {
+        closeReleaseDetails();
+        return;
+    }
+
+    var player = document.getElementById('full-player');
+    if (player && player.classList.contains('open')) {
+        closeFull();
+        return;
+    }
+
+    var mediaBack = document.getElementById('media-back-header');
+    if (activeTab === 'media' && mediaBack && mediaBack.style.display !== 'none') {
+        backFromMediaSubpage();
+        return;
+    }
+
+    var accountSettings = document.getElementById('account-settings-view');
+    if (activeTab === 'account' && accountSettings && accountSettings.style.display !== 'none') {
+        toggleAccountSettings(false);
+        return;
+    }
+
+    var accountFriends = document.getElementById('account-friends-view');
+    var accountPublic = document.getElementById('account-public-view');
+    if (activeTab === 'account') {
+        if (accountFriends && accountFriends.style.display !== 'none') {
+            accountFriends.style.display = 'none';
+            renderProfile();
+            return;
+        }
+        if (accountPublic && accountPublic.style.display !== 'none') {
+            accountPublic.style.display = 'none';
+            renderProfile();
+            return;
+        }
+    }
+
+    var search = document.getElementById('search-wrap');
+    if (search && search.classList.contains('open')) {
+        toggleSearch();
+        return;
+    }
+
+    if (activeTab !== 'home') {
+        switchTab('home');
+    }
+}
+
 function syncTelegramPlayerBackButton() {
     var webApp = window.Telegram && Telegram.WebApp;
     var backButton = webApp && webApp.BackButton;
@@ -3867,23 +3967,52 @@ function syncTelegramPlayerBackButton() {
 
     if (!fxTelegramPlayerBackButtonBound && typeof backButton.onClick === 'function') {
         backButton.onClick(function() {
-            var queue = document.getElementById('queue-modal');
-            if (queue && queue.classList.contains('open')) {
-                closeQueue();
-                return;
-            }
-            var player = document.getElementById('full-player');
-            if (player && player.classList.contains('open')) closeFull();
+            handleTelegramAppBack();
+            syncTelegramPlayerBackButton();
         });
         fxTelegramPlayerBackButtonBound = true;
     }
 
-    var player = document.getElementById('full-player');
-    var playerOpen = !!(player && player.classList.contains('open'));
     var platform = String(webApp.platform || '').toLowerCase();
     var isPhone = platform === 'android' || platform === 'ios' ||
         !!(window.matchMedia && window.matchMedia('(max-width: 600px)').matches);
-    if (playerOpen && isPhone) backButton.show();
+    if (!isPhone) {
+        backButton.hide();
+        return;
+    }
+
+    var queue = document.getElementById('queue-modal');
+    var youtubeOverlay = document.getElementById('youtube-directory-overlay');
+    var imageViewer = document.getElementById('image-viewer');
+    var player = document.getElementById('full-player');
+    var releaseModal = document.getElementById('release-modal');
+    var mediaBack = document.getElementById('media-back-header');
+    var accountSettings = document.getElementById('account-settings-view');
+    var hasVisibleModal = Array.prototype.some.call(
+        document.querySelectorAll('.modal'),
+        function(modal) { return modal.style.display === 'flex'; }
+    );
+    var hasAccountSubpage = activeTab === 'account' && (
+        (accountSettings && accountSettings.style.display !== 'none') ||
+        (document.getElementById('account-friends-view') &&
+            document.getElementById('account-friends-view').style.display !== 'none') ||
+        (document.getElementById('account-public-view') &&
+            document.getElementById('account-public-view').style.display !== 'none')
+    );
+    var canGoBack = !!(
+        (queue && queue.classList.contains('open')) ||
+        (youtubeOverlay && youtubeOverlay.style.display === 'flex') ||
+        (imageViewer && imageViewer.classList.contains('open')) ||
+        hasVisibleModal ||
+        (player && player.classList.contains('open')) ||
+        (releaseModal && releaseModal.classList.contains('open')) ||
+        (mediaBack && activeTab === 'media' && mediaBack.style.display !== 'none') ||
+        hasAccountSubpage ||
+        (document.getElementById('search-wrap') &&
+            document.getElementById('search-wrap').classList.contains('open')) ||
+        activeTab !== 'home'
+    );
+    if (canGoBack) backButton.show();
     else backButton.hide();
 }
 
@@ -6446,6 +6575,7 @@ function selectMediaSection(id, name) {
         document.getElementById('media-back-header').style.display = 'none';
         document.getElementById('media-sub-title').innerText = name;
     }
+    syncTelegramPlayerBackButton();
     
     if (id === 'recent') {
         if (recentTracks.length === 0) {
@@ -9131,6 +9261,7 @@ function refreshCatalogAdminAccess() {
         fxIsCatalogAdmin = !!(result && result.status === 'ok' && result.is_admin === true);
         var youtubeOverlay = document.getElementById('youtube-directory-overlay');
         if (youtubeOverlay && youtubeOverlay.style.display === 'flex') renderYoutubeDirectory();
+        if (typeof renderHomeFxRecommendations === 'function') renderHomeFxRecommendations();
         if (entry) entry.style.display = fxIsCatalogAdmin ? '' : 'none';
         if (!fxIsCatalogAdmin) {
             resetFxCatalogMediaSearch();
@@ -9143,6 +9274,7 @@ function refreshCatalogAdminAccess() {
         }
     }).catch(function() {
         fxIsCatalogAdmin = false;
+        if (typeof renderHomeFxRecommendations === 'function') renderHomeFxRecommendations();
         if (entry) entry.style.display = 'none';
         resetFxCatalogMediaSearch();
     });
@@ -11314,6 +11446,7 @@ function openPlaylistDetails(id) {
         box.appendChild(row);
     });
     applyLanguage(fxLanguage);
+    syncTelegramPlayerBackButton();
 }
 
 // Функция, которая открывается по клику на три точки внутри плейлиста
