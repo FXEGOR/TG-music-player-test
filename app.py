@@ -1242,7 +1242,7 @@ def list_featured_youtube_channels():
         # One channels.list request can refresh up to 50 channel records. The API
         # response is placed only in the existing short-lived (15-minute) cache.
         if missing_ids and _consume_youtube_user_rate_limit("featured_channels"):
-            for offset in range(0, min(len(missing_ids), 50), 50):
+            for offset in range(0, min(len(missing_ids), 200), 50):
                 batch = missing_ids[offset:offset + 50]
                 result = _youtube_api_get(
                     "channels",
@@ -1483,8 +1483,6 @@ def update_featured_youtube_channel(channel_id: str):
                 now=utc_now(),
             )
             catalog_conn.commit()
-        if not item:
-            return jsonify({"status": "error", "message": "Канал не найден"}), 404
         if not item:
             return jsonify({"status": "error", "message": "Канал не найден"}), 404
         channel = _youtube_cache_get("youtube_channel:" + normalized)
