@@ -9081,7 +9081,10 @@ function removeTrackFromLibraryLocal(track) {
 
     tgMediaTracks = (tgMediaTracks || []).filter(function(item) { return trackIdentity(item) !== key; });
     savedTracks = savedTracks.filter(function(item) { return trackIdentity(item) !== key; });
-    if (savedTracks.length !== savedBefore) saveCloudTracks();
+    if (savedTracks.length !== savedBefore) {
+        saveCloudTracks();
+        scheduleServerBackup();
+    }
     if (Array.isArray(myMusic)) myMusic = myMusic.filter(function(item) { return trackIdentity(item) !== key; });
     if (typeof localSessionTracks !== 'undefined' && Array.isArray(localSessionTracks)) {
         localSessionTracks = localSessionTracks.filter(function(item) { return trackIdentity(item) !== key; });
