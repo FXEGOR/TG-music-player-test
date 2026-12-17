@@ -2571,7 +2571,7 @@ function renderYoutubeDirectoryDetail() {
     });
     buttons.appendChild(channelLink);
 
-    if (fxIsCatalogAdmin) {
+    if (fxIsCatalogAdmin && item.is_featured !== false) {
         var edit = document.createElement('button');
         edit.type = 'button';
         edit.textContent = fxLanguage === 'en' ? 'Edit FX description' : 'Редактировать описание';
