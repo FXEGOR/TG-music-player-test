@@ -1508,21 +1508,37 @@ function renderHomeFollowedArtists(items) {
                 return;
             }
             internetArtworkRequested = true;
+            showDefaultArtistImage();
             var searchName = String((publicArtist && publicArtist.name) || item.title || '').trim();
-            fxLookupHomeArtistArtwork(searchName).then(function(url) {
-                if (!url) {
+
+            function loadInternetArtistArtwork() {
+                fxLookupHomeArtistArtwork(searchName).then(function(url) {
+                    if (!url) {
+                        showDefaultArtistImage();
+                        return;
+                    }
+                    addImageCandidate(url);
+                    if (imageCandidateIndex < imageCandidates.length) {
+                        tryNextArtistImage();
+                    } else {
+                        showDefaultArtistImage();
+                    }
+                }).catch(function() {
                     showDefaultArtistImage();
-                    return;
-                }
-                addImageCandidate(url);
-                if (imageCandidateIndex < imageCandidates.length) {
-                    tryNextArtistImage();
-                } else {
-                    showDefaultArtistImage();
-                }
-            }).catch(function() {
-                showDefaultArtistImage();
-            });
+                });
+            }
+
+            // Only request remote artwork when this card is near the visible area.
+            if (typeof IntersectionObserver === 'function') {
+                var artworkObserver = new IntersectionObserver(function(entries) {
+                    if (!entries.some(function(entry) { return entry.isIntersecting; })) return;
+                    artworkObserver.disconnect();
+                    loadInternetArtistArtwork();
+                }, { rootMargin: '140px' });
+                artworkObserver.observe(image);
+            } else {
+                loadInternetArtistArtwork();
+            }
         }
 
         image.onerror = function() {
