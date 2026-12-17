@@ -1485,7 +1485,13 @@ def update_featured_youtube_channel(channel_id: str):
             catalog_conn.commit()
         if not item:
             return jsonify({"status": "error", "message": "Канал не найден"}), 404
-        response = jsonify({"status": "ok", "item": item})
+        if not item:
+            return jsonify({"status": "error", "message": "Канал не найден"}), 404
+        channel = _youtube_cache_get("youtube_channel:" + normalized)
+        response = jsonify({
+            "status": "ok",
+            "item": _youtube_featured_channel_payload(item, channel),
+        })
         response.headers["Cache-Control"] = "private, no-store"
         return response
     except (TypeError, ValueError, OverflowError) as exc:
