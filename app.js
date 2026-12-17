@@ -8627,7 +8627,7 @@ function openReleaseDetails(id) {
         });
     } else {
         var query = encodeURIComponent((item.artist ? item.artist + ' ' : '') + qTitle);
-        var isAppleUrl = /music\\.apple\\.com|itunes\\.apple\\.com/i.test(u);
+        var isAppleUrl = /music\.apple\.com|itunes\.apple\.com/i.test(u);
         var isSpotifyUrl = u.indexOf('spotify.com') !== -1 || u.indexOf('spotify.link') !== -1;
         var isDeezerUrl = u.indexOf('deezer.com') !== -1;
         var isMbUrl = u.indexOf('musicbrainz.org') !== -1;
