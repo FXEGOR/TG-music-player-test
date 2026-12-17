@@ -2048,6 +2048,11 @@ function loadHomeYouTubeFeaturedChannels(forceRefresh) {
     }).catch(function(error) {
         fxHomeYouTubeFeatured.error = String(error && (error.code || error.message) || error);
         renderHomeYouTubeChannelStrip();
+        var directoryOverlay = document.getElementById('youtube-directory-overlay');
+        if (directoryOverlay && directoryOverlay.style.display === 'flex' &&
+            fxYouTubeDirectory.view === 'list') {
+            renderYoutubeDirectoryList();
+        }
     }).finally(function() {
         fxHomeYouTubeFeatured.loading = false;
     });
@@ -2123,6 +2128,20 @@ function renderYoutubeDirectoryList() {
         content.appendChild(loading);
         return;
     }
+    if (fxHomeYouTubeFeatured.error && !items.length) {
+        var failed = document.createElement('div');
+        failed.className = 'youtube-directory-empty';
+        failed.textContent = fxLanguage === 'en'
+            ? 'Could not load the mix channel directory. Try again.'
+            : 'Не удалось загрузить список микс-каналов. Попробуй обновить.';
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'youtube-directory-add';
+        retry.textContent = fxLanguage === 'en' ? 'Try again' : 'Повторить';
+        retry.addEventListener('click', function() { loadHomeYouTubeFeaturedChannels(true); });
+        content.append(failed, retry);
+        return;
+    }
     if (!items.length) {
         var empty = document.createElement('div');
         empty.className = 'youtube-directory-empty';
@@ -2193,6 +2212,7 @@ function openYoutubeDirectoryDetail(channelId) {
         return fxYoutubeChannelId(item) === id;
     }) || null;
     fxYouTubeDirectory.videos = [];
+    fxYouTubeDirectory.error = '';
     fxYouTubeDirectory.loading = true;
     var requestId = ++fxYouTubeDirectory.requestId;
     renderYoutubeDirectoryDetail();
