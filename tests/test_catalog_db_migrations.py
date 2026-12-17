@@ -46,12 +46,14 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
             backups_v5 = list(Path(folder).glob("catalog-test.before_migration_v5_*.db"))
             backups_v6 = list(Path(folder).glob("catalog-test.before_migration_v6_*.db"))
             backups_v7 = list(Path(folder).glob("catalog-test.before_migration_v7_*.db"))
+            backups_v8 = list(Path(folder).glob("catalog-test.before_migration_v8_*.db"))
             self.assertEqual(len(backups_v2), 1)
             self.assertEqual(len(backups_v3), 1)
             self.assertEqual(len(backups_v4), 1)
             self.assertEqual(len(backups_v5), 1)
             self.assertEqual(len(backups_v6), 1)
             self.assertEqual(len(backups_v7), 1)
+            self.assertEqual(len(backups_v8), 1)
 
             with connect_catalog_db(db_path) as migrated:
                 versions = [
@@ -59,7 +61,10 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
                         "SELECT version FROM catalog_schema_migrations ORDER BY version"
                     )
                 ]
-                self.assertEqual(versions, [1, 2, 3, 4, 5, 6, 7])
+                self.assertEqual(versions, [1, 2, 3, 4, 5, 6, 7, 8])
+                self.assertIsNotNone(migrated.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='youtube_featured_channels'"
+                ).fetchone())
                 self.assertIsNotNone(migrated.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_index_jobs'"
                 ).fetchone())
@@ -144,7 +149,7 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
                 self.assertEqual(queued["attempts"], 0)
 
     def test_migration_registry_has_immutable_sequential_versions(self):
-        self.assertEqual([item[0] for item in MIGRATIONS], [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual([item[0] for item in MIGRATIONS], [1, 2, 3, 4, 5, 6, 7, 8])
         self.assertEqual(MIGRATIONS[0][1], "catalog-core-v1")
         self.assertEqual(MIGRATIONS[1][1], "catalog-public-visibility-v2")
         self.assertEqual(MIGRATIONS[2][1], "catalog-audio-indexer-v3")
@@ -152,6 +157,7 @@ class CatalogDatabaseMigrationTests(unittest.TestCase):
         self.assertEqual(MIGRATIONS[4][1], "catalog-provider-metadata-enrichment-v5")
         self.assertEqual(MIGRATIONS[5][1], "catalog-automatic-library-backfill-v6")
         self.assertEqual(MIGRATIONS[6][1], "catalog-provider-verified-artist-metadata-v7")
+        self.assertEqual(MIGRATIONS[7][1], "catalog-featured-youtube-mix-channels-v8")
 
 
 if __name__ == "__main__":
