@@ -499,10 +499,24 @@ function trackIdentity(track) {
         if (Number.isFinite(archiveSourceId) && archiveSourceId > 0) {
             return 'fx_shared:archive:' + String(archiveSourceId);
         }
+
+        // Older saved entries may need to retain their pre-storage identity.
+        var persistedSharedIdentity = String(track.sharedSourceIdentity || '').trim();
+        if (persistedSharedIdentity) return persistedSharedIdentity;
+
         var catalogSourceId = track.catalogTrackId || track.sharedPublicId || track.id;
-        if (catalogSourceId !== undefined && catalogSourceId !== null && String(catalogSourceId)) {
-            return 'fx_shared:catalog:' + String(catalogSourceId);
+        var normalizedCatalogSourceId = String(catalogSourceId == null ? '' : catalogSourceId).trim();
+        if (normalizedCatalogSourceId) {
+            return 'fx_shared:catalog:' + normalizedCatalogSourceId;
         }
+
+        // Never let an empty ID collapse every shared track into one record.
+        // Metadata is only a fallback for older feed payloads without IDs.
+        var titleKey = String(track.title || '').trim().toLowerCase();
+        var artistKey = String(track.artist || '').trim().toLowerCase();
+        return titleKey || artistKey
+            ? 'fx_shared:meta:' + titleKey + '|' + artistKey
+            : '';
     }
     if (track.type === 'fx_incoming' || track.type === 'tg_audio') {
         var telegramMediaId = track.incomingMediaId != null
@@ -511,7 +525,9 @@ function trackIdentity(track) {
             return 'telegram-audio:id:' + String(telegramMediaId);
         }
     }
-    if (track.id !== undefined && track.id !== null) return String(track.type || 'track') + ':id:' + String(track.id);
+    if (track.id !== undefined && track.id !== null && String(track.id).trim()) {
+        return String(track.type || 'track') + ':id:' + String(track.id).trim();
+    }
     if (track.url) return 'url:' + String(track.url);
     return 'meta:' + String(track.title || '') + '|' + String(track.artist || '');
 }
@@ -3188,25 +3204,46 @@ function loadHomeReleases(forceRefresh) {
 
 
 function fxHomeMusicTrackFromItem(item) {
+    var rawId = String(item && item.id != null ? item.id : '').trim();
+    var sourceKind = String(item && item.source_kind || '').trim().toLowerCase();
     var archiveId = Number(item && item.archive_id) > 0 ? Number(item.archive_id) : null;
-    var publicId = String(item && item.public_id || '');
+
+    // Compatibility with the older discovery response, where archive rows
+    // expose their numeric DB ID as "id" and catalog rows use "catalog:<id>".
+    if (!archiveId && sourceKind === 'archive' && /^[1-9]\\d*$/.test(rawId)) {
+        archiveId = Number(rawId);
+    }
+
+    var publicId = String(item && item.public_id || '').trim();
+    if (!publicId && sourceKind === 'catalog' && rawId.indexOf('catalog:') === 0) {
+        publicId = rawId.slice('catalog:'.length);
+    }
+    if (!publicId && !archiveId && rawId) {
+        publicId = rawId.indexOf('catalog:') === 0 ? rawId.slice('catalog:'.length) : rawId;
+    }
+
+    var fallbackId = publicId || (archiveId ? 'archive:' + String(archiveId) : rawId);
+    var durationMs = Number(item && item.duration_ms);
+    var durationSeconds = Number(item && (item.duration_seconds || item.duration));
     return {
-        id: publicId,
+        id: fallbackId,
         type: 'fx_shared',
-        title: item.title || (fxLanguage === 'en' ? 'Untitled track' : 'Без названия'),
-        artist: item.artist_names || item.primary_artist_name || '',
-        duration: Number(item.duration_ms) > 0 ? Math.round(Number(item.duration_ms) / 1000) : null,
+        title: item && item.title || (fxLanguage === 'en' ? 'Untitled track' : 'Без названия'),
+        artist: item && (item.artist_names || item.primary_artist_name || item.artist) || '',
+        duration: durationMs > 0
+            ? Math.round(durationMs / 1000)
+            : (durationSeconds > 0 ? Math.round(durationSeconds) : null),
         pl: 'all',
         url: null,
-        cover: item.artwork_url || defaultCover,
-        cover_small: item.artwork_url || defaultCover,
-        cover_large: item.artwork_url || null,
+        cover: item && (item.artwork_url || item.cover_url) || defaultCover,
+        cover_small: item && (item.artwork_url || item.cover_url) || defaultCover,
+        cover_large: item && (item.artwork_url || item.cover_url) || null,
         catalogTrackId: archiveId ? '' : publicId,
         archiveDiscoveryId: archiveId,
-        catalogArtistPublicId: item.primary_artist_public_id || null,
-        catalogReleasePublicId: item.release_public_id || null,
-        releaseTitle: item.release_title || '',
-        sourceLabel: item.source_label || ''
+        catalogArtistPublicId: item && item.primary_artist_public_id || null,
+        catalogReleasePublicId: item && item.release_public_id || null,
+        releaseTitle: item && item.release_title || '',
+        sourceLabel: item && item.source_label || ''
     };
 }
 
@@ -5233,21 +5270,47 @@ function fxBuildGlobalSearchResults(query) {
 
 function isTrackInPersonalMedia(track) {
     if (!track) return false;
+    var identity = trackIdentity(track);
+    if (!identity) return false;
+
     var sameSource = (Array.isArray(tracks) ? tracks : []).some(function(item) {
-        return item && item.type !== 'note' && trackIdentity(item) === trackIdentity(track);
+        return item && item.type !== 'note' && trackIdentity(item) === identity;
     });
     if (sameSource) return true;
     // A metadata-only catalog card is considered saved when the queried item
     // is also that card. It must not block adding a real audio source later.
     if (track.type === 'fx_catalog' && track.catalogTrackId) {
-        // Any exact source already linked to this card counts as saved; for
-        // real incoming/audio tracks the metadata-only placeholder does not.
         return (Array.isArray(tracks) ? tracks : []).some(function(item) {
             return item && item.type !== 'note' &&
                 String(item.catalogTrackId || '') === String(track.catalogTrackId);
         });
     }
     return false;
+}
+
+function prepareFxSharedPersonalTrack(copy) {
+    if (!copy || copy.type !== 'fx_shared') return copy;
+
+    var archiveId = Number(copy.archiveDiscoveryId);
+    if (Number.isFinite(archiveId) && archiveId > 0) {
+        copy.id = 'saved:fx-shared:archive:' + String(archiveId);
+        return copy;
+    }
+
+    var publicId = String(copy.catalogTrackId || copy.sharedPublicId || copy.id || '').trim();
+    if (publicId) {
+        copy.sharedPublicId = publicId;
+        copy.id = 'saved:fx-shared:catalog:' + publicId;
+        copy.catalogTrackId = copy.catalogTrackId || publicId;
+        return copy;
+    }
+
+    // Keep a metadata-derived source key before assigning a private storage ID.
+    var sharedIdentity = trackIdentity(copy);
+    if (!sharedIdentity) return null;
+    copy.sharedSourceIdentity = sharedIdentity;
+    copy.id = 'saved:fx-shared:meta:' + encodeURIComponent(sharedIdentity);
+    return copy;
 }
 
 function addTrackToPersonalMedia(track) {
@@ -5262,17 +5325,8 @@ function addTrackToPersonalMedia(track) {
     // original public/archive source IDs remain in their dedicated fields
     // and are used to resolve playback URLs after the app is reopened.
     if (copy.type === 'fx_shared') {
-        var archiveId = Number(copy.archiveDiscoveryId);
-        if (Number.isFinite(archiveId) && archiveId > 0) {
-            copy.id = 'saved:fx-shared:archive:' + String(archiveId);
-        } else {
-            var publicId = String(copy.catalogTrackId || copy.sharedPublicId || copy.id || '');
-            if (publicId) {
-                copy.sharedPublicId = publicId;
-                copy.id = 'saved:fx-shared:catalog:' + publicId;
-                copy.catalogTrackId = copy.catalogTrackId || publicId;
-            }
-        }
+        copy = prepareFxSharedPersonalTrack(copy);
+        if (!copy) return false;
     }
 
     // Telegram stream URLs expire. Keep only the stable media ID and resolve a
