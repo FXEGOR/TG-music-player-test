@@ -651,6 +651,8 @@
         .playlist-cover-url { width:100%; max-width:320px; margin:6px auto 10px; }
     
         /* Curated YouTube music-mix directory */
+        .home-video-channel-caption { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; margin:0 1px 8px; color:var(--text-sub); font-size:10px; line-height:1.35; }
+        .home-video-channel-caption span:first-child { color:var(--text-main); font-weight:750; }
         .home-video-channel-strip { display:flex; align-items:flex-start; gap:13px; overflow-x:auto; padding:2px 1px 9px; margin:0 0 8px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
         .home-video-channel-strip::-webkit-scrollbar { display:none; }
         .home-video-channel-circle { flex:0 0 66px; width:66px; display:flex; flex-direction:column; align-items:center; gap:5px; border:0; padding:0; background:none; color:var(--text-main); cursor:pointer; }
@@ -762,7 +764,8 @@
                     <button type="button" class="home-video-all" onclick="openHomeYouTubeChannels()">Все каналы →</button>
                 </div>
             </div>
-            <div class="home-video-channel-strip" id="home-video-channel-strip" aria-label="Музыкальные микс-каналы"></div>
+            <div class="home-video-channel-caption"><span>Авторы музыкальных миксов</span><span>Добавляй каналы, чтобы видеть их новые видео</span></div>
+            <div class="home-video-channel-strip" id="home-video-channel-strip" aria-label="Авторы музыкальных миксов"></div>
             <div class="home-video-grid" id="home-video-list" aria-live="polite">
                 <div class="home-empty-state" style="grid-column:1/-1;">
                     <div class="home-empty-icon">▷</div>
