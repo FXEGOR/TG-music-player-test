@@ -143,6 +143,7 @@ var fxCatalogMediaSearch = { query: '', items: [], loading: false, loaded: false
 var fxPublicCatalogSearch = { query: '', items: [], loading: false, loaded: false, error: '', requestId: 0 };
 var fxCatalogPage = null;
 var fxCatalogPageStack = [];
+var fxCatalogEntityCache = Object.create(null);
 var fxCatalogReturnSection = null;
 var fxCatalogReturnTab = null;
 var fxHomeReleases = { items: [], loadedAt: 0, loading: false, error: '' };
@@ -1401,7 +1402,9 @@ function renderHomeFollowedArtists(items) {
         var image = document.createElement('img');
         image.loading = 'lazy';
         image.alt = '';
-        image.src = item.cover || (publicArtist && publicArtist.image_url) || defaultCover;
+        var savedCover = String(item.cover || '').trim();
+        var hasSavedCover = !!savedCover && savedCover !== defaultCover && savedCover.indexOf('data:image/svg+xml') !== 0;
+        image.src = (hasSavedCover ? savedCover : '') || (publicArtist && (publicArtist.image_url || publicArtist.fallback_image_url)) || defaultCover;
         image.onerror = function() { this.onerror = null; this.src = defaultCover; };
 
         var name = document.createElement('span');
@@ -1569,7 +1572,9 @@ function loadHomeFollowedArtists(forceRefresh) {
                     item.catalogArtistPublicId = match.public_id;
                     changed = true;
                 }
-                if (!item.cover && match.image_url) {
+                var savedCover = String(item.cover || '').trim();
+                var hasSavedCover = !!savedCover && savedCover !== defaultCover && savedCover.indexOf('data:image/svg+xml') !== 0;
+                if (!hasSavedCover && match.image_url) {
                     item.cover = match.image_url;
                     changed = true;
                 }
@@ -4441,34 +4446,77 @@ function fxCatalogRenderLinks(parent, links) {
     var valid = Array.isArray(links) ? links : [];
     if (!valid.length) return;
     var box = document.createElement('div');
-    box.className = 'fx-catalog-links';
+    box.className = 'fx-catalog-links fx-catalog-platform-grid';
+    var iconFiles = {
+        spotify: 'spotify.svg',
+        apple: 'applemusic.svg',
+        bandcamp: 'bandcamp.svg',
+        deezer: 'deezer.svg',
+        tidal: 'tidal.svg',
+        soundcloud: 'soundcloud.svg',
+        youtube: 'youtube.svg',
+        vk: 'vk.svg'
+    };
     valid.forEach(function(link) {
         var url = String(link && link.url || '').trim();
         if (!/^https:\/\/\S+$/i.test(url)) return;
         var provider = String(link.provider || '').trim();
+        if (/^MusicBrainz$/i.test(provider)) return;
+
         var label = provider;
         var internalRelation = provider.match(/^MusicBrainz\s*[·:]\s*(.+)$/i);
-
-        // A catalog database is an internal metadata source, not a destination
-        // users need to see. Keep only links that are useful as public platforms.
-        if (/^MusicBrainz$/i.test(provider)) return;
+        var sourceInfo = getCollectionSourceInfo(url);
         if (internalRelation) {
-            var relation = internalRelation[1].toLowerCase();
-            var publicSource = getCollectionSourceInfo(url);
-            if (publicSource) {
-                label = publicSource.name;
-            } else if (/official (homepage|website)|official site|homepage/.test(relation)) {
+            var relation = internalRelation[1].trim();
+            if (sourceInfo && sourceInfo.id !== 'other') {
+                label = sourceInfo.name;
+            } else if (/official (homepage|website)|official site|homepage/i.test(relation)) {
                 label = fxLanguage === 'en' ? 'Official website' : 'Официальный сайт';
             } else {
-                return;
+                label = relation.replace(/[_-]+/g, ' ').replace(/\b\w/g, function(ch) { return ch.toUpperCase(); });
             }
+        } else if (sourceInfo && sourceInfo.id !== 'other') {
+            label = sourceInfo.name;
         }
         if (!label || /^MusicBrainz/i.test(label)) return;
+
         var anchor = document.createElement('a');
+        anchor.className = 'fx-catalog-platform-link';
         anchor.href = url;
         anchor.target = '_blank';
         anchor.rel = 'noopener noreferrer';
-        anchor.textContent = label;
+        anchor.setAttribute('aria-label', (fxLanguage === 'en' ? 'Open ' : 'Открыть ') + label);
+
+        var iconName = sourceInfo && iconFiles[sourceInfo.id] ? sourceInfo.id : '';
+        if (iconName) {
+            var icon = document.createElement('img');
+            icon.className = 'fx-catalog-platform-icon';
+            icon.src = 'assets/platform-icons/' + iconFiles[iconName];
+            icon.alt = '';
+            icon.loading = 'lazy';
+            icon.decoding = 'async';
+            icon.onerror = function() { this.remove(); };
+            anchor.appendChild(icon);
+        } else {
+            var fallback = document.createElement('span');
+            fallback.className = 'fx-catalog-platform-fallback';
+            fallback.textContent = '↗';
+            fallback.setAttribute('aria-hidden', 'true');
+            anchor.appendChild(fallback);
+        }
+
+        var name = document.createElement('span');
+        name.className = 'fx-catalog-platform-name';
+        name.textContent = label;
+        anchor.appendChild(name);
+
+        var arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        arrow.setAttribute('viewBox', '0 0 24 24');
+        arrow.setAttribute('width', '14');
+        arrow.setAttribute('height', '14');
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
+        anchor.appendChild(arrow);
         box.appendChild(anchor);
     });
     if (box.childElementCount) parent.appendChild(box);
@@ -4878,6 +4926,86 @@ function fxRenderArtistCollectionAction(parent, artist) {
     parent.appendChild(wrap);
 }
 
+function fxCatalogArtistTypeLabel(type) {
+    var key = String(type || '').toLowerCase();
+    var labels = {
+        person: fxLanguage === 'en' ? 'Artist' : 'Исполнитель',
+        group: fxLanguage === 'en' ? 'Group' : 'Группа',
+        orchestra: fxLanguage === 'en' ? 'Orchestra' : 'Оркестр',
+        project: fxLanguage === 'en' ? 'Music project' : 'Музыкальный проект',
+        other: fxLanguage === 'en' ? 'Artist' : 'Исполнитель'
+    };
+    return labels[key] || (fxLanguage === 'en' ? 'Artist' : 'Исполнитель');
+}
+
+function fxCatalogArtistCountryName(code) {
+    var value = String(code || '').trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(value)) return '';
+    try {
+        if (typeof Intl !== 'undefined' && Intl.DisplayNames) {
+            var names = new Intl.DisplayNames([fxLanguage === 'en' ? 'en' : 'ru'], { type: 'region' });
+            var resolved = names.of(value);
+            if (resolved && resolved !== value) return resolved;
+        }
+    } catch (e) {}
+    var fallback = {
+        DE: 'Германия', US: 'США', GB: 'Великобритания', RU: 'Россия',
+        FR: 'Франция', JP: 'Япония', KR: 'Южная Корея', CA: 'Канада',
+        AU: 'Австралия', SE: 'Швеция', NO: 'Норвегия', FI: 'Финляндия',
+        PL: 'Польша', UA: 'Украина', IT: 'Италия', ES: 'Испания',
+        NL: 'Нидерланды', BR: 'Бразилия', MX: 'Мексика'
+    };
+    if (fxLanguage === 'en') {
+        var english = { DE: 'Germany', US: 'United States', GB: 'United Kingdom', RU: 'Russia',
+            FR: 'France', JP: 'Japan', KR: 'South Korea', CA: 'Canada', AU: 'Australia',
+            SE: 'Sweden', NO: 'Norway', FI: 'Finland', PL: 'Poland', UA: 'Ukraine',
+            IT: 'Italy', ES: 'Spain', NL: 'Netherlands', BR: 'Brazil', MX: 'Mexico' };
+        return english[value] || value;
+    }
+    return fallback[value] || value;
+}
+
+function fxCatalogArtistTimeline(artist) {
+    var type = String(artist && artist.artist_type || '').toLowerCase();
+    var startText = String(artist && artist.begin_date || '').trim();
+    var endText = String(artist && artist.end_date || '').trim();
+    var start = startText.match(/^(\\d{4})(?:-(\\d{2})(?:-(\\d{2}))?)?/);
+    var end = endText.match(/^(\\d{4})(?:-(\\d{2})(?:-(\\d{2}))?)?/);
+    var startYear = start ? Number(start[1]) : 0;
+    var endYear = end ? Number(end[1]) : 0;
+    if (!startYear && !endYear) return '';
+
+    if (type === 'person') {
+        if (!startYear) return endYear ? (fxLanguage === 'en' ? 'Died ' + endYear : 'Умер в ' + endYear) : '';
+        if (endYear) {
+            var ageAtDeath = Math.max(0, endYear - startYear);
+            return fxLanguage === 'en'
+                ? 'Lived ' + startYear + '–' + endYear + (ageAtDeath ? ' · ' + ageAtDeath + ' years' : '')
+                : 'Жил: ' + startYear + '–' + endYear + (ageAtDeath ? ' · ' + ageAtDeath + ' лет' : '');
+        }
+        var age = new Date().getFullYear() - startYear;
+        if (start[2] && Number(start[2]) > 0) {
+            var month = Number(start[2]);
+            var day = Number(start[3]) > 0 ? Number(start[3]) : 1;
+            var birthday = new Date(new Date().getFullYear(), month - 1, day);
+            if (Date.now() < birthday.getTime()) age -= 1;
+        }
+        return fxLanguage === 'en'
+            ? 'Born ' + startYear + (age >= 0 ? ' · ' + age + ' years old' : '')
+            : 'Родился: ' + startYear + (age >= 0 ? ' · ' + age + ' лет' : '');
+    }
+
+    if (startYear && endYear) {
+        return fxLanguage === 'en'
+            ? 'Active ' + startYear + '–' + endYear
+            : 'Деятельность: ' + startYear + '–' + endYear;
+    }
+    if (startYear) {
+        return fxLanguage === 'en' ? 'Since ' + startYear : 'С ' + startYear + ' года';
+    }
+    return fxLanguage === 'en' ? 'Until ' + endYear : 'До ' + endYear + ' года';
+}
+
 function renderFxCatalogEntityPage() {
     var box = document.getElementById('media-list');
     if (!box || !fxCatalogPage) return;
@@ -4909,9 +5037,39 @@ function renderFxCatalogEntityPage() {
     var hero = document.createElement('div');
     hero.className = isArtistPage ? 'fx-catalog-hero fx-catalog-artist-hero' : 'fx-catalog-hero';
     var image = document.createElement('img');
-    image.src = data.image_url || data.artwork_url || defaultCover;
+    var primaryImageUrl = String(data.image_url || data.artwork_url || '').trim();
+    var fallbackImageUrl = String(data.fallback_image_url || '').trim();
+    var imageUrl = primaryImageUrl || fallbackImageUrl;
+    image.src = imageUrl || defaultCover;
     image.alt = data.name || data.title || 'FX Catalog';
-    image.onerror = function() { this.src = defaultCover; };
+    image.loading = 'eager';
+    image.decoding = 'async';
+    image.className = isArtistPage ? 'fx-catalog-artist-avatar' : '';
+    image.onerror = function() {
+        if (fallbackImageUrl && fallbackImageUrl !== this.src && fallbackImageUrl !== primaryImageUrl) {
+            this.src = fallbackImageUrl;
+            return;
+        }
+        this.onerror = null;
+        this.src = defaultCover;
+        this.classList.add('is-placeholder');
+    };
+    if (imageUrl) {
+        image.classList.add('is-zoomable');
+        image.setAttribute('role', 'button');
+        image.setAttribute('tabindex', '0');
+        image.setAttribute('aria-label', fxLanguage === 'en' ? 'Open artist image' : 'Открыть фотографию');
+        image.addEventListener('click', function(event) {
+            event.stopPropagation();
+            if (image.src && image.src !== defaultCover) openImageViewer(image.src);
+        });
+        image.addEventListener('keydown', function(event) {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                if (image.src && image.src !== defaultCover) openImageViewer(image.src);
+            }
+        });
+    }
 
     if (isArtistPage) {
         image.loading = 'eager';
@@ -4920,29 +5078,19 @@ function renderFxCatalogEntityPage() {
         var identity = document.createElement('div');
         identity.className = 'fx-catalog-artist-identity';
         identity.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-kind',
-            fxLanguage === 'en' ? 'ARTIST' : 'ИСПОЛНИТЕЛЬ'));
+            fxCatalogArtistTypeLabel(data.artist_type)));
         identity.appendChild(fxCatalogCreateText('h1', 'fx-catalog-artist-name',
             data.name || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель')));
 
-        var artistTypes = {
-            person: fxLanguage === 'en' ? 'Solo artist' : 'Сольный артист',
-            group: fxLanguage === 'en' ? 'Group' : 'Группа',
-            orchestra: fxLanguage === 'en' ? 'Orchestra' : 'Оркестр',
-            project: fxLanguage === 'en' ? 'Project' : 'Проект',
-            other: fxLanguage === 'en' ? 'Artist' : 'Исполнитель'
-        };
-        var artistType = String(data.artist_type || '').toLowerCase();
-        var dateRange = data.begin_date && data.end_date
-            ? data.begin_date + ' — ' + data.end_date
-            : data.begin_date || data.end_date || '';
         var artistMeta = [
-            artistTypes[artistType] || data.artist_type || '',
-            data.country_code || '',
-            dateRange
+            fxCatalogArtistCountryName(data.country_code),
+            fxCatalogArtistTimeline(data)
         ].filter(Boolean).join(' · ');
-        identity.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-subtitle', artistMeta));
+        if (artistMeta) {
+            identity.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-subtitle', artistMeta));
+        }
         if (data.disambiguation) {
-            identity.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-subtitle', data.disambiguation));
+            identity.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-disambiguation', data.disambiguation));
         }
     } else {
         hero.appendChild(image);
@@ -4958,7 +5106,34 @@ function renderFxCatalogEntityPage() {
             hero.appendChild(fxCatalogCreateText('div', 'fx-catalog-subtitle', data.disambiguation));
         }
     }
-    if (isArtistPage) hero.appendChild(identity);
+    if (isArtistPage) {
+        hero.appendChild(identity);
+        if (data.description) {
+            var summaryWrap = document.createElement('div');
+            summaryWrap.className = 'fx-catalog-artist-summary-wrap';
+            var summary = fxCatalogCreateText('div', 'fx-catalog-artist-summary is-collapsed', data.description);
+            summaryWrap.appendChild(summary);
+            if (String(data.description).length > 190) {
+                var more = document.createElement('button');
+                more.type = 'button';
+                more.className = 'fx-catalog-artist-summary-toggle';
+                more.textContent = fxLanguage === 'en' ? 'Read more' : 'Читать полностью';
+                more.setAttribute('aria-expanded', 'false');
+                more.addEventListener('click', function() {
+                    var expanded = summary.classList.toggle('is-expanded');
+                    summary.classList.toggle('is-collapsed', !expanded);
+                    more.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                    more.textContent = expanded
+                        ? (fxLanguage === 'en' ? 'Show less' : 'Свернуть')
+                        : (fxLanguage === 'en' ? 'Read more' : 'Читать полностью');
+                });
+                summaryWrap.appendChild(more);
+            } else {
+                summary.classList.remove('is-collapsed');
+            }
+            hero.appendChild(summaryWrap);
+        }
+    }
     page.appendChild(hero);
 
     if (isArtistPage) {
@@ -4966,13 +5141,8 @@ function renderFxCatalogEntityPage() {
         fxRenderArtistCollectionAction(page, data);
     }
 
-    if (data.description) {
-        if (isArtistPage) {
-            var about = fxCatalogSection(page, fxLanguage === 'en' ? 'About the artist' : 'Об исполнителе');
-            about.appendChild(fxCatalogCreateText('div', 'fx-catalog-artist-description', data.description));
-        } else {
-            page.appendChild(fxCatalogCreateText('div', 'fx-catalog-description', data.description));
-        }
+    if (data.description && !isArtistPage) {
+        page.appendChild(fxCatalogCreateText('div', 'fx-catalog-description', data.description));
     }
 
     if (isArtistPage && Array.isArray(data.genres) && data.genres.length) {
@@ -5088,15 +5258,26 @@ function openFxCatalogEntity(type, publicId) {
         fxCatalogReturnSection = currentPl;
         fxCatalogPageStack = [];
     }
-    fxCatalogPage = { type: type, id: String(publicId), loading: true, data: null, error: '' };
+    var cacheKey = String(type) + ':' + String(publicId);
+    var cached = fxCatalogEntityCache[cacheKey];
+    var cacheFresh = !!(cached && cached.data && Date.now() - cached.loadedAt < 5 * 60 * 1000);
+    fxCatalogPage = {
+        type: type,
+        id: String(publicId),
+        loading: !cached,
+        data: cached ? cached.data : null,
+        error: ''
+    };
     currentPl = 'catalog-entity';
     fxCatalogShowSubpageHeader('Каталог FX');
     renderFxCatalogEntityPage();
+    if (cacheFresh) return;
+
     var path = type === 'artist' ? '/api/catalog/artists/' : '/api/catalog/releases/';
     var page = fxCatalogPage;
     fetch(SYNC_URL.replace(/\/$/, '') + path + encodeURIComponent(publicId), {
         method: 'GET',
-        cache: 'no-store'
+        cache: 'default'
     }).then(function(response) {
         return response.json().catch(function() { return {}; }).then(function(result) {
             if (!response.ok || !result || result.status !== 'ok' || !result.item) {
@@ -5105,6 +5286,7 @@ function openFxCatalogEntity(type, publicId) {
             return result.item;
         });
     }).then(function(item) {
+        fxCatalogEntityCache[cacheKey] = { data: item, loadedAt: Date.now() };
         if (fxCatalogPage !== page) return;
         page.loading = false;
         page.data = item;
