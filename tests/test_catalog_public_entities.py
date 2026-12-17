@@ -157,6 +157,22 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.assertEqual([x["public_id"] for x in artist["tracks"]], ["track-public"])
         self.assertNotIn("PRIVATE_TELEGRAM_FILE_ID", repr(artist))
 
+    def test_artist_image_can_use_catalog_unknown_image_asset(self):
+        self.conn.execute("DELETE FROM artist_images WHERE artist_id=1")
+        self.conn.execute("INSERT INTO artist_images VALUES (1,2,1,0)")
+        artist = get_public_artist(self.conn, "artist-public")
+        self.assertEqual(artist["image_url"], "https://img.example/unknown.jpg")
+
+    def test_artist_falls_back_to_latest_published_release_artwork(self):
+        self.conn.execute("DELETE FROM artist_images WHERE artist_id=1")
+        self.conn.execute(
+            "INSERT INTO artwork_assets (id,source_url,rights_status) VALUES (3,'https://img.example/latest-release.jpg','licensed')"
+        )
+        self.conn.execute("INSERT INTO release_artworks VALUES (10,3,1,1)")
+        artist = get_public_artist(self.conn, "artist-public")
+        self.assertEqual(artist["image_url"], "https://img.example/latest-release.jpg")
+        self.assertEqual(artist["fallback_image_url"], "https://img.example/latest-release.jpg")
+
     def test_private_or_unknown_artist_is_not_public(self):
         self.assertIsNone(get_public_artist(self.conn, "artist-private"))
         self.assertIsNone(get_public_artist(self.conn, "missing"))
