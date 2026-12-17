@@ -177,25 +177,42 @@
         .fx-catalog-links { display:flex; flex-wrap:wrap; gap:7px; }
         .fx-catalog-links a { color:var(--accent); font-size:12px; text-decoration:none; padding:6px 9px; border:1px solid var(--border); border-radius:9px; }
 
-        .fx-catalog-artist-hero { display:flex; flex-direction:row; align-items:flex-end; gap:16px; padding:4px 0 20px; text-align:left; }
-        .fx-catalog-page .fx-catalog-artist-hero img { display:block; width:120px; height:120px; flex:0 0 120px; aspect-ratio:1/1; margin:0; border-radius:8px; object-fit:cover; background:var(--bg-card); box-shadow:0 4px 12px rgba(0,0,0,.5); }
-        .fx-catalog-artist-identity { flex:1; min-width:0; }
-        .fx-catalog-artist-kind { margin-bottom:4px; color:var(--text-sub); font-size:11px; letter-spacing:1px; text-transform:uppercase; }
-        .fx-catalog-artist-name { margin:0 0 6px; font-size:20px; line-height:1.2; overflow-wrap:anywhere; }
-        .fx-catalog-artist-subtitle { color:var(--text-sub); font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
-        .fx-catalog-artist-stats { display:flex; gap:10px; margin:0 0 20px; }
-        .fx-catalog-artist-stat { flex:1; min-width:0; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); text-align:center; }
-        .fx-catalog-artist-stat-label { margin-bottom:4px; color:var(--text-sub); font-size:10px; }
-        .fx-catalog-artist-stat-value { font-size:16px; font-weight:700; overflow-wrap:anywhere; }
-        .fx-catalog-artist-description { padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); color:var(--text-main); font-size:13px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
-        .fx-catalog-artist-page .fx-catalog-section h3 { margin-bottom:8px; color:var(--text-sub); font-size:12px; letter-spacing:.04em; text-transform:uppercase; }
-        .fx-catalog-artist-page .fx-catalog-links a { display:flex; flex:1 1 125px; align-items:center; justify-content:center; min-height:40px; padding:9px 12px; border-radius:10px; background:var(--bg-card); text-align:center; }
-        @media (max-width:360px) {
-            .fx-catalog-artist-hero { gap:12px; }
-            .fx-catalog-page .fx-catalog-artist-hero img { width:104px; height:104px; flex-basis:104px; }
-            .fx-catalog-artist-name { font-size:18px; }
-            .fx-catalog-artist-stat { padding:9px 6px; }
+        .fx-catalog-artist-page { padding:8px 0 32px; }
+        .fx-catalog-artist-hero { position:relative; isolation:isolate; display:grid; grid-template-columns:minmax(104px,136px) minmax(0,1fr); align-items:center; gap:18px; overflow:hidden; margin:4px 0 14px; padding:19px; border:1px solid var(--border); border-radius:21px; background:radial-gradient(ellipse at 9% 0%,rgba(128,160,255,.18),transparent 49%),radial-gradient(ellipse at 100% 100%,rgba(114,72,168,.16),transparent 46%),linear-gradient(145deg,var(--bg-card),var(--bg-body)); box-shadow:0 12px 28px rgba(0,0,0,.16); text-align:left; }
+        .fx-catalog-artist-hero::after { content:""; position:absolute; z-index:-1; right:-54px; top:-75px; width:205px; height:205px; border-radius:50%; background:radial-gradient(circle,rgba(72,155,177,.20),transparent 68%); filter:blur(12px); pointer-events:none; }
+        .fx-catalog-page .fx-catalog-artist-hero img { display:block; width:100%; max-width:136px; aspect-ratio:1/1; height:auto; flex:none; margin:0; border:1px solid rgba(255,255,255,.14); border-radius:18px; object-fit:cover; background:var(--bg-body); box-shadow:0 10px 24px rgba(0,0,0,.30); }
+        .fx-catalog-artist-identity { position:relative; z-index:1; flex:1; min-width:0; }
+        .fx-catalog-artist-kind { display:inline-flex; align-items:center; min-height:22px; box-sizing:border-box; margin:0 0 8px; padding:4px 8px; border:1px solid rgba(128,160,255,.24); border-radius:999px; background:rgba(128,160,255,.10); color:var(--accent); font-size:9px; font-weight:800; letter-spacing:.12em; line-height:1; text-transform:uppercase; }
+        .fx-catalog-artist-name { margin:0 0 8px; color:var(--text-main); font-size:25px; font-weight:800; letter-spacing:-.035em; line-height:1.08; overflow-wrap:anywhere; }
+        .fx-catalog-artist-subtitle { margin-top:4px; color:var(--text-sub); font-size:11px; line-height:1.45; overflow-wrap:anywhere; }
+        .fx-catalog-artist-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:0 0 17px; }
+        .fx-catalog-artist-stat { min-width:0; box-sizing:border-box; padding:13px 12px; border:1px solid var(--border); border-radius:14px; background:linear-gradient(145deg,var(--bg-card),rgba(127,127,127,.035)); text-align:left; box-shadow:0 5px 14px rgba(0,0,0,.07); }
+        .fx-catalog-artist-stat-label { margin-bottom:6px; color:var(--text-sub); font-size:9px; font-weight:750; letter-spacing:.10em; }
+        .fx-catalog-artist-stat-value { font-size:15px; font-weight:800; line-height:1.25; overflow-wrap:anywhere; }
+        .fx-catalog-artist-description { padding:15px; border:1px solid var(--border); border-radius:15px; background:var(--bg-card); color:var(--text-main); font-size:13px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+        .fx-catalog-artist-page .fx-catalog-section { margin:18px 0 22px; }
+        .fx-catalog-artist-page .fx-catalog-section h3 { margin:0 0 10px; color:var(--text-main); font-size:14px; font-weight:800; letter-spacing:-.01em; text-transform:none; }
+        .fx-catalog-artist-page .fx-catalog-pill { margin:2px 5px 5px 0; padding:7px 11px; border-color:rgba(128,160,255,.20); border-radius:999px; background:rgba(128,160,255,.08); color:var(--text-main); font-size:11px; }
+        .fx-catalog-artist-page .fx-catalog-links a { display:flex; flex:1 1 125px; align-items:center; justify-content:center; min-height:42px; box-sizing:border-box; padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); text-align:center; transition:border-color .15s ease,transform .15s ease; }
+        .fx-catalog-artist-page .fx-catalog-links a:active { transform:scale(.98); border-color:var(--accent); }
+        .fx-catalog-artist-page .fx-catalog-row { min-height:68px; margin-bottom:8px; border-radius:14px; }
+        .fx-catalog-artist-page .fx-catalog-row img { width:54px; height:54px; flex-basis:54px; border-radius:10px; }
+        .fx-catalog-artist-page .fx-catalog-collection-action-wrap { margin:0 0 18px; }
+        .fx-catalog-artist-page .fx-catalog-collection-action { min-height:48px; border-radius:14px; box-shadow:0 8px 18px rgba(0,0,0,.12); }
+        .fx-catalog-artist-page .fx-catalog-collection-action.added { box-shadow:none; }
+        @media (max-width:430px) {
+            .fx-catalog-artist-hero { grid-template-columns:104px minmax(0,1fr); gap:14px; padding:16px; }
+            .fx-catalog-page .fx-catalog-artist-hero img { max-width:104px; border-radius:15px; }
+            .fx-catalog-artist-name { font-size:21px; }
+            .fx-catalog-artist-stat { padding:11px 10px; }
             .fx-catalog-artist-stat-value { font-size:14px; }
+        }
+        @media (max-width:360px) {
+            .fx-catalog-artist-hero { grid-template-columns:88px minmax(0,1fr); gap:11px; padding:13px; }
+            .fx-catalog-page .fx-catalog-artist-hero img { max-width:88px; border-radius:13px; }
+            .fx-catalog-artist-name { font-size:19px; }
+            .fx-catalog-artist-stat { padding:10px 8px; }
+            .fx-catalog-artist-stat-value { font-size:13px; }
         }
         .fx-catalog-empty { padding:14px 10px; color:var(--text-sub); font-size:12px; text-align:center; border:1px dashed var(--border); border-radius:12px; }
         .fx-catalog-nav-action { background:none; border:0; padding:0; color:var(--accent); font-size:12px; text-align:left; cursor:pointer; }
