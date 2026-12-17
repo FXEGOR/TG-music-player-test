@@ -1369,6 +1369,75 @@ function getHomeCollectionArtists() {
     }).slice(0, 240);
 }
 
+var fxHomeArtistArtworkCache = Object.create(null);
+var fxHomeArtistArtworkSaveTimer = null;
+
+function fxNormalizeHomeArtistName(value) {
+    var name = String(value || '').trim().toLowerCase();
+    try {
+        name = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    } catch (e) {}
+    return name.replace(/&/g, 'and').replace(/[^a-z0-9а-яё]+/gi, '');
+}
+
+function fxLookupHomeArtistArtwork(artistName) {
+    var displayName = String(artistName || '').trim();
+    var key = fxNormalizeHomeArtistName(displayName);
+    if (!key || key.length < 2) return Promise.resolve('');
+
+    var cached = fxHomeArtistArtworkCache[key];
+    if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
+    var record = { expiresAt: Date.now() + 5 * 60 * 1000, promise: null };
+    record.promise = fetch(
+        'https://itunes.apple.com/search?term=' + encodeURIComponent(displayName) +
+        '&entity=musicArtist&limit=5&country=ru'
+    ).then(function(response) {
+        if (!response.ok) throw new Error('ITUNES_ARTIST_SEARCH_' + response.status);
+        return response.json();
+    }).then(function(data) {
+        var artist = (data.results || []).find(function(result) {
+            return result && result.artistId && fxNormalizeHomeArtistName(result.artistName) === key;
+        });
+        if (!artist) return '';
+
+        return fetch(
+            'https://itunes.apple.com/lookup?id=' + encodeURIComponent(artist.artistId) +
+            '&entity=album&limit=25&country=ru'
+        ).then(function(response) {
+            if (!response.ok) throw new Error('ITUNES_ARTIST_LOOKUP_' + response.status);
+            return response.json();
+        }).then(function(lookup) {
+            var album = (lookup.results || []).find(function(result) {
+                return result && result.wrapperType === 'collection' && result.artworkUrl100;
+            });
+            return album
+                ? String(album.artworkUrl100).replace(/100x100bb/g, '600x600bb')
+                : '';
+        });
+    }).then(function(url) {
+        record.expiresAt = Date.now() + (url ? 7 : 0.25) * 24 * 60 * 60 * 1000;
+        return url;
+    }).catch(function() {
+        record.expiresAt = Date.now() + 10 * 60 * 1000;
+        return '';
+    });
+    fxHomeArtistArtworkCache[key] = record;
+    return record.promise;
+}
+
+function fxSaveHomeArtistArtwork(item, imageUrl) {
+    var url = String(imageUrl || '').trim();
+    if (!item || url.toLowerCase().indexOf('https://') !== 0 || /\s/.test(url) || String(item.cover || '').trim() === url) return;
+    item.cover = url;
+    if (fxHomeArtistArtworkSaveTimer) return;
+    fxHomeArtistArtworkSaveTimer = setTimeout(function() {
+        fxHomeArtistArtworkSaveTimer = null;
+        saveCloudTracks();
+        scheduleServerBackup();
+    }, 350);
+}
+
 function renderHomeFollowedArtists(items) {
     var box = document.getElementById('home-followed-artist-list');
     if (!box) return;
@@ -1404,8 +1473,86 @@ function renderHomeFollowedArtists(items) {
         image.alt = '';
         var savedCover = String(item.cover || '').trim();
         var hasSavedCover = !!savedCover && savedCover !== defaultCover && savedCover.indexOf('data:image/svg+xml') !== 0;
-        image.src = (hasSavedCover ? savedCover : '') || (publicArtist && (publicArtist.image_url || publicArtist.fallback_image_url)) || defaultCover;
-        image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+        var imageCandidates = [];
+        function addImageCandidate(value) {
+            var url = String(value || '').trim();
+            if (url.toLowerCase().indexOf('https://') !== 0 || /\s/.test(url) || imageCandidates.indexOf(url) !== -1) return;
+            imageCandidates.push(url);
+        }
+        if (hasSavedCover) addImageCandidate(savedCover);
+        if (publicArtist) {
+            addImageCandidate(publicArtist.image_url);
+            addImageCandidate(publicArtist.fallback_image_url);
+        }
+        var imageCandidateIndex = 0;
+        var internetArtworkRequested = false;
+        var savedCoverFailed = false;
+        var showingDefaultImage = false;
+        var activeImageCandidate = '';
+
+        function showDefaultArtistImage() {
+            showingDefaultImage = true;
+            activeImageCandidate = '';
+            image.src = defaultCover;
+        }
+
+        function tryNextArtistImage() {
+            if (imageCandidateIndex < imageCandidates.length) {
+                showingDefaultImage = false;
+                activeImageCandidate = imageCandidates[imageCandidateIndex++];
+                image.src = activeImageCandidate;
+                return;
+            }
+            if (internetArtworkRequested) {
+                showDefaultArtistImage();
+                return;
+            }
+            internetArtworkRequested = true;
+            showDefaultArtistImage();
+            var searchName = String((publicArtist && publicArtist.name) || item.title || '').trim();
+
+            function loadInternetArtistArtwork() {
+                fxLookupHomeArtistArtwork(searchName).then(function(url) {
+                    if (!url) {
+                        showDefaultArtistImage();
+                        return;
+                    }
+                    addImageCandidate(url);
+                    if (imageCandidateIndex < imageCandidates.length) {
+                        tryNextArtistImage();
+                    } else {
+                        showDefaultArtistImage();
+                    }
+                }).catch(function() {
+                    showDefaultArtistImage();
+                });
+            }
+
+            // Only request remote artwork when this card is near the visible area.
+            if (typeof IntersectionObserver === 'function') {
+                var artworkObserver = new IntersectionObserver(function(entries) {
+                    if (!entries.some(function(entry) { return entry.isIntersecting; })) return;
+                    artworkObserver.disconnect();
+                    loadInternetArtistArtwork();
+                }, { rootMargin: '140px' });
+                artworkObserver.observe(image);
+            } else {
+                loadInternetArtistArtwork();
+            }
+        }
+
+        image.onerror = function() {
+            if (showingDefaultImage) return;
+            if (activeImageCandidate && activeImageCandidate === savedCover) savedCoverFailed = true;
+            tryNextArtistImage();
+        };
+        image.onload = function() {
+            if (!activeImageCandidate) return;
+            if (!hasSavedCover || savedCoverFailed) {
+                fxSaveHomeArtistArtwork(item, activeImageCandidate);
+            }
+        };
+        tryNextArtistImage();
 
         var name = document.createElement('span');
         name.className = 'home-artist-card-name';
