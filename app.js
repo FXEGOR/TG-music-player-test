@@ -3210,7 +3210,7 @@ function fxHomeMusicTrackFromItem(item) {
 
     // Compatibility with the older discovery response, where archive rows
     // expose their numeric DB ID as "id" and catalog rows use "catalog:<id>".
-    if (!archiveId && sourceKind === 'archive' && /^[1-9]\\d*$/.test(rawId)) {
+    if (!archiveId && sourceKind === 'archive' && /^[1-9]\d*$/.test(rawId)) {
         archiveId = Number(rawId);
     }
 
