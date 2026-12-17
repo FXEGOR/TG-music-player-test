@@ -43,7 +43,7 @@ class YouTubeRecommendedVideosTests(unittest.TestCase):
         ), video_id)
         self.assertIsNone(parse_youtube_video_reference("https://example.com/watch?v=" + video_id))
         self.assertIsNone(parse_youtube_video_reference("https://youtube.com/channel/UC" + "a" * 22))
-        self.assertIsNone(normalize_video_id("not-a-video"))
+        self.assertIsNone(normalize_video_id("not-a-video-x"))
 
     def test_create_list_and_delete_recommended_video(self):
         item = create_recommended_video(
