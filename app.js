@@ -2810,9 +2810,39 @@ function openCurrentTrackActions(event) {
 });
 }
 
+var fxTelegramPlayerBackButtonBound = false;
+
+function syncTelegramPlayerBackButton() {
+    var webApp = window.Telegram && Telegram.WebApp;
+    var backButton = webApp && webApp.BackButton;
+    if (!backButton || typeof backButton.show !== 'function' || typeof backButton.hide !== 'function') return;
+
+    if (!fxTelegramPlayerBackButtonBound && typeof backButton.onClick === 'function') {
+        backButton.onClick(function() {
+            var queue = document.getElementById('queue-modal');
+            if (queue && queue.classList.contains('open')) {
+                closeQueue();
+                return;
+            }
+            var player = document.getElementById('full-player');
+            if (player && player.classList.contains('open')) closeFull();
+        });
+        fxTelegramPlayerBackButtonBound = true;
+    }
+
+    var player = document.getElementById('full-player');
+    var playerOpen = !!(player && player.classList.contains('open'));
+    var platform = String(webApp.platform || '').toLowerCase();
+    var isPhone = platform === 'android' || platform === 'ios' ||
+        !!(window.matchMedia && window.matchMedia('(max-width: 600px)').matches);
+    if (playerOpen && isPhone) backButton.show();
+    else backButton.hide();
+}
+
 function openFull() {
     var full = document.getElementById('full-player');
     if (full) full.classList.add('open');
+    syncTelegramPlayerBackButton();
 
     var currentTrack = currentList && currentList[idx];
     if (!currentTrack) {
@@ -2831,7 +2861,11 @@ function openFull() {
     }
 }
 
-function closeFull() { document.getElementById('full-player').classList.remove('open'); }
+function closeFull() {
+    var full = document.getElementById('full-player');
+    if (full) full.classList.remove('open');
+    syncTelegramPlayerBackButton();
+}
 function initializeFullPlayerSwipe() {
     var handle = document.getElementById('full-player-handle');
     if (!handle || handle.dataset.fxSwipeBound) return;
@@ -4929,6 +4963,7 @@ function renderFxCatalogEntityPage() {
 
     if (isArtistPage) {
         fxRenderArtistCollectionStats(page, data);
+        fxRenderArtistCollectionAction(page, data);
     }
 
     if (data.description) {
@@ -5006,7 +5041,6 @@ function renderFxCatalogEntityPage() {
             tracksSection.appendChild(fxCatalogCreateText('div', 'fx-catalog-empty',
                 fxLanguage === 'en' ? 'No published tracks yet.' : 'Опубликованных треков пока нет.'));
         }
-        fxRenderArtistCollectionAction(page, data);
     } else {
         var artists = fxCatalogSection(page, fxLanguage === 'en' ? 'Artists' : 'Исполнители');
         if (Array.isArray(data.artists) && data.artists.length) {
@@ -8716,11 +8750,13 @@ function updateQueueTabsDisplay() {
 function openQueue() {
     ensureQueueTabs();
     document.getElementById('queue-modal').classList.add('open');
+    syncTelegramPlayerBackButton();
     renderQueueList();
 }
 
 function closeQueue() {
     document.getElementById('queue-modal').classList.remove('open');
+    syncTelegramPlayerBackButton();
 }
 
 function formatDuration(seconds) {
