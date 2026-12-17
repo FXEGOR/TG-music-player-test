@@ -2466,6 +2466,8 @@ function openYoutubeDirectoryDetail(channelId, fallbackItem) {
     fxYouTubeDirectory.loading = true;
     fxYouTubeDirectory.loadingMore = false;
     var requestId = ++fxYouTubeDirectory.requestId;
+    var directoryOverlay = document.getElementById('youtube-directory-overlay');
+    if (directoryOverlay) directoryOverlay.style.display = 'flex';
     syncTelegramPlayerBackButton();
     renderYoutubeDirectoryDetail();
     loadHomeFxRecommendations(false);
