@@ -127,7 +127,7 @@ def _public_track_rows(conn, where_sql: str, params: tuple) -> List[Dict[str, An
                   FROM track_artworks ta
                   JOIN artwork_assets aa ON aa.id=ta.artwork_id
                  WHERE ta.track_id=t.id
-                   AND aa.rights_status IN ('licensed','public_domain','unknown','user_supplied')
+                   AND aa.rights_status IN ('licensed','public_domain')
                    AND aa.source_url LIKE 'https://%'
                  ORDER BY ta.is_primary DESC, ta.position, ta.artwork_id DESC
                  LIMIT 1
@@ -570,9 +570,9 @@ def lookup_public_collection_artists(
                    FROM artist_images ai
                    JOIN artwork_assets aa ON aa.id=ai.artwork_id
                   WHERE ai.artist_id=a.id
-                    AND aa.rights_status IN ('licensed','public_domain')
+                    AND aa.rights_status IN ('licensed','public_domain','unknown','user_supplied')
                     AND aa.source_url LIKE 'https://%'
-                  ORDER BY ai.is_primary DESC, ai.position, ai.artwork_id DESC
+                  ORDER BY ai.is_primary DESC, CASE WHEN aa.rights_status IN ('licensed','public_domain') THEN 0 ELSE 1 END, ai.position, ai.artwork_id DESC
                   LIMIT 1
                ) AS image_url
           FROM artists a
