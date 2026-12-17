@@ -26,7 +26,7 @@ var FX_EN_TRANSLATIONS = {
     "Музыканты FX":"FX Artists","Опубликованные карточки":"Published cards","Найти музыканта в каталоге":"Find an artist in the catalog","Обновить список музыкантов":"Refresh artist list","Карточка появляется здесь сразу после подтверждения музыканта — ждать завершения всей индексации не нужно.":"A card appears here as soon as an artist is confirmed; there is no need to wait for the full indexing run.",
     "Друзья":"Friends","Записи профиля":"Profile posts","Мои плейлисты":"My playlists","Публичные плейлисты":"Public playlists","Юзернейм Telegram: не указан":"Telegram username: not set","ID профиля FX":"FX profile ID","Копировать":"Copy","Поделиться профилем":"Share profile","Добавить":"Add","Добавить друга":"Add friend","Моя лента":"My wall","О чём хочешь рассказать?":"What would you like to share?","Опубликовать":"Post","Запись не найдена":"Post not found","Лента":"Feed","Новости FX":"FX news",
     "Микс":"Mix","Запустить Микс":"Play Mix","Перемешать и запустить Микс":"Shuffle and play Mix","Слушать Микс":"Listen to Mix","Треки из общего архива и каталога FX":"Tracks from the shared archive and FX catalog","Загружаем треки…":"Loading tracks…","Сейчас играет Микс":"Your Mix is playing now","Общая музыкальная лента":"Shared music feed","Загружаем новые треки…":"Loading new tracks…","Пока нет доступных треков":"No playable tracks yet","Добавить в Моё Медиа":"Add to My Media","В Моём Медиа":"In My Media","Не удалось загрузить музыкальную ленту":"Could not load music feed",
-    "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","Все каналы":"All channels","Добавить канал":"Add channel","Микс-каналы":"Mix channels","Добавить из списка":"Choose from directory","Описание FX":"FX description","Последние видео":"Latest videos","Редактировать описание":"Edit description","Сохранить":"Save","Отмена":"Cancel","Добавить в Коллекцию":"Add to Collection","✓ В Коллекции":"✓ In Collection","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
+    "Новые видео":"New videos","Аккаунт":"Account","Профиль":"Profile","Настройки аккаунта":"Account settings","Назад к профилю":"Back to profile","Медиатека":"Library","Карточки Коллекции":"Collection cards","Активность в Коллекции":"Collection activity","Аудиозаписей":"Audio tracks","Карточек":"Cards","Плейлистов":"Playlists","План":"Planned","Слушаю":"Listening","Любимое":"Favorites","Прослушано":"Played","Брошено":"Dropped","В планах":"Planned","Брошено":"Dropped","аудиозаписей":"audio tracks","личных карточек":"personal cards","мои подборки":"my playlists","Личная медиатека":"Personal library","Считаются только личные карточки Коллекции. Общие карточки каталога не учитываются.":"Only personal Collection cards are counted. Public catalog cards are not included.","Все каналы →":"All channels →","Все каналы":"All channels","Авторы музыкальных миксов":"Music mix channels","Добавляй каналы, чтобы видеть их новые видео":"Follow channels to see their new videos","Назад":"Back","Добавить канал":"Add channel","Микс-каналы":"Mix channels","Добавить из списка":"Choose from directory","Описание FX":"FX description","Последние видео":"Latest videos","Редактировать описание":"Edit description","Сохранить":"Save","Отмена":"Cancel","Добавить в Коллекцию":"Add to Collection","✓ В Коллекции":"✓ In Collection","▶ YouTube-каналы":"▶ YouTube channels","Сохранённые видео":"Saved videos","＋ В Коллекцию":"＋ Add to Collection","✓ В Коллекции":"✓ In Collection","Открыть на YouTube":"Open on YouTube",
     "Из отслеживаемых YouTube-каналов":"From followed YouTube channels","Предыдущие видео":"Previous videos","Следующие видео":"Next videos","YouTube-каналы":"YouTube channels",
     "YouTube-канал":"YouTube channel","Найти канал и загрузить аватарку":"Find channel and load avatar",
     "Ссылка на YouTube-канал или @handle":"YouTube channel link or @handle",
@@ -2031,6 +2031,10 @@ function loadHomeYouTubeFeaturedChannels(forceRefresh) {
     }
 
     fxHomeYouTubeFeatured.loading = true;
+    if (document.getElementById('youtube-directory-overlay') &&
+        document.getElementById('youtube-directory-overlay').style.display === 'flex') {
+        renderYoutubeDirectoryList();
+    }
     fxYoutubeApiRequest('/api/youtube/featured-channels').then(function(result) {
         fxHomeYouTubeFeatured.items = Array.isArray(result.items) ? result.items : [];
         fxHomeYouTubeFeatured.loadedAt = Date.now();
@@ -2052,6 +2056,7 @@ function loadHomeYouTubeFeaturedChannels(forceRefresh) {
 function openHomeYouTubeChannels() {
     var overlay = document.getElementById('youtube-directory-overlay');
     if (!overlay) return;
+    refreshCatalogAdminAccess();
     fxYouTubeDirectory.view = 'list';
     fxYouTubeDirectory.channelId = '';
     fxYouTubeDirectory.item = null;
@@ -2361,7 +2366,7 @@ function renderYoutubeDirectoryForm() {
         urlLabel.textContent = fxLanguage === 'en' ? 'YouTube channel URL or @handle' : 'Ссылка на YouTube-канал или @handle';
         var urlInput = document.createElement('input');
         urlInput.id = 'youtube-directory-form-url';
-        urlInput.type = 'url';
+        urlInput.type = 'text';
         urlInput.placeholder = 'https://www.youtube.com/@channel';
         urlInput.required = true;
         urlLabel.appendChild(urlInput);
@@ -8865,6 +8870,8 @@ function refreshCatalogAdminAccess() {
         return response.json();
     }).then(function(result) {
         fxIsCatalogAdmin = !!(result && result.status === 'ok' && result.is_admin === true);
+        var youtubeOverlay = document.getElementById('youtube-directory-overlay');
+        if (youtubeOverlay && youtubeOverlay.style.display === 'flex') renderYoutubeDirectory();
         if (entry) entry.style.display = fxIsCatalogAdmin ? '' : 'none';
         if (!fxIsCatalogAdmin) {
             resetFxCatalogMediaSearch();
