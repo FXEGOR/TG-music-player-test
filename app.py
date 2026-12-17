@@ -82,6 +82,7 @@ from backend.youtube_channels import (
     channel_resource_to_collection_item,
     parse_youtube_channel_reference,
     playlist_items_to_videos,
+    youtube_video_resource_to_item,
 )
 from backend.youtube_featured_channels import (
     create_featured_channel,
@@ -89,6 +90,13 @@ from backend.youtube_featured_channels import (
     list_featured_channels,
     normalize_channel_id,
     update_featured_channel,
+)
+from backend.youtube_recommended_videos import (
+    create_recommended_video,
+    delete_recommended_video,
+    list_recommended_videos,
+    normalize_video_id,
+    parse_youtube_video_reference,
 )
 from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -1296,73 +1304,155 @@ def list_featured_youtube_channels():
         }), 500
 
 
+def _youtube_load_channel_metadata(channel_id: str) -> Optional[Dict[str, Any]]:
+    """Load channel metadata from the short-lived cache or YouTube Data API."""
+    channel = _youtube_cache_get("youtube_channel:" + channel_id)
+    if channel:
+        return channel
+    channel_result = _youtube_api_get(
+        "channels",
+        {"part": "snippet,contentDetails", "id": channel_id, "maxResults": 1},
+    )
+    raw_channels = channel_result.get("items") if isinstance(channel_result, dict) else []
+    channel = channel_resource_to_collection_item(raw_channels[0]) if raw_channels else None
+    if channel:
+        _youtube_cache_set("youtube_channel:" + channel_id, channel)
+    return channel
+
+
+def _youtube_channel_upload_page(
+    channel: Dict[str, Any], page_token: str = "", *, rate_limit_scope: str = "featured_video_page"
+) -> Dict[str, Any]:
+    """Get one cached page of public uploads, with YouTube's 50-item page size."""
+    channel_id = str(channel.get("channel_id") or "")
+    token_digest = hashlib.sha256(page_token.encode("utf-8")).hexdigest()[:20]
+    cache_key = "youtube_uploads_page:{}:{}".format(channel_id, token_digest)
+    cached = _youtube_cache_get(cache_key)
+    if cached is not None:
+        return cached
+    if not _consume_youtube_user_rate_limit(rate_limit_scope):
+        raise YouTubeApiError("YOUTUBE_USER_RATE_LIMIT", 429)
+    uploads_id = str(channel.get("uploads_playlist_id") or "")
+    if not uploads_id:
+        result = {"videos": [], "next_page_token": ""}
+        _youtube_cache_set(cache_key, result)
+        return result
+    params = {
+        "part": "snippet,contentDetails",
+        "playlistId": uploads_id,
+        "maxResults": 50,
+    }
+    if page_token:
+        params["pageToken"] = page_token
+    payload = _youtube_api_get("playlistItems", params)
+    result = {
+        "videos": playlist_items_to_videos(payload, fallback_channel=channel),
+        "next_page_token": str(payload.get("nextPageToken") or "")[:500],
+    }
+    _youtube_cache_set(cache_key, result)
+    return result
+
+
 @app.get("/api/youtube/featured-channels/<channel_id>")
+@app.get("/api/youtube/channels/<channel_id>")
 @require_telegram_user
 def get_featured_youtube_channel(channel_id: str):
-    """Return one curated channel and its five most recent public uploads."""
+    """Return a channel card and the first page of public uploads.
+
+    Curated channels include the FX-written description. A saved channel that
+    is not in the public directory still opens a normal YouTube channel card.
+    """
     normalized = normalize_channel_id(channel_id)
     if not normalized:
         return jsonify({"status": "error", "message": "Некорректный ID YouTube-канала"}), 400
     try:
         with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
             record = get_featured_channel(catalog_conn, normalized)
+        is_featured = bool(record)
         if not record:
-            return jsonify({"status": "error", "message": "Канал не найден в каталоге FX"}), 404
+            record = {
+                "channel_id": normalized,
+                "custom_title": "",
+                "editorial_description": "",
+                "display_order": 0,
+                "visibility_status": "public",
+            }
 
         channel = _youtube_cache_get("youtube_channel:" + normalized)
-        feed = _youtube_cache_get("youtube_feed:" + normalized)
-        needs_channel = not channel
-        needs_feed = feed is None
-        if needs_channel or needs_feed:
+        if not channel:
             if not _consume_youtube_user_rate_limit("featured_detail"):
-                payload = _youtube_featured_channel_payload(record, channel)
-                response = jsonify({
-                    "status": "ok", "item": payload, "videos": feed or [],
-                    "videos_pending": True,
-                })
-                response.headers["Cache-Control"] = "private, no-store"
-                return response
+                raise YouTubeApiError("YOUTUBE_USER_RATE_LIMIT", 429)
+            channel = _youtube_load_channel_metadata(normalized)
+        if not channel:
+            return jsonify({
+                "status": "error", "code": "YOUTUBE_CHANNEL_NOT_FOUND",
+                "message": "Публичный YouTube-канал не найден.",
+            }), 404
 
-        if needs_channel:
-            channel_result = _youtube_api_get(
-                "channels",
-                {"part": "snippet,contentDetails", "id": normalized, "maxResults": 1},
-            )
-            raw_channels = channel_result.get("items") if isinstance(channel_result, dict) else []
-            channel = channel_resource_to_collection_item(raw_channels[0]) if raw_channels else None
-            if channel:
-                _youtube_cache_set("youtube_channel:" + normalized, channel)
-
-        if needs_feed:
-            uploads_id = str((channel or {}).get("uploads_playlist_id") or "")
-            feed = []
-            if uploads_id:
-                try:
-                    playlist = _youtube_api_get(
-                        "playlistItems",
-                        {"part": "snippet,contentDetails", "playlistId": uploads_id, "maxResults": 5},
-                    )
-                    feed = playlist_items_to_videos(playlist, fallback_channel=channel)
-                except YouTubeApiError as exc:
-                    if exc.code not in {"YOUTUBE_API_HTTP_404", "YOUTUBE_API_FORBIDDEN"}:
-                        raise
-            _youtube_cache_set("youtube_feed:" + normalized, feed)
-
+        page = _youtube_channel_upload_page(
+            channel, "", rate_limit_scope="featured_detail"
+        )
         payload = _youtube_featured_channel_payload(record, channel)
-        response = jsonify({"status": "ok", "item": payload, "videos": feed or []})
+        payload["is_featured"] = is_featured
+        response = jsonify({
+            "status": "ok",
+            "item": payload,
+            "videos": page["videos"],
+            "next_page_token": page["next_page_token"],
+        })
         response.headers["Cache-Control"] = "private, no-store"
         return response
     except YouTubeApiError as exc:
-        logger.warning("Featured YouTube channel detail failed (%s)", exc.code)
+        logger.warning("YouTube channel detail failed (%s)", exc.code)
         return jsonify({
             "status": "error", "code": exc.code,
             "message": _youtube_api_error_message(exc.code),
         }), exc.status_code
     except Exception:
-        logger.exception("Featured YouTube channel detail failed unexpectedly")
+        logger.exception("YouTube channel detail failed unexpectedly")
         return jsonify({
-            "status": "error", "code": "YOUTUBE_FEATURED_CHANNEL_FAILED",
+            "status": "error", "code": "YOUTUBE_CHANNEL_FAILED",
             "message": "Не удалось открыть карточку музыкального миксера.",
+        }), 502
+
+
+@app.get("/api/youtube/featured-channels/<channel_id>/videos")
+@app.get("/api/youtube/channels/<channel_id>/videos")
+@require_telegram_user
+def list_youtube_channel_video_page(channel_id: str):
+    """Return the next page of a channel's public uploads."""
+    normalized = normalize_channel_id(channel_id)
+    page_token = str(request.args.get("pageToken") or "").strip()
+    if not normalized:
+        return jsonify({"status": "error", "message": "Некорректный ID YouTube-канала"}), 400
+    if len(page_token) > 500:
+        return jsonify({"status": "error", "message": "Некорректный токен страницы"}), 400
+    try:
+        channel = _youtube_cache_get("youtube_channel:" + normalized)
+        if not channel:
+            if not _consume_youtube_user_rate_limit("featured_detail"):
+                raise YouTubeApiError("YOUTUBE_USER_RATE_LIMIT", 429)
+            channel = _youtube_load_channel_metadata(normalized)
+        if not channel:
+            return jsonify({"status": "error", "message": "YouTube-канал не найден"}), 404
+        page = _youtube_channel_upload_page(channel, page_token)
+        response = jsonify({
+            "status": "ok",
+            "videos": page["videos"],
+            "next_page_token": page["next_page_token"],
+        })
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except YouTubeApiError as exc:
+        return jsonify({
+            "status": "error", "code": exc.code,
+            "message": _youtube_api_error_message(exc.code),
+        }), exc.status_code
+    except Exception:
+        logger.exception("YouTube channel video page failed")
+        return jsonify({
+            "status": "error", "code": "YOUTUBE_CHANNEL_VIDEOS_FAILED",
+            "message": "Не удалось загрузить следующую страницу видео.",
         }), 502
 
 
@@ -1499,6 +1589,167 @@ def update_featured_youtube_channel(channel_id: str):
         return jsonify({
             "status": "error", "code": "YOUTUBE_FEATURED_CHANNEL_UPDATE_FAILED",
             "message": "Не удалось сохранить описание канала.",
+        }), 500
+
+
+@app.get("/api/youtube/recommended-videos")
+@require_telegram_user
+def list_fx_recommended_youtube_videos():
+    """Return curator-selected video IDs with YouTube metadata from the short-lived cache."""
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            records = list_recommended_videos(catalog_conn, limit=50)
+
+        missing_ids = []
+        videos_by_id = {}
+        for record in records:
+            video_id = str(record.get("video_id") or "")
+            cached = _youtube_cache_get("youtube_video:" + video_id)
+            if cached:
+                videos_by_id[video_id] = cached
+            else:
+                missing_ids.append(video_id)
+
+        metadata_error = ""
+        if missing_ids and _consume_youtube_user_rate_limit("fx_recommendations"):
+            try:
+                payload = _youtube_api_get(
+                    "videos",
+                    {"part": "snippet,contentDetails", "id": ",".join(missing_ids[:50])},
+                )
+                raw_items = payload.get("items") if isinstance(payload, dict) else []
+                for raw_item in raw_items or []:
+                    video = youtube_video_resource_to_item(raw_item)
+                    if video:
+                        videos_by_id[video["video_id"]] = video
+                        _youtube_cache_set("youtube_video:" + video["video_id"], video)
+            except YouTubeApiError as exc:
+                metadata_error = exc.code
+                logger.warning("FX recommended video metadata refresh failed (%s)", exc.code)
+        elif missing_ids:
+            metadata_error = "YOUTUBE_USER_RATE_LIMIT"
+
+        items = []
+        for record in records:
+            video_id = str(record.get("video_id") or "")
+            video = dict(videos_by_id.get(video_id) or {})
+            video.setdefault("video_id", video_id)
+            video.setdefault("channel_id", str(record.get("channel_id") or ""))
+            video.setdefault("video_url", "https://www.youtube.com/watch?v=" + video_id)
+            video.setdefault("title", "YouTube video")
+            video.setdefault("channel_title", "")
+            video.setdefault("thumbnail_url", "")
+            video["curator_note"] = str(record.get("curator_note") or "")
+            video["display_order"] = int(record.get("display_order") or 0)
+            items.append(video)
+
+        response = jsonify({
+            "status": "ok",
+            "total": len(items),
+            "items": items,
+            "metadata_error": metadata_error,
+        })
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except Exception:
+        logger.exception("FX recommended videos list failed")
+        return jsonify({
+            "status": "error", "code": "YOUTUBE_RECOMMENDATIONS_FAILED",
+            "message": "Не удалось загрузить раздел «FX советует».",
+        }), 500
+
+
+@app.post("/api/youtube/admin/recommended-videos")
+@require_telegram_user
+def create_fx_recommended_youtube_video():
+    """Validate a video URL with YouTube and add only its IDs to the FX catalog."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "code": "CATALOG_ADMIN_REQUIRED",
+                        "message": "Нет доступа к управлению каталогом"}), 403
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "message": "Некорректный запрос"}), 400
+    video_id = parse_youtube_video_reference(payload.get("url"))
+    if not video_id:
+        return jsonify({
+            "status": "error", "code": "YOUTUBE_VIDEO_URL_INVALID",
+            "message": "Укажи ссылку на YouTube-видео.",
+        }), 400
+    try:
+        video = _youtube_cache_get("youtube_video:" + video_id)
+        if not video:
+            if not _consume_youtube_user_rate_limit("fx_recommendations_admin"):
+                raise YouTubeApiError("YOUTUBE_USER_RATE_LIMIT", 429)
+            result = _youtube_api_get(
+                "videos",
+                {"part": "snippet,contentDetails", "id": video_id, "maxResults": 1},
+            )
+            raw_items = result.get("items") if isinstance(result, dict) else []
+            video = youtube_video_resource_to_item(raw_items[0]) if raw_items else None
+            if video:
+                _youtube_cache_set("youtube_video:" + video_id, video)
+        if not video or not normalize_channel_id(video.get("channel_id")):
+            return jsonify({
+                "status": "error", "code": "YOUTUBE_VIDEO_NOT_FOUND",
+                "message": "Не удалось найти доступное публичное видео по этой ссылке.",
+            }), 404
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            item = create_recommended_video(
+                catalog_conn,
+                video_id=video_id,
+                channel_id=video["channel_id"],
+                curator_note=str(payload.get("curator_note") or ""),
+                now=utc_now(),
+            )
+            catalog_conn.commit()
+        result_item = dict(video)
+        result_item["curator_note"] = item["curator_note"]
+        result_item["display_order"] = item["display_order"]
+        response = jsonify({"status": "ok", "item": result_item})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    except sqlite3.IntegrityError:
+        return jsonify({
+            "status": "error", "code": "YOUTUBE_VIDEO_ALREADY_RECOMMENDED",
+            "message": "Это видео уже добавлено в раздел «FX советует».",
+        }), 409
+    except YouTubeApiError as exc:
+        return jsonify({
+            "status": "error", "code": exc.code,
+            "message": _youtube_api_error_message(exc.code),
+        }), exc.status_code
+    except (TypeError, ValueError, OverflowError) as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    except Exception:
+        logger.exception("FX recommended video create failed")
+        return jsonify({
+            "status": "error", "code": "YOUTUBE_RECOMMENDATION_CREATE_FAILED",
+            "message": "Не удалось добавить видео в «FX советует».",
+        }), 500
+
+
+@app.delete("/api/youtube/admin/recommended-videos/<video_id>")
+@require_telegram_user
+def delete_fx_recommended_youtube_video(video_id: str):
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({"status": "error", "code": "CATALOG_ADMIN_REQUIRED",
+                        "message": "Нет доступа к управлению каталогом"}), 403
+    normalized = normalize_video_id(video_id)
+    if not normalized:
+        return jsonify({"status": "error", "message": "Некорректный ID YouTube-видео"}), 400
+    try:
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            deleted = delete_recommended_video(catalog_conn, normalized)
+            catalog_conn.commit()
+        if not deleted:
+            return jsonify({"status": "error", "message": "Рекомендация не найдена"}), 404
+        return jsonify({"status": "ok", "deleted": True})
+    except Exception:
+        logger.exception("FX recommended video delete failed")
+        return jsonify({
+            "status": "error", "code": "YOUTUBE_RECOMMENDATION_DELETE_FAILED",
+            "message": "Не удалось удалить рекомендацию.",
         }), 500
 
 
