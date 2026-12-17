@@ -4969,8 +4969,8 @@ function fxCatalogArtistTimeline(artist) {
     var type = String(artist && artist.artist_type || '').toLowerCase();
     var startText = String(artist && artist.begin_date || '').trim();
     var endText = String(artist && artist.end_date || '').trim();
-    var start = startText.match(/^(\\d{4})(?:-(\\d{2})(?:-(\\d{2}))?)?/);
-    var end = endText.match(/^(\\d{4})(?:-(\\d{2})(?:-(\\d{2}))?)?/);
+    var start = startText.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
+    var end = endText.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
     var startYear = start ? Number(start[1]) : 0;
     var endYear = end ? Number(end[1]) : 0;
     if (!startYear && !endYear) return '';
