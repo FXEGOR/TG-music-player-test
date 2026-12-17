@@ -1930,6 +1930,12 @@ function createFxYouTubeVideoCard(video, options) {
     }
 
     card.append(imageLink, infoRow);
+    if (opts.recommended && video.curator_note) {
+        var note = document.createElement('div');
+        note.className = 'fx-recommendation-note';
+        note.textContent = String(video.curator_note).slice(0, 500);
+        card.appendChild(note);
+    }
     return card;
 }
 
@@ -2594,6 +2600,10 @@ function renderYoutubeDirectoryDetail() {
     var recommendations = (fxHomeFxRecommendations.items || []).filter(function(video) {
         return String(video.channel_id || '') === channelId;
     });
+    var recommendedVideoIds = Object.create(null);
+    recommendations.forEach(function(video) {
+        recommendedVideoIds[String(video.video_id || '')] = true;
+    });
     if (recommendations.length) {
         var recommendedHeading = document.createElement('h3');
         recommendedHeading.className = 'youtube-directory-section-title';
@@ -2637,7 +2647,9 @@ function renderYoutubeDirectoryDetail() {
         var videoGrid = document.createElement('div');
         videoGrid.className = 'youtube-directory-video-list';
         fxYouTubeDirectory.videos.forEach(function(video) {
-            videoGrid.appendChild(createFxYouTubeVideoCard(video, { directory: true }));
+            if (!recommendedVideoIds[String(video.video_id || '')]) {
+                videoGrid.appendChild(createFxYouTubeVideoCard(video, { directory: true }));
+            }
         });
         content.appendChild(videoGrid);
     }
@@ -11364,6 +11376,7 @@ function openPlaylistDetails(id) {
         empty.textContent = 'В этом плейлисте пока нет треков.';
         box.appendChild(empty);
         applyLanguage(fxLanguage);
+        syncTelegramPlayerBackButton();
         return;
     }
 
