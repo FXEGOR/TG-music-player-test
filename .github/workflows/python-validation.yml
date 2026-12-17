@@ -25,6 +25,8 @@ jobs:
         run: python -m compileall -q app.py backend scripts
       - name: Check frontend JavaScript syntax
         run: node --check app.js
+      - name: Test shared Mix track identity and Media saving
+        run: node --test tests/fx_shared_media_identity.test.js
       - name: Check Catalog Admin JavaScript syntax
         run: |
           python -c "import re; from pathlib import Path; text=Path('catalog-admin.html').read_text(encoding='utf-8'); scripts=re.findall(r'<script(?:\\s[^>]*)?>(.*?)</script>', text, re.S); Path('/tmp/catalog-admin-inline.js').write_text(scripts[-1], encoding='utf-8')"
