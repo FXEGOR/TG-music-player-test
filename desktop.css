@@ -267,11 +267,15 @@
     }
 
     #home-main-view {
-        display: grid;
+        display: grid !important;
         grid-template-columns: minmax(0, 1.48fr) minmax(320px, .92fr);
         align-items: start;
         column-gap: clamp(24px, 3vw, 44px);
         row-gap: 28px;
+    }
+
+    body.fx-directory-page-active #home-main-view {
+        display: none !important;
     }
 
     #home-main-view > .home-section {
