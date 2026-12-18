@@ -8558,7 +8558,7 @@ function renderProfile() {
     var showingSettings = !!(settingsView && settingsView.style.display === 'block');
     var showingFriendsView = !!(friendsView && friendsView.style.display === 'block');
     var showingPublicProfile = !!(publicView && publicView.style.display === 'block');
-    var hasTelegramAuth = !!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData);
+    var hasTelegramAuth = fxHasAccountAuth();
     if (!hasTelegramAuth && !showingPublicProfile) {
         if (ownView) ownView.style.display = 'none';
         if (settingsView) settingsView.style.display = 'none';
@@ -8575,6 +8575,7 @@ function renderProfile() {
 
     var webApp = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp : null;
     var user = (webApp && webApp.initDataUnsafe) ? webApp.initDataUnsafe.user : null;
+    var accountProfile = fxAccountSocialState.profile;
 
     if (user) {
         var fullName = ((user.first_name || '') + (user.last_name ? ' ' + user.last_name : '')).trim();
@@ -8589,6 +8590,12 @@ function renderProfile() {
                 fxAccountSocialState.profile && fxAccountSocialState.profile.fx_id
             );
         }
+    } else if (accountProfile) {
+        if (nameEl) nameEl.textContent = accountProfile.display_name || (fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram');
+        if (usernameEl) usernameEl.textContent = accountProfile.telegram_username
+            ? (fxLanguage === 'en' ? 'Telegram username: @' : 'Юзернейм Telegram: @') + accountProfile.telegram_username
+            : (fxLanguage === 'en' ? 'Signed in with Telegram' : 'Вход через Telegram');
+        if (avatarEl) fxSetSocialAvatar(avatarEl, accountProfile.avatar_url, accountProfile.fx_id);
     } else {
         if (nameEl) nameEl.textContent = fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram';
         if (usernameEl) usernameEl.textContent = fxLanguage === 'en'
@@ -8650,11 +8657,54 @@ function renderProfile() {
 // --- СИНХРОНИЗАЦИЯ ЧЕРЕЗ PYTHONANYWHERE (ТЕСТОВЫЙ КОНТУР) ---
 var SYNC_URL = window.FX_CONFIG ? window.FX_CONFIG.SYNC_URL : '';
 
-// initData must be validated by PythonAnywhere. Never send initDataUnsafe as auth.
+// Mini App initData stays the primary auth inside Telegram. Browser sessions use
+// a revocable opaque bearer token; Telegram Client Secret never reaches this file.
+var FX_AUTH_SESSION_STORAGE_KEY = 'fx_telegram_session_v1';
+
+function fxGetAuthSession() {
+    try {
+        var raw = window.localStorage.getItem(FX_AUTH_SESSION_STORAGE_KEY);
+        if (!raw) return null;
+        var session = JSON.parse(raw);
+        if (!session || typeof session.token !== 'string' ||
+            !session.token || !Number.isFinite(Number(session.expires_at)) ||
+            Number(session.expires_at) <= Date.now()) {
+            window.localStorage.removeItem(FX_AUTH_SESSION_STORAGE_KEY);
+            return null;
+        }
+        return session;
+    } catch (error) {
+        return null;
+    }
+}
+
+function fxHasAccountAuth() {
+    var initData = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp.initData : '';
+    return !!initData || !!fxGetAuthSession();
+}
+
+function fxStartTelegramLogin() {
+    if (!SYNC_URL) {
+        fxShowAccountToast(fxLanguage === 'en' ? 'FX server is not configured.' : 'Сервер FX не настроен.', true);
+        return;
+    }
+    window.location.assign(SYNC_URL.replace(/\/$/, '') + '/api/auth/telegram/start');
+}
+
+function fxUpdateAuthControls() {
+    var logoutButton = document.getElementById('fx-account-logout');
+    if (logoutButton) logoutButton.style.display = fxGetAuthSession() ? 'inline-flex' : 'none';
+}
+
 function telegramAuthHeaders(extraHeaders) {
     var headers = Object.assign({}, extraHeaders || {});
     var initData = (window.Telegram && Telegram.WebApp) ? Telegram.WebApp.initData : '';
-    if (initData) headers['X-Telegram-Init-Data'] = initData;
+    if (initData) {
+        headers['X-Telegram-Init-Data'] = initData;
+    } else {
+        var session = fxGetAuthSession();
+        if (session) headers.Authorization = 'Bearer ' + session.token;
+    }
     return headers;
 }
 
@@ -8686,6 +8736,89 @@ function fxAccountApi(path, options) {
         });
     });
 }
+
+function fxConsumeTelegramLoginHandoff() {
+    if (!SYNC_URL || !window.location) return;
+    var params = new URLSearchParams(window.location.search || '');
+    var handoffCode = params.get('fx_login_code');
+    var loginError = params.get('fx_login_error');
+    if (!handoffCode && !loginError) return;
+
+    params.delete('fx_login_code');
+    params.delete('fx_login_error');
+    var cleanQuery = params.toString();
+    var cleanUrl = window.location.pathname + (cleanQuery ? '?' + cleanQuery : '') + (window.location.hash || '');
+    try {
+        window.history.replaceState(window.history.state, '', cleanUrl);
+    } catch (error) {
+        console.warn('Could not remove Telegram login parameters from the address bar:', error);
+    }
+
+    if (loginError) {
+        fxShowAccountToast(
+            fxLanguage === 'en'
+                ? 'Telegram sign-in could not be completed. Please try again.'
+                : 'Не удалось завершить вход через Telegram. Попробуй ещё раз.',
+            true
+        );
+        return;
+    }
+
+    fetch(SYNC_URL.replace(/\/$/, '') + '/api/auth/telegram/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: handoffCode }),
+        cache: 'no-store'
+    }).then(function(response) {
+        return response.json().catch(function() { return {}; }).then(function(data) {
+            if (!response.ok || !data || data.status !== 'ok' ||
+                typeof data.access_token !== 'string' || !data.access_token) {
+                throw new Error((data && data.message) || ('HTTP ' + response.status));
+            }
+            var expiresIn = Math.max(60, Math.min(Number(data.expires_in) || 0, 30 * 24 * 60 * 60));
+            window.localStorage.setItem(FX_AUTH_SESSION_STORAGE_KEY, JSON.stringify({
+                token: data.access_token,
+                expires_at: Date.now() + expiresIn * 1000
+            }));
+            fxUpdateAuthControls();
+            renderProfile();
+            fxLoadAccountSocialProfile();
+            fxShowAccountToast(fxLanguage === 'en' ? 'Signed in with Telegram.' : 'Вход через Telegram выполнен.');
+        });
+    }).catch(function(error) {
+        fxShowAccountToast(
+            String(error && error.message ? error.message :
+                (fxLanguage === 'en' ? 'Telegram sign-in failed.' : 'Ошибка входа через Telegram.')),
+            true
+        );
+    });
+}
+
+function fxLogoutTelegram() {
+    var session = fxGetAuthSession();
+    var logoutRequest = session && SYNC_URL
+        ? fetch(SYNC_URL.replace(/\/$/, '') + '/api/auth/telegram/logout', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + session.token },
+            cache: 'no-store'
+        }).catch(function(error) {
+            console.warn('Server-side logout could not be confirmed:', error);
+        })
+        : Promise.resolve();
+
+    Promise.resolve(logoutRequest).finally(function() {
+        try {
+            window.localStorage.removeItem(FX_AUTH_SESSION_STORAGE_KEY);
+        } catch (error) {}
+        fxAccountSocialState.profile = null;
+        fxAccountSocialState.loading = false;
+        fxUpdateAuthControls();
+        renderProfile();
+        fxShowAccountToast(fxLanguage === 'en' ? 'Signed out.' : 'Выход выполнен.');
+    });
+}
+
+fxConsumeTelegramLoginHandoff();
 
 function fxProfileAvatarProxyUrl(fxId) {
     var id = String(fxId || '').trim().toUpperCase();
@@ -8998,7 +9131,7 @@ function fxOpenFriendProfile(fxId) {
 }
 
 function fxOpenFriendsView(focusAdd) {
-    if (!window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+    if (!fxHasAccountAuth()) {
         var gate = document.getElementById('account-browser-gate');
         if (gate) gate.style.display = 'block';
         return;
@@ -9096,7 +9229,7 @@ function fxRenderAccountPlaylists() {
 function fxLoadAccountSocialProfile() {
     if (fxAccountSocialState.loading) return;
     var publicIdEl = document.getElementById('fx-account-public-id');
-    if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+    if (!SYNC_URL || !fxHasAccountAuth()) {
         if (publicIdEl) publicIdEl.textContent = '—';
         fxShowAccountToast(fxLanguage === 'en' ? 'Open FX from its Telegram bot to load your social profile.' : 'Открой FX через Telegram, чтобы загрузить социальный профиль.');
         return;
@@ -9109,6 +9242,10 @@ function fxLoadAccountSocialProfile() {
         if (role) {
             role.style.display = profile.is_admin ? 'inline-flex' : 'none';
             role.textContent = fxLanguage === 'en' ? 'Administrator' : 'Администратор';
+        }
+        var profileName = document.getElementById('prof-name');
+        if (profileName && !(window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user)) {
+            profileName.textContent = profile.display_name || (fxLanguage === 'en' ? 'Telegram user' : 'Пользователь Telegram');
         }
         var avatar = document.getElementById('prof-avatar');
         if (avatar) fxSetSocialAvatar(avatar, profile.avatar_url, profile.fx_id);
@@ -9349,7 +9486,7 @@ function fxLoadPublicFxProfile(fxId, options) {
             fxRenderPostList('fx-public-posts', profile.posts, false);
             var addFriend = document.getElementById('fx-public-add-friend');
             if (addFriend) addFriend.style.display = 'none';
-            if (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) {
+            if (fxHasAccountAuth()) {
                 var setFriendVisibility = function(ownProfile) {
                     if (ownProfile) fxAccountSocialState.profile = ownProfile;
                     var isOwn = ownProfile && ownProfile.fx_id === profile.fx_id;
