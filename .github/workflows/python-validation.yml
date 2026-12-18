@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install backend test dependency
-        run: python -m pip install Flask requests
+        run: python -m pip install Flask requests 'PyJWT[crypto]'
       - name: Compile backend modules
         run: python -m compileall -q app.py backend scripts
       - name: Check frontend JavaScript syntax
