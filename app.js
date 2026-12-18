@@ -8819,6 +8819,7 @@ function fxLogoutTelegram() {
 }
 
 fxConsumeTelegramLoginHandoff();
+fxUpdateAuthControls();
 
 function fxProfileAvatarProxyUrl(fxId) {
     var id = String(fxId || '').trim().toUpperCase();
