@@ -123,6 +123,10 @@ var FX_EN_TRANSLATIONS = {
     "Свернуть плеер":"Collapse player","Перемешать":"Shuffle","Тема":"Theme","Стандартная":"Standard","AMOLED · чёрный":"AMOLED · true black","Стартовый экран":"Startup screen","Взаимодействие · быстрый переход в заметках":"Interaction · Collection quick links",
     "Результаты поиска":"Search results","Ищем новые поступления…":"Searching incoming tracks…","Поиск поступлений временно недоступен.":"Incoming search is temporarily unavailable.","В плейлисте:":"In playlists:","Поступление":"Incoming","В каталоге FX":"In FX Catalog"
 };
+FX_EN_TRANSLATIONS["Поиск"] = "Search";
+FX_EN_TRANSLATIONS["Добавить карточку"] = "Add card";
+FX_EN_TRANSLATIONS["Поиск в коллекции…"] = "Search Collection…";
+FX_EN_TRANSLATIONS["Поиск по медиа…"] = "Search Media…";
 var fxOriginalTextNodes = new WeakMap();
 var fxOriginalAttributes = new WeakMap();
 var fxStoredLanguage = localStorage.getItem('fx_language');
@@ -3999,9 +4003,12 @@ function switchTab(tab, options) {
     var titles = { home: 'Главная', media: 'Медиа', notes: 'Коллекция', account: 'Аккаунт' };
     document.getElementById('page-title').innerText = titles[tab] || 'FXMusic';
     document.getElementById('header-btns').style.display = tab === 'account' ? 'none' : 'flex';
+    document.getElementById('header-search-btn').style.display = tab === 'account' ? 'none' : 'inline-flex';
     document.getElementById('header-add-btn').style.display = tab === 'home' ? 'none' : 'inline-flex';
+    document.getElementById('header-add-btn').classList.toggle('collection-add-action', tab === 'notes');
     document.getElementById('header-section-trigger').style.display = tab === 'home' ? 'inline-flex' : 'none';
     document.getElementById('search-wrap').classList.remove('open');
+    document.getElementById('header-search-btn').setAttribute('aria-expanded', 'false');
     document.getElementById('search-input').value = '';
     document.getElementById('search-input').placeholder = 'Поиск по названию, артисту или тегу...';
     if (tab === 'home') setHomeDirectoryView('home');
@@ -4019,10 +4026,18 @@ function toggleSearch() {
     var w = document.getElementById('search-wrap');
     w.classList.toggle('open');
     var input = document.getElementById('search-input');
+    var searchButton = document.getElementById('header-search-btn');
+    if (searchButton) searchButton.setAttribute('aria-expanded', w.classList.contains('open') ? 'true' : 'false');
     if (w.classList.contains('open')) {
-        input.placeholder = fxHomeDirectoryView === 'albums'
-            ? (fxLanguage === 'en' ? 'Search albums and releases…' : 'Поиск альбомов и релизов…')
-            : (fxLanguage === 'en' ? 'Search artists…' : 'Поиск исполнителей…');
+        if (activeTab === 'notes') {
+            input.placeholder = fxLanguage === 'en' ? 'Search Collection…' : 'Поиск в коллекции…';
+        } else if (activeTab === 'media') {
+            input.placeholder = fxLanguage === 'en' ? 'Search Media…' : 'Поиск по медиа…';
+        } else {
+            input.placeholder = fxHomeDirectoryView === 'albums'
+                ? (fxLanguage === 'en' ? 'Search albums and releases…' : 'Поиск альбомов и релизов…')
+                : (fxLanguage === 'en' ? 'Search artists…' : 'Поиск исполнителей…');
+        }
         input.focus();
     } else {
         input.value = '';
