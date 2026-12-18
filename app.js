@@ -8,7 +8,11 @@ var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
 var fxHapticsEnabled = localStorage.getItem('fx_haptics') !== '0';
 var fxShowTrackInfo = localStorage.getItem('fx_show_track_info') !== '0';
-var fxMediaSortMode = localStorage.getItem('fx_media_sort') || 'default';
+var fxMediaSortMode = localStorage.getItem('fx_media_sort') || 'date';
+if (fxMediaSortMode === 'default' ||
+    ['date','title','artist','year','video'].indexOf(fxMediaSortMode) === -1) {
+    fxMediaSortMode = 'date';
+}
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
 // Загружаем плейлисты
@@ -5587,6 +5591,40 @@ function getMediaYearValue(track) {
     var year = Number(String(value || '').slice(0,4));
     return Number.isFinite(year) ? year : 0;
 }
+
+// Returning to the main All tracks view must never leave the old video-only
+// filter active. Other sort choices still remain available to the user.
+function normalizeMediaSortModeForAllTracks(mode) {
+    if (mode === 'video' || mode === 'default') return 'date';
+    return ['date','title','artist','year'].indexOf(mode) !== -1 ? mode : 'date';
+}
+
+function sortMediaTracksForDisplay(items, mode, globalSearch) {
+    var list = Array.isArray(items) ? items.slice() : [];
+    var sortMode = mode || 'date';
+
+    if (sortMode === 'default') sortMode = 'date';
+    if (sortMode === 'video') {
+        // Video is an optional content filter, not the normal Media view.
+        if (globalSearch) return list;
+        list = list.filter(function(item) {
+            return item && (item.type === 'tg_video' || item.type === 'yt' || item.type === 'video');
+        });
+        sortMode = 'date';
+    }
+
+    if (sortMode === 'date') {
+        list.sort(function(a,b) { return getMediaAddedValue(b) - getMediaAddedValue(a); });
+    } else if (sortMode === 'title') {
+        list.sort(function(a,b) { return cleanName(a.title).localeCompare(cleanName(b.title), undefined, {sensitivity:'base'}); });
+    } else if (sortMode === 'artist') {
+        list.sort(function(a,b) { return String(a.artist || '').localeCompare(String(b.artist || ''), undefined, {sensitivity:'base'}); });
+    } else if (sortMode === 'year') {
+        list.sort(function(a,b) { return getMediaYearValue(b) - getMediaYearValue(a); });
+    }
+    return list;
+}
+
 function toggleMediaSortMenu(event) {
     if (event) event.stopPropagation();
     var menu = document.getElementById('media-sort-menu');
@@ -5596,8 +5634,8 @@ function toggleMediaSortMenu(event) {
 function setMediaSortMode(mode) {
     var modes = ['default','date','title','artist','year','video'];
     if (modes.indexOf(mode) === -1) return;
-    fxMediaSortMode = mode;
-    try { localStorage.setItem('fx_media_sort', mode); } catch (e) {}
+    fxMediaSortMode = mode === 'default' ? 'date' : mode;
+    try { localStorage.setItem('fx_media_sort', fxMediaSortMode); } catch (e) {}
     var menu = document.getElementById('media-sort-menu');
     if (menu) menu.classList.remove('open');
     if (currentPl !== 'playlists') renderMediaList();
@@ -5900,17 +5938,7 @@ function renderMediaList() {
         });
     }
 
-    if (fxMediaSortMode === 'video' && !globalSearch) {
-        list = list.filter(function(x) { return x && (x.type === 'tg_video' || x.type === 'yt' || x.type === 'video'); });
-    } else if (fxMediaSortMode === 'date') {
-        list.sort(function(a,b) { return getMediaAddedValue(b) - getMediaAddedValue(a); });
-    } else if (fxMediaSortMode === 'title') {
-        list.sort(function(a,b) { return cleanName(a.title).localeCompare(cleanName(b.title), undefined, {sensitivity:'base'}); });
-    } else if (fxMediaSortMode === 'artist') {
-        list.sort(function(a,b) { return String(a.artist || '').localeCompare(String(b.artist || ''), undefined, {sensitivity:'base'}); });
-    } else if (fxMediaSortMode === 'year') {
-        list.sort(function(a,b) { return getMediaYearValue(b) - getMediaYearValue(a); });
-    }
+    list = sortMediaTracksForDisplay(list, fxMediaSortMode, globalSearch);
     updateMediaSortMenuSelection();
 
     if (!list || list.length === 0) {
@@ -7127,6 +7155,10 @@ function selectMediaSection(id, name) {
         fxCatalogReturnSection = null;
     }
     currentPl = id;
+    if (id === 'all') {
+        fxMediaSortMode = normalizeMediaSortModeForAllTracks(fxMediaSortMode);
+        try { localStorage.setItem('fx_media_sort', fxMediaSortMode); } catch (e) {}
+    }
     var box = document.getElementById('media-list'); 
     if(box) box.innerHTML = '';
     
