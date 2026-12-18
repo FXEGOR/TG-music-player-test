@@ -422,7 +422,7 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
     Track counts include only tracks that are also public and verified.
     """
     try:
-        result_limit = max(1, min(int(limit), 30))
+        result_limit = max(1, min(int(limit), 60))
     except (TypeError, ValueError, OverflowError):
         result_limit = 16
 
