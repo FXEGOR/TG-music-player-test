@@ -80,7 +80,7 @@ def main() -> int:
 
     try:
         processed = process_queue(
-            base_url=os.environ.get("FX_APP_BASE_URL", DEFAULT_APP_URL),
+            base_url=(os.environ.get("FX_APP_BASE_URL", "").strip() or DEFAULT_APP_URL),
             token=os.environ.get("FX_INDEXER_WORKER_TOKEN", "").strip(),
             limit=args.limit,
         )
