@@ -1931,7 +1931,7 @@ def list_public_catalog_artists():
 @app.post("/api/catalog/admin/seed-popular-artists")
 @require_telegram_user
 def seed_popular_artists_catalog():
-    """Import a small batch of provider-confirmed artists into the shared FX catalog."""
+    """Queue the curated artist seed list; provider lookups run in GitHub Actions."""
     if not _catalog_admin_is_allowed(g.telegram_user_id):
         return jsonify({
             "status": "error",
@@ -1939,33 +1939,36 @@ def seed_popular_artists_catalog():
             "message": "Нет доступа к управлению каталогом",
         }), 403
 
-    payload = request.get_json(silent=True) or {}
-    if not isinstance(payload, dict):
-        return jsonify({"status": "error", "message": "Некорректный запрос"}), 400
     try:
-        offset = max(0, int(payload.get("offset") or 0))
-        limit = int(payload.get("limit") or 4)
-    except (TypeError, ValueError, OverflowError):
-        return jsonify({"status": "error", "message": "Некорректный диапазон импорта"}), 400
-    if limit < 1 or limit > 5:
-        return jsonify({"status": "error", "message": "За один запрос можно обработать от 1 до 5 исполнителей"}), 400
-
-    try:
-        from backend.catalog_popular_artists import seed_popular_artists_batch
+        from backend.catalog_popular_artists import enqueue_popular_artist_seed_jobs
 
         with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
-            result = seed_popular_artists_batch(
-                catalog_conn,
-                offset=offset,
-                limit=limit,
-                proxies=HTTP_PROXIES,
-            )
-        return jsonify({"status": "ok", **result})
-    except ValueError as exc:
-        return jsonify({"status": "error", "message": str(exc)}), 400
+            result = enqueue_popular_artist_seed_jobs(catalog_conn)
+        return jsonify({"status": "ok", "queued": True, **result}), 202
     except Exception:
-        logger.exception("Popular FX artist seeding failed")
-        return jsonify({"status": "error", "message": "Не удалось добавить популярных исполнителей"}), 500
+        logger.exception("Could not enqueue popular FX artists")
+        return jsonify({"status": "error", "message": "Не удалось поставить исполнителей в очередь"}), 500
+
+
+@app.get("/api/catalog/admin/seed-popular-artists/status")
+@require_telegram_user
+def popular_artists_seed_status():
+    """Read the progress of the durable popular artist import queue."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({
+            "status": "error",
+            "code": "CATALOG_ADMIN_REQUIRED",
+            "message": "Нет доступа к управлению каталогом",
+        }), 403
+    try:
+        from backend.catalog_popular_artists import get_popular_artist_seed_queue_status
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            result = get_popular_artist_seed_queue_status(catalog_conn)
+        return jsonify({"status": "ok", **result})
+    except Exception:
+        logger.exception("Could not read popular FX artist queue status")
+        return jsonify({"status": "error", "message": "Не удалось прочитать состояние импорта"}), 500
 
 
 @app.get("/api/catalog/releases")
@@ -3099,6 +3102,34 @@ def catalog_metadata_enrichment_worker_process():
     except Exception:
         logger.exception("External catalog metadata enrichment worker batch failed")
         return jsonify({"status": "error", "message": "Metadata enrichment failed"}), 500
+
+
+@app.post("/api/internal/catalog/popular-artists/process")
+def popular_artists_seed_worker_process():
+    """Process a bounded slice of the durable artist queue from GitHub Actions."""
+    expected_token = _setting("FX_INDEXER_WORKER_TOKEN", "")
+    if not worker_token_is_valid(request.headers.get("Authorization", ""), expected_token):
+        return jsonify({"status": "error", "message": "Not found"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        limit = max(1, min(int(payload.get("limit") or 1), 3))
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Invalid batch limit"}), 400
+
+    try:
+        from backend.catalog_popular_artists import process_popular_artist_seed_queue
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            result = process_popular_artist_seed_queue(
+                catalog_conn,
+                limit=limit,
+                proxies=HTTP_PROXIES,
+            )
+        return jsonify({"status": "ok", **result})
+    except Exception:
+        logger.exception("Popular artist background worker failed")
+        return jsonify({"status": "error", "message": "Popular artist worker failed"}), 500
 
 
 @app.get("/api/catalog/admin/incoming-media")
