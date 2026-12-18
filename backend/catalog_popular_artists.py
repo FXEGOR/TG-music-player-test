@@ -263,13 +263,19 @@ def seed_popular_artists_batch(
                 result = _process_seed_artist(
                     catalog_conn, seed, session=http_session, proxies=proxies
                 )
+                # Each artist is an independent unit of work. Commit it before
+                # moving to the next provider lookup, because _get_json uses
+                # BEGIN IMMEDIATE for the shared provider-rate-limit table.
+                catalog_conn.commit()
             except (ProviderUnavailable, requests.RequestException) as exc:
+                catalog_conn.rollback()
                 result = {
                     "name": seed["name"],
                     "status": "retry",
                     "reason": str(exc)[:240] or "provider_unavailable",
                 }
             except Exception as exc:
+                catalog_conn.rollback()
                 result = {
                     "name": seed["name"],
                     "status": "retry",
