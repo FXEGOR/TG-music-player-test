@@ -3511,7 +3511,7 @@ function loadHomeCatalogArtists(forceRefresh, requestedQuery) {
 
     var serverBase = SYNC_URL.charAt(SYNC_URL.length - 1) === '/'
         ? SYNC_URL.slice(0, -1) : SYNC_URL;
-    fetch(serverBase + '/api/catalog/artists?limit=36&q=' + encodeURIComponent(query), {
+    fetch(serverBase + '/api/catalog/artists?limit=60&q=' + encodeURIComponent(query), {
         method: 'GET',
         cache: 'no-store'
     }).then(function(response) {
