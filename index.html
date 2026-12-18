@@ -85,18 +85,6 @@
         .home-mix-hero-count { margin-top:1px; color:rgba(255,255,255,.52); font-size:10px; line-height:1.3; }
         .home-mix-hero.is-playing .home-mix-play-disc { box-shadow:0 0 0 7px rgba(255,255,255,.09),0 0 35px rgba(80,202,183,.30); }
         .home-mix-refresh { position:absolute; z-index:2; top:11px; right:11px; width:31px; height:31px; display:grid; place-items:center; border:1px solid rgba(255,255,255,.17); border-radius:50%; background:rgba(7,11,19,.28); color:rgba(255,255,255,.82); font-size:17px; line-height:1; cursor:pointer; }
-        .home-mix-track-list { display:flex; flex-direction:column; gap:7px; margin-top:10px; }
-        .home-mix-track-row { display:flex; align-items:center; gap:9px; min-width:0; padding:7px; border:1px solid var(--border); border-radius:13px; background:var(--bg-card); }
-        .home-mix-track-main { display:flex; align-items:center; gap:10px; flex:1; min-width:0; padding:0; border:0; background:transparent; color:var(--text-main); text-align:left; cursor:pointer; }
-        .home-mix-track-cover { display:block; flex:0 0 44px; width:44px; height:44px; border-radius:8px; object-fit:cover; background:var(--bg-body); }
-        .home-mix-track-copy { display:flex; flex-direction:column; gap:3px; flex:1; min-width:0; }
-        .home-mix-track-title,.home-mix-track-meta { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .home-mix-track-title { font-size:13px; font-weight:650; }
-        .home-mix-track-meta { color:var(--text-sub); font-size:10px; }
-        .home-mix-track-add { display:grid; flex:0 0 36px; width:36px; height:36px; place-items:center; border:1px solid var(--border); border-radius:50%; background:var(--bg-body); color:var(--accent); font-size:22px; line-height:1; cursor:pointer; }
-        .home-mix-track-add:disabled { opacity:.9; cursor:default; }
-        .home-mix-track-more { width:100%; min-height:38px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); font-size:12px; font-weight:650; cursor:pointer; }
-        .home-mix-track-state { padding:10px 12px; border:1px dashed var(--border); border-radius:12px; color:var(--text-sub); font-size:12px; line-height:1.4; }
         .home-mix-refresh:active { transform:rotate(35deg); }
         @keyframes fxMixAmbientOne { 0% { transform:translate3d(-2%,1%,0) scale(1.02) rotate(0deg); } 50% { transform:translate3d(3%,-2%,0) scale(1.09) rotate(4deg); } 100% { transform:translate3d(-1%,-3%,0) scale(1.04) rotate(-3deg); } }
         @keyframes fxMixAmbientTwo { 0% { transform:translate3d(2%,-2%,0) scale(1.02) rotate(0deg); } 100% { transform:translate3d(-3%,3%,0) scale(1.10) rotate(-5deg); } }
@@ -819,7 +807,6 @@
                     <span class="home-mix-hero-count" id="home-mix-count" aria-live="polite">Загружаем треки…</span>
                 </button>
             </div>
-            <div id="home-mix-track-list" class="home-mix-track-list" aria-live="polite"></div>
         </section>
 
         <section class="home-section" aria-labelledby="home-followed-releases-title">
