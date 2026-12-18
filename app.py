@@ -1972,7 +1972,7 @@ def seed_popular_artists_catalog():
 def list_public_catalog_releases():
     """List recent published release cards for the Home discovery page."""
     try:
-        limit = max(1, min(int(request.args.get("limit", 16)), 30))
+        limit = max(1, min(int(request.args.get("limit", 16)), 60))
     except (TypeError, ValueError):
         return jsonify({"status": "error", "message": "Некорректный лимит"}), 400
 
