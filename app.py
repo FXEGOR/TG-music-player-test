@@ -78,6 +78,11 @@ from backend.telegram_intake import (
 )
 from backend.telegram_gateway import route_telegram_file_request
 from backend.account_social import create_account_social_blueprint
+from backend.telegram_oidc import (
+    create_telegram_oidc_blueprint,
+    ensure_telegram_oidc_schema,
+    hash_auth_token,
+)
 from backend.youtube_channels import (
     channel_resource_to_collection_item,
     parse_youtube_channel_reference,
@@ -134,6 +139,16 @@ YOUTUBE_CACHE_DB_PATH = Path(str(
     _setting("FX_YOUTUBE_CACHE_DB_PATH")
     or (BASE_DIR / "data" / "youtube_cache.db")
 ))
+TELEGRAM_OIDC_CLIENT_ID = str(_setting("TELEGRAM_OIDC_CLIENT_ID", "") or "").strip()
+TELEGRAM_OIDC_CLIENT_SECRET = str(_setting("TELEGRAM_OIDC_CLIENT_SECRET", "") or "").strip()
+TELEGRAM_OIDC_REDIRECT_URI = str(_setting(
+    "TELEGRAM_OIDC_REDIRECT_URI",
+    "https://cute1world.pythonanywhere.com/api/auth/telegram/callback",
+) or "").strip()
+TELEGRAM_OIDC_FRONTEND_URL = str(_setting(
+    "TELEGRAM_OIDC_FRONTEND_URL",
+    "https://fxegor.github.io/TG-music-player-test/",
+) or "").strip()
 CORS_ALLOWED_ORIGINS = _setting("CORS_ALLOWED_ORIGINS", "*")
 
 if isinstance(CORS_ALLOWED_ORIGINS, str):
@@ -154,7 +169,7 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_INDEX_AUDIO_BYTES + (1024 * 1024)
 CORS(
     app,
     resources={r"/api/.*": {"origins": CORS_ALLOWED_ORIGINS}},
-    allow_headers=["Content-Type", "X-Telegram-Init-Data", "Range"],
+    allow_headers=["Content-Type", "X-Telegram-Init-Data", "Authorization", "Range"],
     expose_headers=["Content-Length", "Content-Range", "Accept-Ranges", "Server-Timing"],
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
 )
@@ -188,7 +203,7 @@ VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v")
 AUDIO_EXTS = (".mp3", ".m4a", ".ogg", ".oga", ".wav", ".flac", ".aac")
 INIT_DATA_MAX_AGE_SECONDS = 24 * 60 * 60
 STREAM_TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
-DB_SCHEMA_VERSION = 9
+DB_SCHEMA_VERSION = 10
 TELEGRAM_GET_MAX_ATTEMPTS = 3
 TELEGRAM_FILE_MAX_ATTEMPTS = 3
 OUTBOX_MAX_ATTEMPTS = 12
@@ -512,6 +527,7 @@ def init_db() -> None:
                 FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
             )"""
         )
+        ensure_telegram_oidc_schema(conn)
 
         # Public FX identities are deliberately separate from Telegram IDs.
         add_column_if_missing(conn, "users", "public_id", "public_id TEXT")
@@ -641,16 +657,63 @@ def require_telegram_user(func):
     def wrapper(*args, **kwargs):
         raw_init_data = request.headers.get("X-Telegram-Init-Data", "")
         user = validate_telegram_init_data(raw_init_data)
-        if not user:
-            return jsonify({"status": "error", "code": "UNAUTHORIZED", "message": "Откройте приложение через Telegram"}), 401
 
-        g.telegram_user = user
-        g.telegram_user_id = str(user["id"])
+        if user:
+            g.telegram_user = user
+            g.telegram_user_id = str(user["id"])
+            try:
+                with db_session() as conn:
+                    g.fx_user_id = ensure_user_identity(conn, g.telegram_user_id)
+            except sqlite3.Error:
+                logger.exception("Could not register Telegram Mini App user")
+                return jsonify({"status": "error", "message": "Ошибка базы данных"}), 500
+            return func(*args, **kwargs)
+
+        authorization = str(request.headers.get("Authorization") or "")
+        session_token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+        if not session_token or len(session_token) > 256:
+            return jsonify({
+                "status": "error",
+                "code": "UNAUTHORIZED",
+                "message": "Войди через Telegram или открой приложение через кнопку Menu в боте.",
+            }), 401
+
         try:
             with db_session() as conn:
-                ensure_user_identity(conn, g.telegram_user_id)
+                row = conn.execute(
+                    """SELECT user_id, telegram_user_id, user_data, expires_at, last_used_at
+                       FROM auth_sessions
+                       WHERE token_hash=? AND revoked_at IS NULL AND expires_at>? LIMIT 1""",
+                    (hash_auth_token(session_token), int(time.time())),
+                ).fetchone()
+                if not row:
+                    return jsonify({
+                        "status": "error",
+                        "code": "UNAUTHORIZED",
+                        "message": "Сессия истекла. Войди через Telegram ещё раз.",
+                    }), 401
+
+                try:
+                    session_user = json.loads(row["user_data"] or "{}")
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    session_user = {}
+                if not isinstance(session_user, dict):
+                    session_user = {}
+                telegram_user_id = str(row["telegram_user_id"] or "").strip()
+                if not telegram_user_id.isdigit():
+                    return jsonify({"status": "error", "code": "UNAUTHORIZED", "message": "Некорректная сессия."}), 401
+
+                g.telegram_user = session_user
+                g.telegram_user_id = telegram_user_id
+                g.fx_user_id = str(row["user_id"])
+                ensure_user_identity(conn, telegram_user_id)
+                if int(row["last_used_at"] or 0) <= int(time.time()) - 600:
+                    conn.execute(
+                        "UPDATE auth_sessions SET last_used_at=? WHERE token_hash=? AND revoked_at IS NULL",
+                        (int(time.time()), hash_auth_token(session_token)),
+                    )
         except sqlite3.Error:
-            logger.exception("Could not register Telegram user")
+            logger.exception("Could not validate FX browser session")
             return jsonify({"status": "error", "message": "Ошибка базы данных"}), 500
 
         return func(*args, **kwargs)
@@ -673,6 +736,16 @@ app.register_blueprint(create_account_social_blueprint(
     ensure_user_identity=ensure_user_identity,
     utc_now=utc_now,
     is_admin_provider=lambda telegram_id: str(telegram_id) in parse_admin_ids(_setting("FX_CATALOG_ADMIN_IDS", "")),
+))
+
+app.register_blueprint(create_telegram_oidc_blueprint(
+    db_session=db_session,
+    ensure_user_identity=ensure_user_identity,
+    client_id=TELEGRAM_OIDC_CLIENT_ID,
+    client_secret=TELEGRAM_OIDC_CLIENT_SECRET,
+    redirect_uri=TELEGRAM_OIDC_REDIRECT_URI,
+    frontend_url=TELEGRAM_OIDC_FRONTEND_URL,
+    utc_now=utc_now,
 ))
 
 
