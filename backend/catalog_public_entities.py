@@ -401,6 +401,8 @@ def list_public_artists(
            AND a.verification_status='verified'
            {where_sql}
          ORDER BY
+           CASE WHEN a.featured_order IS NULL THEN 1 ELSE 0 END,
+           a.featured_order ASC,
            CASE WHEN COALESCE(a.updated_at, '')='' THEN 1 ELSE 0 END,
            a.updated_at DESC,
            a.name COLLATE NOCASE,
