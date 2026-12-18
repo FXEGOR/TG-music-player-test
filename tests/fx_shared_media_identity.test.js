@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const appSource = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const htmlSource = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 function extractFunction(startMarker, endMarker) {
     const start = appSource.indexOf(startMarker);
@@ -40,6 +41,25 @@ const context = vm.createContext({
 });
 vm.runInContext(functionsUnderTest, context);
 
+
+test('Home presents Mix as play-first and does not expose its individual tracks', () => {
+    assert.match(htmlSource, /onclick="playHomeMusicMix\(\)"/);
+    assert.doesNotMatch(htmlSource, /home-mix-track-list/);
+    assert.doesNotMatch(appSource, /home-mix-track-list|home-mix-track-row|home-mix-track-add/);
+
+    const rendererStart = appSource.indexOf('function renderHomeMusicFeed(items, error) {');
+    const rendererEnd = appSource.indexOf('function loadHomeMusicFeed(forceRefresh) {', rendererStart);
+    assert.notEqual(rendererStart, -1);
+    assert.notEqual(rendererEnd, -1);
+    const renderer = appSource.slice(rendererStart, rendererEnd);
+    assert.doesNotMatch(renderer, /createElement|cleanName\(|trackMetaText\(/);
+
+    const playbackStart = appSource.indexOf('function playHomeMusicMix() {');
+    const playbackEnd = appSource.indexOf('function syncHomeMixPlaybackState', playbackStart);
+    assert.notEqual(playbackStart, -1);
+    assert.notEqual(playbackEnd, -1);
+    assert.match(appSource.slice(playbackStart, playbackEnd), /startQueueFromList/);
+});
 
 test('Media defaults to all tracks in their natural order with no Mix priority', () => {
     const tracks = [
