@@ -8,10 +8,10 @@ var vkPrefix = atob('aHR0cHM6Ly92ay5jb20vdmlkZW9fZXh0LnBocD9vaWQ9');
 var savedTracks = [];
 var fxHapticsEnabled = localStorage.getItem('fx_haptics') !== '0';
 var fxShowTrackInfo = localStorage.getItem('fx_show_track_info') !== '0';
-var fxMediaSortMode = localStorage.getItem('fx_media_sort') || 'date';
-if (fxMediaSortMode === 'default' ||
-    ['date','title','artist','year','video'].indexOf(fxMediaSortMode) === -1) {
-    fxMediaSortMode = 'date';
+var FX_MEDIA_SORT_STORAGE_KEY = 'fx_media_sort_v2';
+var fxMediaSortMode = localStorage.getItem(FX_MEDIA_SORT_STORAGE_KEY) || 'default';
+if (['default','date','title','artist','year','video'].indexOf(fxMediaSortMode) === -1) {
+    fxMediaSortMode = 'default';
 }
 var myMusic = (typeof customMusic !== 'undefined') ? customMusic : [];
 var tracks = myMusic.slice();
@@ -5595,22 +5595,22 @@ function getMediaYearValue(track) {
 // Returning to the main All tracks view must never leave the old video-only
 // filter active. Other sort choices still remain available to the user.
 function normalizeMediaSortModeForAllTracks(mode) {
-    if (mode === 'video' || mode === 'default') return 'date';
-    return ['date','title','artist','year'].indexOf(mode) !== -1 ? mode : 'date';
+    return ['default','date','title','artist','year','video'].indexOf(mode) !== -1
+        ? mode : 'default';
 }
 
 function sortMediaTracksForDisplay(items, mode, globalSearch) {
+    // Default is a neutral view: show every item in the collection's natural
+    // order. Sorting and the video-only filter are applied only on request.
     var list = Array.isArray(items) ? items.slice() : [];
-    var sortMode = mode || 'date';
+    var sortMode = mode || 'default';
 
-    if (sortMode === 'default') sortMode = 'date';
     if (sortMode === 'video') {
-        // Video is an optional content filter, not the normal Media view.
         if (globalSearch) return list;
         list = list.filter(function(item) {
             return item && (item.type === 'tg_video' || item.type === 'yt' || item.type === 'video');
         });
-        sortMode = 'date';
+        return list.sort(function(a,b) { return getMediaAddedValue(b) - getMediaAddedValue(a); });
     }
 
     if (sortMode === 'date') {
@@ -5634,8 +5634,8 @@ function toggleMediaSortMenu(event) {
 function setMediaSortMode(mode) {
     var modes = ['default','date','title','artist','year','video'];
     if (modes.indexOf(mode) === -1) return;
-    fxMediaSortMode = mode === 'default' ? 'date' : mode;
-    try { localStorage.setItem('fx_media_sort', fxMediaSortMode); } catch (e) {}
+    fxMediaSortMode = mode;
+    try { localStorage.setItem(FX_MEDIA_SORT_STORAGE_KEY, fxMediaSortMode); } catch (e) {}
     var menu = document.getElementById('media-sort-menu');
     if (menu) menu.classList.remove('open');
     if (currentPl !== 'playlists') renderMediaList();
@@ -5878,22 +5878,6 @@ function addTrackToPersonalMedia(track) {
         savedTracks.splice(metadataIndex, 1, copy);
     } else {
         savedTracks.push(copy);
-    }
-
-    // A saved Mix item is an audio track. If the Media tab was left in its
-    // persistent video-only mode, that filter would hide the new item even
-    // though it was correctly stored in the personal collection.
-    if (copy.type === 'fx_shared' && typeof fxMediaSortMode !== 'undefined' &&
-        fxMediaSortMode === 'video') {
-        fxMediaSortMode = 'default';
-        try { localStorage.setItem('fx_media_sort', 'default'); } catch (e) {}
-    }
-    // When the user saves from inside Media search, remove the old query so
-    // the just-saved track is not hidden by a query it does not match.
-    if (copy.type === 'fx_shared' && typeof document !== 'undefined' &&
-        typeof activeTab !== 'undefined' && activeTab === 'media') {
-        var mediaSearchInput = document.getElementById('search-input');
-        if (mediaSearchInput) mediaSearchInput.value = '';
     }
 
     tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
@@ -7157,7 +7141,7 @@ function selectMediaSection(id, name) {
     currentPl = id;
     if (id === 'all') {
         fxMediaSortMode = normalizeMediaSortModeForAllTracks(fxMediaSortMode);
-        try { localStorage.setItem('fx_media_sort', fxMediaSortMode); } catch (e) {}
+        try { localStorage.setItem(FX_MEDIA_SORT_STORAGE_KEY, fxMediaSortMode); } catch (e) {}
     }
     var box = document.getElementById('media-list'); 
     if(box) box.innerHTML = '';

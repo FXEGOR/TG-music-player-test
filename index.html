@@ -983,6 +983,7 @@
                 <div class="sort-control">
                     <button class="icon-btn media-icon-btn" id="media-sort-btn" onclick="toggleMediaSortMenu(event)" aria-label="Сортировка" title="Сортировка"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;margin-left:-5px;"><path d="m7 10 5 5 5-5"/></svg></button>
                     <div class="sort-menu" id="media-sort-menu">
+                        <button type="button" data-sort="default" onclick="setMediaSortMode('default')">Все треки</button>
                         <button type="button" data-sort="date" onclick="setMediaSortMode('date')">По дате добавления</button>
                         <button type="button" data-sort="title" onclick="setMediaSortMode('title')">По названию</button>
                         <button type="button" data-sort="artist" onclick="setMediaSortMode('artist')">По исполнителю</button>

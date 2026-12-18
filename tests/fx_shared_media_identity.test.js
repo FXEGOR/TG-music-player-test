@@ -41,16 +41,27 @@ const context = vm.createContext({
 vm.runInContext(functionsUnderTest, context);
 
 
-test('Media defaults to newest-first and keeps all audio and video tracks visible', () => {
+test('Media defaults to all tracks in their natural order with no Mix priority', () => {
+    const tracks = [
+        { id: 'library-first', type: 'tg_audio', title: 'Existing track', addedAt: 1000 },
+        { id: 'saved-mix', type: 'fx_shared', title: 'Newly saved Mix track', addedAt: 3000 },
+        { id: 'library-video', type: 'tg_video', title: 'Video', addedAt: 2000 }
+    ];
+
+    const visible = context.sortMediaTracksForDisplay(tracks, 'default', false);
+    assert.deepEqual(visible.map(item => item.id), ['library-first', 'saved-mix', 'library-video']);
+    assert.equal(visible.length, 3);
+});
+
+test('date sorting is available only when selected by the user', () => {
     const tracks = [
         { id: 'old-audio', type: 'fx_shared', title: 'Old audio', addedAt: 1000 },
-        { id: 'new-audio', type: 'fx_shared', title: 'New audio', addedAt: 3000 },
+        { id: 'new-audio', type: 'tg_audio', title: 'New audio', addedAt: 3000 },
         { id: 'middle-video', type: 'tg_video', title: 'Video', addedAt: 2000 }
     ];
 
-    const visible = context.sortMediaTracksForDisplay(tracks, undefined, false);
+    const visible = context.sortMediaTracksForDisplay(tracks, 'date', false);
     assert.deepEqual(visible.map(item => item.id), ['new-audio', 'middle-video', 'old-audio']);
-    assert.equal(visible.length, 3);
 });
 
 test('the optional video filter applies only when explicitly selected', () => {
@@ -69,11 +80,12 @@ test('the optional video filter applies only when explicitly selected', () => {
     );
 });
 
-test('opening All tracks clears a stale video-only mode back to date order', () => {
-    assert.equal(context.normalizeMediaSortModeForAllTracks('video'), 'date');
-    assert.equal(context.normalizeMediaSortModeForAllTracks('default'), 'date');
+test('opening All tracks preserves only explicitly selected view modes', () => {
+    assert.equal(context.normalizeMediaSortModeForAllTracks('video'), 'video');
+    assert.equal(context.normalizeMediaSortModeForAllTracks('default'), 'default');
     assert.equal(context.normalizeMediaSortModeForAllTracks('title'), 'title');
     assert.equal(context.normalizeMediaSortModeForAllTracks('date'), 'date');
+    assert.equal(context.normalizeMediaSortModeForAllTracks('legacy'), 'default');
 });
 
 test('legacy phantom Mix saves are cleared and cannot keep a stale checkmark', () => {
@@ -98,21 +110,18 @@ test('legacy phantom Mix saves are cleared and cannot keep a stale checkmark', (
 });
 
 
-test('saving a Mix audio track clears the persistent video-only Media filter', () => {
+test('saving a Mix track does not change the selected Media view mode', () => {
     context.savedTracks = [];
     context.tracks = [];
     context.fxMediaSortMode = 'video';
-    const writes = [];
-    context.localStorage = { setItem(key, value) { writes.push([key, value]); } };
 
     const source = context.fxHomeMusicTrackFromItem({
         archive_id: 84, public_id: 'archive:84', source_kind: 'archive',
-        title: 'Visible Mix track', artist_names: 'Mix Artist'
+        title: 'Saved Mix track', artist_names: 'Mix Artist'
     });
 
     assert.equal(context.addTrackToPersonalMedia(source), true);
-    assert.equal(context.fxMediaSortMode, 'default');
-    assert.ok(writes.some(([key, value]) => key === 'fx_media_sort' && value === 'default'));
+    assert.equal(context.fxMediaSortMode, 'video');
     assert.equal(context.tracks.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
 });
 
