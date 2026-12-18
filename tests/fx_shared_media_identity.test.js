@@ -87,6 +87,30 @@ test('saved metadata-only shared tracks keep the same source identity', () => {
     }), false);
 });
 
+test('shared Mix tracks remain external until explicitly saved in the personal collection', () => {
+    context.savedTracks = [];
+    const sources = [61, 62, 63].map(id => context.fxHomeMusicTrackFromItem({
+        archive_id: id,
+        public_id: 'archive:' + id,
+        source_kind: 'archive',
+        title: 'Shared track ' + id,
+        artist_names: 'Shared artist'
+    }));
+
+    // Even if shared feed/archive objects are present in the aggregate array,
+    // they are not personal saves. Membership is owned by savedTracks only.
+    context.tracks = sources.slice();
+    sources.forEach(source => {
+        assert.equal(context.isTrackInPersonalMedia(source), false);
+    });
+
+    assert.equal(context.addTrackToPersonalMedia(sources[1]), true);
+    assert.equal(context.isTrackInPersonalMedia(sources[0]), false);
+    assert.equal(context.isTrackInPersonalMedia(sources[1]), true);
+    assert.equal(context.isTrackInPersonalMedia(sources[2]), false);
+    assert.equal(context.savedTracks.length, 1);
+});
+
 test('Mix archive tracks can be added to My Media and remain individually identifiable', () => {
     context.savedTracks = [];
     context.tracks = [];
