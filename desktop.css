@@ -236,11 +236,11 @@
     .header-search-trigger:hover {
         color: var(--accent);
         border-color: rgba(183,238,118,.35);
-        transform: translateY(-1px);
+        transform: translate(-50%, calc(-50% - 1px));
     }
 
     #header-add-btn.collection-add-action {
-        min-width: 158px;
+        min-width: 142px;
         height: 42px;
         border-radius: 13px;
         padding: 0 17px;
