@@ -695,6 +695,7 @@
     $('track-genre-input').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();addTrackGenre();}});
     var popularSeedPollTimer = null;
     var popularSeedFinishedRefresh = false;
+    var popularSeedLastCompletedCount = 0;
 
     function refreshPopularArtistSeedStatus() {
       var output=$('popular-artists-status');
@@ -703,11 +704,19 @@
         var counts=data.counts||{};
         var total=Number(data.total)||0;
         var done=Number(data.done)||0;
+        var completed=Number(counts.completed)||0;
         var queued=Number(counts.queued)||0;
         var processing=Number(counts.processing)||0;
         var retry=Number(counts.retry)||0;
         var skipped=Number(counts.skipped)||0;
         var failed=Number(counts.failed)||0;
+
+        // Successful artists are committed one by one on the server. Refresh
+        // the visible catalog as soon as the successful-card count changes.
+        if(completed!==popularSeedLastCompletedCount){
+          popularSeedLastCompletedCount=completed;
+          Promise.all([loadArtists(),loadStats()]);
+        }
 
         if(!total){
           output.textContent='Популярные исполнители ещё не поставлены в очередь.';
@@ -718,7 +727,9 @@
             Promise.all([loadArtists(),loadStats()]);
           }
         }else{
-          output.textContent='Фоновый импорт: '+done+' из '+total+
+          output.textContent='Фоновый импорт: заданий завершено '+done+' из '+total+
+            ' · карточек готово: '+completed+
+            ' · пропущено: '+skipped+
             ' · в очереди: '+queued+
             ' · обрабатываются: '+processing+
             (retry?' · ожидают повтора: '+retry:'')+
