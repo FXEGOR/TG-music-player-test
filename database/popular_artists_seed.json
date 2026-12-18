@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "description": "Seed list for the existing FX artists catalog. Import is idempotent and creates no separate artist-card type.",
+  "sources": {
+    "spotify_wrapped_2026": "https://newsroom.spotify.com/2026-12-02/2026-wrapped-top-artists-songs-albums-podcasts-audiobooks/",
+    "spotify_monthly_listeners_2026_12": "https://github.com/eduair94/spotify-monthly-listeners/blob/main/LEADERBOARD.md",
+    "vk_music_2026": "https://vk.company.ru/ru/press/releases/12536/"
+  },
+  "artists": [
+    {
+      "name": "Bad Bunny",
+      "featured_order": 1,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "Drake",
+      "featured_order": 2,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "Taylor Swift",
+      "featured_order": 3,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "The Weeknd",
+      "featured_order": 4,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "BTS",
+      "featured_order": 5,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "Justin Bieber",
+      "featured_order": 6,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "Bruno Mars",
+      "featured_order": 7,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "Ariana Grande",
+      "featured_order": 8,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "Arijit Singh",
+      "featured_order": 9,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "Michael Jackson",
+      "featured_order": 10,
+      "source": "spotify_wrapped_2026"
+    },
+    {
+      "name": "Rihanna",
+      "featured_order": 11,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Lady Gaga",
+      "featured_order": 12,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Ed Sheeran",
+      "featured_order": 13,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Sia",
+      "featured_order": 14,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Coldplay",
+      "featured_order": 15,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Katy Perry",
+      "featured_order": 16,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "SZA",
+      "featured_order": 17,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Mariah Carey",
+      "featured_order": 18,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Olivia Rodrigo",
+      "featured_order": 19,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Shakira",
+      "featured_order": 20,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "David Guetta",
+      "featured_order": 21,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Billie Eilish",
+      "featured_order": 22,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Maroon 5",
+      "featured_order": 23,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Tame Impala",
+      "featured_order": 24,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Dua Lipa",
+      "featured_order": 25,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Lana Del Rey",
+      "featured_order": 26,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Eminem",
+      "featured_order": 27,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Pitbull",
+      "featured_order": 28,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "KAROL G",
+      "featured_order": 29,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "J Balvin",
+      "featured_order": 30,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Kanye West",
+      "featured_order": 31,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Kendrick Lamar",
+      "featured_order": 32,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Travis Scott",
+      "featured_order": 33,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Daddy Yankee",
+      "featured_order": 34,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Calvin Harris",
+      "featured_order": 35,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Elton John",
+      "featured_order": 36,
+      "source": "spotify_monthly_listeners_2026_12"
+    },
+    {
+      "name": "Баста",
+      "featured_order": 37,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "Zivert",
+      "featured_order": 38,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "Miyagi & Эндшпиль",
+      "featured_order": 39,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "Jakone",
+      "featured_order": 40,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "SAYAN",
+      "featured_order": 41,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "VILLIAN",
+      "featured_order": 42,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "ICEGERGERT",
+      "featured_order": 43,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "Guf",
+      "featured_order": 44,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "Aarne",
+      "featured_order": 45,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "Toxi$",
+      "featured_order": 46,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "Big Baby Tape",
+      "featured_order": 47,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "madk1d",
+      "featured_order": 48,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "MIA BOYKA",
+      "featured_order": 49,
+      "source": "vk_music_2026"
+    },
+    {
+      "name": "MONA",
+      "featured_order": 50,
+      "source": "vk_music_2026"
+    }
+  ]
+}

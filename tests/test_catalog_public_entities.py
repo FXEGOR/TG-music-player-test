@@ -2,7 +2,7 @@
 import sqlite3
 import unittest
 
-from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_releases, lookup_public_collection_artists
+from backend.catalog_public_entities import get_public_artist, get_public_release, list_public_artists, list_public_releases, lookup_public_collection_artists
 
 
 class PublicCatalogEntitiesTests(unittest.TestCase):
@@ -14,7 +14,8 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
             CREATE TABLE artists (
                 id INTEGER PRIMARY KEY, public_id TEXT, name TEXT, artist_type TEXT,
                 disambiguation TEXT, description TEXT, country_code TEXT, begin_date TEXT,
-                end_date TEXT, verification_status TEXT, visibility_status TEXT
+                end_date TEXT, verification_status TEXT, visibility_status TEXT,
+                updated_at TEXT, featured_order INTEGER
             );
             CREATE TABLE artist_aliases (
                 id INTEGER PRIMARY KEY, artist_id INTEGER, alias TEXT, locale TEXT, alias_type TEXT
@@ -156,6 +157,19 @@ class PublicCatalogEntitiesTests(unittest.TestCase):
         self.assertEqual([x["public_id"] for x in artist["releases"]], ["release-public"])
         self.assertEqual([x["public_id"] for x in artist["tracks"]], ["track-public"])
         self.assertNotIn("PRIVATE_TELEGRAM_FILE_ID", repr(artist))
+
+    def test_featured_artists_are_listed_before_recently_updated_artists(self):
+        self.conn.execute("UPDATE artists SET featured_order=5 WHERE id=1")
+        self.conn.execute(
+            """INSERT INTO artists
+               (id,public_id,name,artist_type,verification_status,visibility_status,updated_at,featured_order)
+               VALUES (3,'artist-featured','Featured Artist','person','verified','public','2026-01-01',1)"""
+        )
+        items = list_public_artists(self.conn, limit=10)
+        self.assertEqual(
+            [item["public_id"] for item in items],
+            ["artist-featured", "artist-public"],
+        )
 
     def test_artist_image_can_use_catalog_unknown_image_asset(self):
         self.conn.execute("DELETE FROM artist_images WHERE artist_id=1")

@@ -13,8 +13,20 @@
         body.amoled-theme { --bg-body:#000; --bg-card:#050505; --bg-bar:#000; --accent:#86a4ff; --text-main:#f5f7ff; --text-sub:#858a98; --border:#171717; }
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         body { background: var(--bg-body); color: var(--text-main); font-family: sans-serif; margin: 0 auto; max-width: 480px; padding: calc(14px + var(--fx-content-safe-top, 0px)) 16px 155px; }
-        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; height: 38px; }
+        .header { position:relative; z-index:720; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; height: 38px; }
+        .header-title-group { position:relative; display:flex; align-items:center; gap:5px; min-width:0; }
         .header h2 { margin: 0; font-size: 22px; }
+        .header-section-trigger { width:30px; height:30px; display:none; align-items:center; justify-content:center; padding:0; border:0; border-radius:50%; background:transparent; color:var(--text-sub); cursor:pointer; }
+        .header-section-trigger svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; transition:transform .18s ease; }
+        .header-section-trigger[aria-expanded="true"] svg { transform:rotate(180deg); color:var(--accent); }
+        .header-section-menu { display:none; position:absolute; top:calc(100% + 12px); left:0; z-index:740; width:min(290px,calc(100vw - 32px)); padding:6px; border:1px solid var(--border); border-radius:15px; background:var(--bg-card); box-shadow:0 16px 38px rgba(0,0,0,.48); }
+        .header-section-menu.open { display:block; animation:fxSectionMenuIn .14s ease-out; }
+        @keyframes fxSectionMenuIn { from { opacity:0; transform:translateY(-5px); } to { opacity:1; transform:translateY(0); } }
+        .header-section-menu button { width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:11px 12px; border:0; border-radius:10px; background:transparent; color:var(--text-main); text-align:left; cursor:pointer; }
+        .header-section-menu button + button { border-top:1px solid var(--border); border-top-left-radius:0; border-top-right-radius:0; }
+        .header-section-menu button.active { background:rgba(128,160,255,.10); }
+        .header-section-menu button span { font-size:13px; font-weight:700; }
+        .header-section-menu button small { color:var(--text-sub); font-size:10px; }
         .header-actions { display: flex; gap: 8px; }
         .h-btn { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border); width: 38px; height: 38px; border-radius: 50%; font-size: 18px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .h-btn.accent { background: var(--accent); color: #000; border: none; font-weight: bold; }
@@ -97,6 +109,25 @@
         .home-artist-directory-tools { display:flex; align-items:center; gap:8px; margin:0 0 9px; }
         .home-artist-directory-search { flex:1; min-width:0; height:36px; box-sizing:border-box; padding:0 11px; border:1px solid var(--border); border-radius:11px; background:var(--bg-card); color:var(--text-main); font:inherit; font-size:12px; }
         .home-artist-directory-note { margin:0 0 8px; color:var(--text-sub); font-size:10px; line-height:1.4; }
+
+        .home-directory-page { padding:2px 0 24px; }
+        .home-directory-heading { margin:2px 0 14px; }
+        .home-directory-kicker { color:var(--accent); font-size:10px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+        .home-directory-description { margin-top:5px; color:var(--text-sub); font-size:11px; line-height:1.45; }
+        .home-directory-count { margin:0 0 11px; color:var(--text-sub); font-size:10px; }
+        .home-directory-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; }
+        .home-directory-artist-card,.home-directory-release-card { width:100%; min-width:0; display:flex; flex-direction:column; align-items:stretch; padding:10px; border:1px solid var(--border); border-radius:15px; background:var(--bg-card); color:var(--text-main); text-align:left; cursor:pointer; transition:border-color .15s ease,transform .15s ease,background .15s ease; }
+        .home-directory-artist-card:active,.home-directory-release-card:active { transform:scale(.985); border-color:var(--accent); }
+        .home-directory-artist-card img { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:12px; margin-bottom:10px; background:var(--bg-body); }
+        .home-directory-artist-name,.home-directory-release-name { display:block; width:100%; overflow:hidden; color:var(--text-main); font-size:13px; line-height:1.3; font-weight:750; text-overflow:ellipsis; }
+        .home-directory-artist-meta,.home-directory-release-meta { display:block; width:100%; margin-top:4px; overflow:hidden; color:var(--text-sub); font-size:10px; line-height:1.4; text-overflow:ellipsis; }
+        .home-directory-release-card img { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:12px; margin-bottom:10px; background:var(--bg-body); }
+        .home-directory-empty { grid-column:1/-1; }
+        @media (max-width:360px) {
+            .home-directory-grid { gap:8px; }
+            .home-directory-artist-card,.home-directory-release-card { padding:8px; border-radius:13px; }
+            .home-directory-artist-card img,.home-directory-release-card img { border-radius:10px; }
+        }
 
         .home-artist-card { flex:0 0 82px; width:82px; display:flex; flex-direction:column; align-items:center; gap:7px; padding:0; border:0; background:transparent; color:var(--text-main); text-align:center; cursor:pointer; scroll-snap-align:start; }
         .home-artist-card img { width:68px; height:68px; border-radius:50%; object-fit:cover; background:var(--bg-card); border:2px solid var(--border); }
@@ -728,10 +759,30 @@
 </head>
 <body>
     <div class="header">
-        <h2 id="page-title">Главная</h2>
+        <div class="header-title-group">
+            <h2 id="page-title">Главная</h2>
+            <button type="button" class="header-section-trigger" id="header-section-trigger"
+                aria-label="Открыть разделы" aria-haspopup="true" aria-expanded="false"
+                onclick="toggleHomeSectionMenu()">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="header-section-menu" id="header-section-menu" role="menu" aria-label="Разделы FX">
+                <button type="button" role="menuitem" data-home-view="home" onclick="setHomeDirectoryView('home')">
+                    <span>Главная</span><small>Подборки и обновления</small>
+                </button>
+                <button type="button" role="menuitem" data-home-view="artists" onclick="setHomeDirectoryView('artists')">
+                    <span>Исполнители</span><small>Каталог артистов FX</small>
+                </button>
+                <button type="button" role="menuitem" data-home-view="albums" onclick="setHomeDirectoryView('albums')">
+                    <span>Альбомы</span><small>Альбомы, EP и синглы</small>
+                </button>
+            </div>
+        </div>
         <div class="header-actions" id="header-btns" style="display:none;">
-            <button class="h-btn accent" onclick="onAddClick()">＋</button>
-            <button class="h-btn" onclick="toggleSearch()" aria-label="Поиск" title="Поиск"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg></button>
+            <button class="h-btn accent" id="header-add-btn" onclick="onAddClick()">＋</button>
+            <button class="h-btn" id="header-search-btn" onclick="toggleSearch()" aria-label="Поиск" title="Поиск">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
+            </button>
         </div>
     </div>
     <div class="search-wrap" id="search-wrap">
@@ -741,7 +792,8 @@
     <script>window.onerror = function(m, u, l) { if (m === 'Script error.' && l === 0) return; var b = document.getElementById('err-box'); b.style.display = 'block'; b.innerText = 'Ошибка: ' + m + ' (строка ' + l + ')'; };</script>
 
         <!-- ГЛАВНОЕ -->
-    <main id="tab-home" class="home-page" style="display:none;" aria-label="Главное">
+    <main id="tab-home" class="home-page" style="display:none;" aria-label="Главная">
+      <div id="home-main-view">
 
         <section class="home-section home-mix-section" aria-label="Музыкальный микс">
             <div class="home-mix-hero" id="home-mix-hero">
@@ -879,6 +931,15 @@
                 </div>
             </div>
         </section>
+      </div>
+      <section id="home-directory-page" class="home-directory-page" style="display:none;" aria-live="polite">
+        <div class="home-directory-heading">
+          <div class="home-directory-kicker" id="home-directory-kicker">Каталог FX</div>
+          <div class="home-directory-description" id="home-directory-description">Полный каталог музыки FX.</div>
+        </div>
+        <div class="home-directory-count" id="home-directory-count"></div>
+        <div class="home-directory-grid" id="home-directory-grid"></div>
+      </section>
     </main>
 
     <!-- МЕДИА -->

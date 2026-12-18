@@ -401,6 +401,8 @@ def list_public_artists(
            AND a.verification_status='verified'
            {where_sql}
          ORDER BY
+           CASE WHEN a.featured_order IS NULL THEN 1 ELSE 0 END,
+           a.featured_order ASC,
            CASE WHEN COALESCE(a.updated_at, '')='' THEN 1 ELSE 0 END,
            a.updated_at DESC,
            a.name COLLATE NOCASE,
@@ -420,7 +422,7 @@ def list_public_releases(catalog_conn, *, limit: int = 16) -> List[Dict[str, Any
     Track counts include only tracks that are also public and verified.
     """
     try:
-        result_limit = max(1, min(int(limit), 30))
+        result_limit = max(1, min(int(limit), 60))
     except (TypeError, ValueError, OverflowError):
         result_limit = 16
 

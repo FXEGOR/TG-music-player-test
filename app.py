@@ -1928,11 +1928,51 @@ def list_public_catalog_artists():
         return jsonify({"status": "error", "message": "Не удалось загрузить карточки исполнителей"}), 500
 
 
+@app.post("/api/catalog/admin/seed-popular-artists")
+@require_telegram_user
+def seed_popular_artists_catalog():
+    """Import a small batch of provider-confirmed artists into the shared FX catalog."""
+    if not _catalog_admin_is_allowed(g.telegram_user_id):
+        return jsonify({
+            "status": "error",
+            "code": "CATALOG_ADMIN_REQUIRED",
+            "message": "Нет доступа к управлению каталогом",
+        }), 403
+
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"status": "error", "message": "Некорректный запрос"}), 400
+    try:
+        offset = max(0, int(payload.get("offset") or 0))
+        limit = int(payload.get("limit") or 4)
+    except (TypeError, ValueError, OverflowError):
+        return jsonify({"status": "error", "message": "Некорректный диапазон импорта"}), 400
+    if limit < 1 or limit > 5:
+        return jsonify({"status": "error", "message": "За один запрос можно обработать от 1 до 5 исполнителей"}), 400
+
+    try:
+        from backend.catalog_popular_artists import seed_popular_artists_batch
+
+        with connect_catalog_db(CATALOG_DB_PATH) as catalog_conn:
+            result = seed_popular_artists_batch(
+                catalog_conn,
+                offset=offset,
+                limit=limit,
+                proxies=HTTP_PROXIES,
+            )
+        return jsonify({"status": "ok", **result})
+    except ValueError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
+    except Exception:
+        logger.exception("Popular FX artist seeding failed")
+        return jsonify({"status": "error", "message": "Не удалось добавить популярных исполнителей"}), 500
+
+
 @app.get("/api/catalog/releases")
 def list_public_catalog_releases():
     """List recent published release cards for the Home discovery page."""
     try:
-        limit = max(1, min(int(request.args.get("limit", 16)), 30))
+        limit = max(1, min(int(request.args.get("limit", 16)), 60))
     except (TypeError, ValueError):
         return jsonify({"status": "error", "message": "Некорректный лимит"}), 400
 
