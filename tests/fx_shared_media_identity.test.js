@@ -80,6 +80,7 @@ test('saved metadata-only shared tracks keep the same source identity', () => {
 
     assert.ok(saved.id.startsWith('saved:fx-shared:meta:'));
     assert.equal(context.trackIdentity(saved), context.trackIdentity(original));
+    context.savedTracks = [saved];
     context.tracks = [saved];
     assert.equal(context.isTrackInPersonalMedia(original), true);
     assert.equal(context.isTrackInPersonalMedia({
