@@ -3631,6 +3631,7 @@ function setHomeDirectoryView(view) {
     var allowed = { home: true, artists: true, albums: true };
     if (!allowed[view]) view = 'home';
     fxHomeDirectoryView = view;
+    document.body.classList.toggle('fx-directory-page-active', view !== 'home');
     closeHomeSectionMenu();
 
     var main = document.getElementById('home-main-view');
@@ -3662,6 +3663,8 @@ function setHomeDirectoryView(view) {
     document.querySelectorAll('[data-home-view]').forEach(function(button) {
         button.classList.toggle('active', button.getAttribute('data-home-view') === view);
     });
+    var homeNavButton = document.getElementById('nav-home');
+    if (homeNavButton && activeTab === 'home') homeNavButton.classList.toggle('active', view === 'home');
 
     if (view === 'artists') {
         renderHomeArtistsDirectory(fxHomeCatalogArtists.items);
