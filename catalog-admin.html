@@ -155,7 +155,8 @@
     </section>
 
     <section id="artists-panel" class="panel hidden">
-      <div class="toolbar"><input id="artist-search" type="search" placeholder="Поиск исполнителя"><button id="new-artist" class="primary">＋ Исполнитель</button></div>
+      <div class="toolbar"><input id="artist-search" type="search" placeholder="Поиск исполнителя"><button id="seed-popular-artists" type="button">＋ Популярные</button><button id="new-artist" class="primary">＋ Исполнитель</button></div>
+      <div id="popular-artists-status" class="sub" aria-live="polite">Популярные исполнители добавляются в общий каталог FX; существующие карточки используются повторно.</div>
       <div class="layout">
         <div><div id="artist-list" class="list" style="margin-top:10px"></div></div>
         <form id="artist-form" class="editor panel">
@@ -692,7 +693,54 @@
     });
     $('add-track-genre').addEventListener('click',addTrackGenre);
     $('track-genre-input').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();addTrackGenre();}});
+    function seedPopularArtists() {
+      var button=$('seed-popular-artists');
+      var output=$('popular-artists-status');
+      if(button.disabled)return;
+      if(!window.confirm('Добавить до 50 популярных исполнителей в общий каталог FX? Существующие карточки будут использованы повторно. Новая карточка появится только после точного подтверждения MusicBrainz и Apple Music.'))return;
+
+      var offset=0,total=0;
+      var counts={created:0,linked:0,skipped:0,retry:0};
+      button.disabled=true;
+      output.textContent='Подбираем и проверяем совпадения…';
+
+      function nextBatch() {
+        return request('/api/catalog/admin/seed-popular-artists',{
+          method:'POST',
+          body:JSON.stringify({offset:offset,limit:4})
+        }).then(function(data){
+          total=Number(data.total)||total;
+          counts.created+=Number(data.created)||0;
+          counts.linked+=Number(data.linked)||0;
+          counts.skipped+=Number(data.skipped)||0;
+          counts.retry+=Number(data.retry)||0;
+          offset=Number(data.next_offset);
+          output.textContent='Проверено '+Math.min(offset,total)+' из '+total+
+            ' · добавлено '+counts.created+
+            ' · связано с существующими '+counts.linked+
+            ' · пропущено '+counts.skipped+
+            (counts.retry?' · повторить '+counts.retry:'');
+          if(offset<total)return nextBatch();
+        });
+      }
+
+      nextBatch().then(function(){
+        output.textContent='Готово. Добавлено '+counts.created+
+          ', связано с существующими карточками '+counts.linked+
+          ', пропущено '+counts.skipped+
+          (counts.retry?', требуют повтора '+counts.retry:'')+'.';
+        return Promise.all([loadArtists(),loadStats()]);
+      }).catch(function(err){
+        output.textContent='Импорт остановлен: '+(err.message||'ошибка сервера')+
+          '. Уже сохранённые карточки не будут созданы повторно при следующем запуске.';
+        output.style.color='var(--bad)';
+      }).finally(function(){
+        button.disabled=false;
+      });
+    }
+
     $('artist-search').addEventListener('input',debounce(loadArtists,250));
+    $('seed-popular-artists').addEventListener('click',seedPopularArtists);
     $('new-artist').addEventListener('click',function(){clearArtistForm();$('artist-name').focus();});
     $('cancel-artist').addEventListener('click',clearArtistForm);
     $('artist-form').addEventListener('submit',function(e){e.preventDefault();var external=[];if($('artist-link-provider').value.trim()||$('artist-link-id').value.trim()||$('artist-link-url').value.trim())external.push({provider:$('artist-link-provider').value,external_id:$('artist-link-id').value,external_url:$('artist-link-url').value,match_status:'confirmed'});var payload={name:$('artist-name').value,artist_type:$('artist-type').value,description:$('artist-description').value,image_url:$('artist-image').value,image_rights_status:$('artist-image-rights').value,verification_status:$('artist-status-select').value,visibility_status:$('artist-visibility-select').value,external_ids:external};var id=$('artist-public-id').value;var path=id?'/api/catalog/admin/artists/'+encodeURIComponent(id):'/api/catalog/admin/artists';request(path,{method:id?'PUT':'POST',body:JSON.stringify(payload)}).then(function(r){status('artist-status','Исполнитель сохранён');selectedArtist=r.public_id;return Promise.all([loadArtists(),loadStats()]).then(function(){return selectArtist(r.public_id);});}).catch(function(err){status('artist-status',err.message,true);});});
