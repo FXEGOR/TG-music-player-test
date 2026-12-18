@@ -57,6 +57,25 @@ test('legacy phantom Mix saves are cleared and cannot keep a stale checkmark', (
     assert.equal(context.tracks.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
 });
 
+
+test('saving a Mix audio track clears the persistent video-only Media filter', () => {
+    context.savedTracks = [];
+    context.tracks = [];
+    context.fxMediaSortMode = 'video';
+    const writes = [];
+    context.localStorage = { setItem(key, value) { writes.push([key, value]); } };
+
+    const source = context.fxHomeMusicTrackFromItem({
+        archive_id: 84, public_id: 'archive:84', source_kind: 'archive',
+        title: 'Visible Mix track', artist_names: 'Mix Artist'
+    });
+
+    assert.equal(context.addTrackToPersonalMedia(source), true);
+    assert.equal(context.fxMediaSortMode, 'default');
+    assert.ok(writes.some(([key, value]) => key === 'fx_media_sort' && value === 'default'));
+    assert.equal(context.tracks.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
+});
+
 test('legacy archive feed IDs remain unique and survive saving', () => {
     const first = context.fxHomeMusicTrackFromItem({
         id: 41, source_kind: 'archive', title: 'Archive A', artist: 'Artist A'
