@@ -5732,6 +5732,31 @@ function prepareFxSharedPersonalTrack(copy) {
     return copy;
 }
 
+function revealSavedSharedTrackInMedia(track) {
+    if (!track || track.type !== 'fx_shared') return;
+
+    // A Mix entry is audio. If the user had explicitly selected the
+    // video-only view, switch back to the full Media list so the saved
+    // track is not silently hidden. Other manual sort modes are preserved.
+    if (fxMediaSortMode === 'video') {
+        fxMediaSortMode = 'default';
+        try { localStorage.setItem(FX_MEDIA_SORT_STORAGE_KEY, fxMediaSortMode); } catch (e) {}
+    }
+
+    // When the Media list is already open, a search that cannot match the
+    // newly saved track should not make a successful save look like a failure.
+    if (activeTab !== 'media' || currentPl !== 'all') return;
+    var searchInput = document.getElementById('search-input');
+    if (!searchInput) return;
+    var query = String(searchInput.value || '').trim().toLowerCase();
+    if (!query) return;
+    var title = cleanName(track.title || '').toLowerCase();
+    var artist = String(track.artist || '').toLowerCase();
+    if (title.indexOf(query) === -1 && artist.indexOf(query) === -1) {
+        searchInput.value = '';
+    }
+}
+
 function addTrackToPersonalMedia(track) {
     // Discard phantom shared-feed records left by older builds before testing
     // for duplicates, so a stale checkmark cannot block a fresh personal save.
@@ -5780,6 +5805,7 @@ function addTrackToPersonalMedia(track) {
     }
 
     tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
+    revealSavedSharedTrackInMedia(copy);
     saveCloudTracks();
     scheduleServerBackup();
     refreshCurrentMediaView(true);

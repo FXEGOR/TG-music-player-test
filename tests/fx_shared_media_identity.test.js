@@ -16,30 +16,46 @@ function extractFunction(startMarker, endMarker) {
 
 const functionsUnderTest = [
     extractFunction('function trackIdentity(track) {', 'function isTrackPlaying(track) {'),
+    extractFunction('function cleanName(name) {', 'function refreshViewsAfterDeviceRestore() {'),
     extractFunction('function getMediaAddedValue(track) {', 'function getMediaYearValue(track) {'),
     extractFunction('function getMediaYearValue(track) {', 'function normalizeMediaSortModeForAllTracks(mode) {'),
     extractFunction('function normalizeMediaSortModeForAllTracks(mode) {', 'function sortMediaTracksForDisplay(items, mode, globalSearch) {'),
     extractFunction('function sortMediaTracksForDisplay(items, mode, globalSearch) {', 'function toggleMediaSortMenu(event) {'),
     extractFunction('function normalizeFxSharedPersonalMediaRecords(items) {', 'function isTrackInPersonalMedia(track) {'),
     extractFunction('function isTrackInPersonalMedia(track) {', 'function prepareFxSharedPersonalTrack(copy) {'),
-    extractFunction('function prepareFxSharedPersonalTrack(copy) {', 'function addTrackToPersonalMedia(track) {'),
+    extractFunction('function prepareFxSharedPersonalTrack(copy) {', 'function revealSavedSharedTrackInMedia(track) {'),
+    extractFunction('function revealSavedSharedTrackInMedia(track) {', 'function addTrackToPersonalMedia(track) {'),
     extractFunction('function addTrackToPersonalMedia(track) {', 'function renderMediaList() {'),
     extractFunction('function fxHomeMusicTrackFromItem(item) {', 'function playHomeMusicMix() {')
 ].join('\n\n');
 
+const searchInput = { value: '' };
+const localStorageWrites = [];
 const context = vm.createContext({
     fxLanguage: 'ru',
     defaultCover: 'fallback-cover',
+    FX_MEDIA_SORT_STORAGE_KEY: 'fx_media_sort_v2',
+    fxMediaSortMode: 'default',
+    activeTab: 'media',
+    currentPl: 'all',
+    browseList: [],
     tracks: [],
     savedTracks: [],
     myMusic: [],
     tgMediaTracks: [],
+    localStorage: {
+        setItem(key, value) { localStorageWrites.push([key, value]); }
+    },
+    document: {
+        getElementById(id) { return id === 'search-input' ? searchInput : null; }
+    },
     saveCloudTracks() {},
     scheduleServerBackup() {},
     refreshCurrentMediaView() {},
     fxHaptic() {}
 });
 vm.runInContext(functionsUnderTest, context);
+vm.runInContext("refreshCurrentMediaView = function() { if (currentPl === 'all') browseList = tracks.filter(function(item) { return item && item.type !== 'note'; }); }", context);
 
 
 test('Home presents Mix as play-first and does not expose its individual tracks', () => {
@@ -130,10 +146,14 @@ test('legacy phantom Mix saves are cleared and cannot keep a stale checkmark', (
 });
 
 
-test('saving a Mix track does not change the selected Media view mode', () => {
+test('saving a Mix audio track exits the video-only filter and shows it in Media', () => {
     context.savedTracks = [];
     context.tracks = [];
+    context.browseList = [];
     context.fxMediaSortMode = 'video';
+    context.activeTab = 'media';
+    context.currentPl = 'all';
+    searchInput.value = '';
 
     const source = context.fxHomeMusicTrackFromItem({
         archive_id: 84, public_id: 'archive:84', source_kind: 'archive',
@@ -141,8 +161,50 @@ test('saving a Mix track does not change the selected Media view mode', () => {
     });
 
     assert.equal(context.addTrackToPersonalMedia(source), true);
-    assert.equal(context.fxMediaSortMode, 'video');
-    assert.equal(context.tracks.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
+    assert.equal(context.fxMediaSortMode, 'default');
+    assert.ok(localStorageWrites.some(([key, value]) => key === 'fx_media_sort_v2' && value === 'default'));
+    assert.equal(context.browseList.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
+    assert.equal(context.sortMediaTracksForDisplay(context.browseList, context.fxMediaSortMode, false)
+        .some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
+});
+
+test('saving a Mix audio track preserves other manual Media sort modes', () => {
+    context.savedTracks = [];
+    context.tracks = [];
+    context.browseList = [];
+    context.fxMediaSortMode = 'date';
+    context.activeTab = 'media';
+    context.currentPl = 'all';
+    searchInput.value = '';
+
+    const source = context.fxHomeMusicTrackFromItem({
+        archive_id: 85, public_id: 'archive:85', source_kind: 'archive',
+        title: 'Date sorted Mix track', artist_names: 'Mix Artist'
+    });
+
+    assert.equal(context.addTrackToPersonalMedia(source), true);
+    assert.equal(context.fxMediaSortMode, 'date');
+    assert.equal(context.browseList.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
+});
+
+test('saving a Mix audio track clears only a non-matching active Media search', () => {
+    context.savedTracks = [];
+    context.tracks = [];
+    context.browseList = [];
+    context.fxMediaSortMode = 'title';
+    context.activeTab = 'media';
+    context.currentPl = 'all';
+    searchInput.value = 'unrelated search';
+
+    const source = context.fxHomeMusicTrackFromItem({
+        archive_id: 86, public_id: 'archive:86', source_kind: 'archive',
+        title: 'Visible Mix title', artist_names: 'Mix Artist'
+    });
+
+    assert.equal(context.addTrackToPersonalMedia(source), true);
+    assert.equal(searchInput.value, '');
+    assert.equal(context.fxMediaSortMode, 'title');
+    assert.equal(context.browseList.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
 });
 
 test('legacy archive feed IDs remain unique and survive saving', () => {
