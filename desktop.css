@@ -1,0 +1,615 @@
+/* FXMusic desktop experience. Mobile layout remains the default. */
+.desktop-brand,
+.desktop-catalog-nav,
+.desktop-catalog-link {
+    display: none;
+}
+
+@media (min-width: 960px) {
+    :root {
+        --bg-body: #0c0f13;
+        --bg-card: #151a20;
+        --bg-bar: #10151b;
+        --accent: #b7ee76;
+        --text-main: #f3f5f7;
+        --text-sub: #929ca8;
+        --border: #28313a;
+    }
+
+    html {
+        background: var(--bg-body);
+        scroll-behavior: smooth;
+    }
+
+    body {
+        width: 100%;
+        max-width: none;
+        min-height: 100vh;
+        margin: 0;
+        padding: 104px clamp(28px, 5vw, 88px) 132px;
+        overflow-x: hidden;
+        color: var(--text-main);
+        background:
+            radial-gradient(ellipse at 12% 0%, rgba(86, 126, 67, .13), transparent 34rem),
+            radial-gradient(ellipse at 92% 18%, rgba(56, 88, 125, .12), transparent 30rem),
+            var(--bg-body);
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+    }
+
+    body.amoled-theme {
+        background: #000;
+    }
+
+    .tab-bar {
+        position: fixed;
+        inset: 0 0 auto;
+        z-index: 1000;
+        width: 100%;
+        max-width: none;
+        height: 76px;
+        margin: 0;
+        padding: 0 clamp(28px, 4.5vw, 76px);
+        justify-content: flex-start;
+        gap: 8px;
+        background: rgba(13, 17, 22, .90);
+        border: 0;
+        border-bottom: 1px solid rgba(164, 180, 193, .13);
+        box-shadow: 0 12px 36px rgba(0, 0, 0, .20);
+        backdrop-filter: blur(24px);
+        -webkit-backdrop-filter: blur(24px);
+    }
+
+    .desktop-brand {
+        display: inline-flex;
+        flex: 0 0 208px;
+        align-items: center;
+        gap: 11px;
+        margin-right: 22px;
+        color: var(--text-main);
+        text-decoration: none;
+    }
+
+    .desktop-brand-mark {
+        display: grid;
+        width: 42px;
+        height: 42px;
+        place-items: center;
+        border-radius: 13px;
+        background: linear-gradient(145deg, #c6f58a, #7ecb56);
+        color: #14200f;
+        font-size: 15px;
+        font-weight: 900;
+        letter-spacing: -.08em;
+        box-shadow: 0 7px 22px rgba(157, 221, 100, .15);
+    }
+
+    .desktop-brand-copy {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    .desktop-brand-copy strong {
+        font-size: 14px;
+        line-height: 1;
+        font-weight: 850;
+        letter-spacing: .14em;
+    }
+
+    .desktop-brand-copy small {
+        color: #7d8995;
+        font-size: 8px;
+        line-height: 1;
+        font-weight: 750;
+        letter-spacing: .13em;
+        white-space: nowrap;
+    }
+
+    .desktop-catalog-nav {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 5px;
+        margin-right: 12px;
+        padding-right: 17px;
+        border-right: 1px solid rgba(164, 180, 193, .16);
+    }
+
+    .desktop-catalog-link {
+        display: inline-flex;
+        min-height: 42px;
+        align-items: center;
+        justify-content: center;
+        padding: 0 13px;
+        border: 1px solid transparent;
+        border-radius: 11px;
+        background: transparent;
+        color: #c1cbd4;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 650;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: .18s ease;
+    }
+
+    .desktop-catalog-link:hover,
+    .desktop-catalog-link.active {
+        border-color: rgba(183, 238, 118, .20);
+        background: rgba(183, 238, 118, .09);
+        color: var(--accent);
+    }
+
+    .tab-item {
+        display: inline-flex;
+        flex: 0 0 auto;
+        width: auto;
+        height: 42px;
+        flex-direction: row;
+        justify-content: center;
+        gap: 9px;
+        padding: 0 13px;
+        border: 1px solid transparent;
+        border-radius: 11px;
+        color: #aab4bd;
+        font-size: 13px;
+        font-weight: 620;
+        white-space: nowrap;
+        transition: .18s ease;
+    }
+
+    .tab-item svg {
+        width: 18px;
+        height: 18px;
+        opacity: .84;
+    }
+
+    .tab-item:hover {
+        background: rgba(255,255,255,.045);
+        color: #fff;
+    }
+
+    .tab-item.active {
+        border-color: rgba(183, 238, 118, .20);
+        background: rgba(183, 238, 118, .10);
+        color: var(--accent);
+        font-weight: 750;
+    }
+
+    .tab-item.active svg {
+        opacity: 1;
+    }
+
+    #nav-account {
+        margin-left: auto;
+    }
+
+    .header,
+    .search-wrap,
+    #err-box,
+    #tab-home,
+    #tab-media,
+    #tab-notes,
+    #tab-account {
+        width: 100%;
+        max-width: 1460px;
+        margin-right: auto;
+        margin-left: auto;
+    }
+
+    .header {
+        min-height: 58px;
+        height: auto;
+        margin-bottom: 22px;
+        padding: 0;
+        align-items: center;
+    }
+
+    .header h2 {
+        font-size: clamp(27px, 2.2vw, 34px);
+        line-height: 1.12;
+        font-weight: 820;
+        letter-spacing: -.045em;
+    }
+
+    .header-section-trigger,
+    .header-section-menu {
+        display: none !important;
+    }
+
+    .header-actions {
+        gap: 9px;
+    }
+
+    .h-btn {
+        width: 42px;
+        height: 42px;
+        border-radius: 13px;
+        background: rgba(255,255,255,.035);
+        border-color: var(--border);
+        transition: .18s ease;
+    }
+
+    .h-btn:hover {
+        border-color: rgba(183,238,118,.35);
+        color: var(--accent);
+        transform: translateY(-1px);
+    }
+
+    .h-btn.accent {
+        background: var(--accent);
+        color: #17200f;
+        box-shadow: 0 7px 20px rgba(183,238,118,.13);
+    }
+
+    .search-wrap.open {
+        display: block;
+        margin-top: -6px;
+        margin-bottom: 24px;
+    }
+
+    .search-box {
+        min-height: 48px;
+        padding: 0 17px;
+        border-radius: 13px;
+        background: rgba(255,255,255,.035);
+        border-color: var(--border);
+        font-size: 14px;
+    }
+
+    #tab-home,
+    #tab-media,
+    #tab-notes,
+    #tab-account {
+        min-height: 60vh;
+    }
+
+    #home-main-view {
+        display: grid;
+        grid-template-columns: minmax(0, 1.48fr) minmax(320px, .92fr);
+        align-items: start;
+        column-gap: clamp(24px, 3vw, 44px);
+        row-gap: 28px;
+    }
+
+    #home-main-view > .home-section {
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+    }
+
+    #home-main-view > .home-mix-section {
+        grid-column: 1 / -1;
+    }
+
+    #home-main-view > section[aria-labelledby="home-followed-releases-title"] {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    #home-main-view > section[aria-labelledby="home-videos-title"] {
+        grid-column: 1;
+        grid-row: 3;
+    }
+
+    #home-main-view > section[aria-labelledby="home-fx-recommendations-title"] {
+        grid-column: 1;
+        grid-row: 4;
+    }
+
+    #home-main-view > section[aria-labelledby="home-releases-title"] {
+        grid-column: 1;
+        grid-row: 5;
+    }
+
+    #home-main-view > section[aria-labelledby="home-catalog-artists-title"] {
+        grid-column: 2;
+        grid-row: 2 / span 2;
+        padding: 21px;
+        border: 1px solid rgba(164,180,193,.12);
+        border-radius: 20px;
+        background: linear-gradient(155deg, rgba(255,255,255,.035), rgba(255,255,255,.012));
+    }
+
+    #home-main-view > section[aria-labelledby="home-feed-title"] {
+        grid-column: 2;
+        grid-row: 4 / span 2;
+    }
+
+    .home-mix-hero {
+        min-height: 222px;
+        border-radius: 24px;
+        box-shadow: 0 24px 70px rgba(0,0,0,.24);
+    }
+
+    .home-mix-hero-button {
+        min-height: 222px;
+    }
+
+    .home-mix-hero-title {
+        font-size: 22px;
+        letter-spacing: -.035em;
+    }
+
+    .home-mix-hero-subtitle {
+        font-size: 13px;
+    }
+
+    .home-section-heading {
+        margin-bottom: 13px;
+    }
+
+    .home-title {
+        margin-bottom: 0;
+        font-size: 17px;
+        letter-spacing: -.02em;
+    }
+
+    .home-section-caption {
+        font-size: 11px;
+    }
+
+    .home-release-scroll,
+    .home-video-grid,
+    .home-artist-scroll {
+        gap: 14px;
+        padding-bottom: 10px;
+    }
+
+    .home-release-card {
+        flex-basis: 172px;
+        width: 172px;
+        padding: 9px;
+        border-radius: 15px;
+    }
+
+    .home-release-card:hover,
+    .home-video-card:hover,
+    .home-directory-artist-card:hover,
+    .home-directory-release-card:hover {
+        border-color: rgba(183,238,118,.4);
+        transform: translateY(-3px);
+        box-shadow: 0 12px 28px rgba(0,0,0,.22);
+    }
+
+    .home-artist-card {
+        flex-basis: 96px;
+        width: 96px;
+    }
+
+    .home-artist-card img {
+        width: 76px;
+        height: 76px;
+    }
+
+    .home-directory-page {
+        padding: 4px 0 40px;
+    }
+
+    .home-directory-heading {
+        max-width: 760px;
+        margin: 0 0 20px;
+    }
+
+    .home-directory-kicker {
+        font-size: 11px;
+        letter-spacing: .16em;
+    }
+
+    .home-directory-description {
+        margin-top: 8px;
+        font-size: 14px;
+        line-height: 1.6;
+    }
+
+    .home-directory-count {
+        margin-bottom: 17px;
+        font-size: 12px;
+    }
+
+    .home-directory-grid {
+        grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+        gap: 19px;
+    }
+
+    .home-directory-artist-card,
+    .home-directory-release-card {
+        padding: 11px;
+        border-color: rgba(164,180,193,.13);
+        border-radius: 17px;
+        background: linear-gradient(155deg, #171d23, #12171d);
+        transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease;
+    }
+
+    .home-directory-artist-card img,
+    .home-directory-release-card img {
+        aspect-ratio: 1 / 1;
+        border-radius: 12px;
+        background: #0d1116;
+    }
+
+    .home-directory-artist-name,
+    .home-directory-release-name {
+        font-size: 14px;
+        line-height: 1.35;
+    }
+
+    .home-directory-artist-meta,
+    .home-directory-release-meta {
+        font-size: 11px;
+        line-height: 1.45;
+    }
+
+    .home-empty-state {
+        border-color: rgba(164,180,193,.18);
+        border-radius: 16px;
+        background: rgba(255,255,255,.025);
+    }
+
+    .home-empty-title {
+        font-size: 14px;
+    }
+
+    .home-empty-description {
+        font-size: 12px;
+    }
+
+    .home-artist-directory-tools {
+        margin-bottom: 12px;
+    }
+
+    .home-artist-directory-search {
+        height: 42px;
+        padding: 0 13px;
+        border-radius: 11px;
+        background: rgba(0,0,0,.16);
+        font-size: 13px;
+    }
+
+    .home-artist-directory-note {
+        margin-bottom: 13px;
+        font-size: 11px;
+    }
+
+    .home-video-card {
+        flex-basis: 280px;
+        width: 280px;
+        padding: 8px;
+        border-radius: 15px;
+        border-color: rgba(164,180,193,.14);
+    }
+
+    .home-video-card img {
+        border-radius: 10px;
+    }
+
+    .items-list.grid-view {
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        gap: 13px;
+    }
+
+    .track-item {
+        min-width: 0;
+        padding: 12px;
+        border: 1px solid rgba(164,180,193,.10);
+        border-radius: 13px;
+        background: rgba(255,255,255,.025);
+        transition: border-color .16s ease, background .16s ease;
+    }
+
+    .track-item:hover {
+        border-color: rgba(183,238,118,.28);
+        background: rgba(255,255,255,.045);
+    }
+
+    .mini-player {
+        position: fixed;
+        z-index: 800;
+        left: 50%;
+        right: auto;
+        bottom: 18px;
+        width: min(940px, calc(100vw - 56px));
+        max-width: none;
+        height: 66px;
+        margin: 0;
+        padding: 0 18px;
+        border: 1px solid rgba(164,180,193,.18);
+        border-radius: 18px;
+        background: rgba(21,26,32,.94);
+        box-shadow: 0 18px 55px rgba(0,0,0,.42);
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+        transform: translateX(-50%);
+    }
+
+    .mini-player.visible {
+        display: flex;
+    }
+
+    .mini-cover {
+        width: 44px;
+        height: 44px;
+        border-radius: 9px;
+    }
+
+    .mini-title {
+        font-size: 13px;
+    }
+
+    .mini-sub {
+        font-size: 11px;
+    }
+
+    .mini-player .icon-btn {
+        padding: 8px;
+        border-radius: 9px;
+    }
+
+    .mini-player .icon-btn:hover {
+        background: rgba(255,255,255,.07);
+        color: var(--accent);
+    }
+
+    .mini-progress {
+        border-radius: 0 0 0 18px;
+        height: 3px;
+    }
+
+    .account-profile-card,
+    .account-settings-heading,
+    .account-social-list,
+    .account-stats-grid,
+    .notes-grid,
+    .collection-grid {
+        max-width: none;
+    }
+
+    .account-profile-card {
+        border-radius: 18px;
+    }
+
+    .modal-card {
+        max-width: 620px;
+    }
+}
+
+@media (min-width: 960px) and (max-width: 1199px) {
+    .desktop-brand {
+        flex-basis: 160px;
+        margin-right: 8px;
+    }
+
+    .desktop-brand-copy small {
+        display: none;
+    }
+
+    .desktop-catalog-link,
+    .tab-item {
+        padding-right: 10px;
+        padding-left: 10px;
+        font-size: 12px;
+    }
+
+    .desktop-catalog-nav {
+        margin-right: 5px;
+        padding-right: 8px;
+    }
+}
+
+@media (min-width: 1600px) {
+    body {
+        padding-right: max(88px, calc((100vw - 1540px) / 2));
+        padding-left: max(88px, calc((100vw - 1540px) / 2));
+    }
+
+    #home-main-view {
+        column-gap: 48px;
+    }
+
+    .home-directory-grid {
+        grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+        gap: 22px;
+    }
+}
