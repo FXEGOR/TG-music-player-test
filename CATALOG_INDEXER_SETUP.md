@@ -36,4 +36,5 @@ Do not commit `private_config.py`, paste either secret into chat, or put credent
 - A concurrency group prevents overlapping worker runs.
 - The claim/upload/failure endpoints require the dedicated Bearer token. The claim endpoint returns only the media ID and Telegram file ID required by the worker, not owner identifiers or tags.
 - Failed transient jobs use the queue's existing retry/backoff rules.
+- The separate **Popular artist catalog queue** workflow uses the same `FX_INDEXER_WORKER_TOKEN` secret. It polls the durable catalog queue every 5 minutes and processes up to three artist profiles per run. No additional GitHub secret or PythonAnywhere scheduled task is required.
 - The schedule is best-effort; GitHub may delay scheduled events during high load. The manual workflow dispatch remains available for diagnostics.
