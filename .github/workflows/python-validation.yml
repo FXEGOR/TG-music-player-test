@@ -77,6 +77,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_public_entities.py' -v
       - name: Test popular FX artist seed
         run: python -m unittest discover -s tests -p 'test_catalog_popular_artists.py' -v
+      - name: Test popular artist background queue
+        run: python -m unittest discover -s tests -p 'test_catalog_popular_artist_queue.py' -v
       - name: Test FX social account API and playlist privacy
         run: python -m unittest discover -s tests -p 'test_account_social.py' -v
       - name: Test artist and release admin flow
