@@ -155,6 +155,8 @@ var fxHomeMusicFeed = { items: [], loadedAt: 0, loading: false, error: '', playA
 var fxHomeFollowedArtists = { items: [], releases: [], loadedAt: 0, signature: '', loading: false, error: '' };
 var fxHomeCatalogArtists = { items: [], loadedAt: 0, loading: false, error: '', query: '', requestId: 0 };
 var fxHomeCatalogArtistsSearchTimer = null;
+var fxHomeCatalogArtistsPollTimer = null;
+var FX_HOME_CATALOG_ARTISTS_POLL_INTERVAL_MS = 15000;
 var fxHomeDirectoryView = 'home';
 var fxHomeDirectoryReleases = { items: [], loadedAt: 0, loading: false, error: '' };
 var fxCatalogReturnHomeView = 'home';
@@ -3565,6 +3567,35 @@ function fxSearchHomeCatalogArtists(value) {
     }, 250);
 }
 
+function refreshHomeCatalogArtistsInBackground() {
+    if (activeTab !== 'home' || document.visibilityState === 'hidden') return;
+    if (fxHomeCatalogArtists.loading) return;
+
+    var input = document.getElementById('home-catalog-artist-search');
+    loadHomeCatalogArtists(true, input ? input.value : '');
+}
+
+function stopHomeCatalogArtistsAutoRefresh() {
+    if (fxHomeCatalogArtistsPollTimer !== null) {
+        window.clearInterval(fxHomeCatalogArtistsPollTimer);
+        fxHomeCatalogArtistsPollTimer = null;
+    }
+}
+
+function startHomeCatalogArtistsAutoRefresh() {
+    stopHomeCatalogArtistsAutoRefresh();
+    fxHomeCatalogArtistsPollTimer = window.setInterval(
+        refreshHomeCatalogArtistsInBackground,
+        FX_HOME_CATALOG_ARTISTS_POLL_INTERVAL_MS
+    );
+}
+
+document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'visible') {
+        refreshHomeCatalogArtistsInBackground();
+    }
+});
+
 function toggleHomeSectionMenu() {
     var menu = document.getElementById('header-section-menu');
     var trigger = document.getElementById('header-section-trigger');
@@ -3919,6 +3950,8 @@ function switchTab(tab, options) {
     fxLastNavPressAt = now;
 
     activeTab = tab;
+    if (tab === 'home') startHomeCatalogArtistsAutoRefresh();
+    else stopHomeCatalogArtistsAutoRefresh();
     document.getElementById('page-title').style.display = 'block';
     closeHomeSectionMenu();
     var tabs = ['home', 'notes', 'media', 'account'];
