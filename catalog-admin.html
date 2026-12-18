@@ -699,6 +699,7 @@
     function refreshPopularArtistSeedStatus() {
       var output=$('popular-artists-status');
       return request('/api/catalog/admin/seed-popular-artists/status').then(function(data){
+        output.style.color='var(--muted)';
         var counts=data.counts||{};
         var total=Number(data.total)||0;
         var done=Number(data.done)||0;
