@@ -86,6 +86,7 @@ class TelegramOidcBrowserLoginTests(unittest.TestCase):
             frontend_url="https://fx.example.test/",
             utc_now=lambda: "2026-12-19T00:00:00+00:00",
         ))
+        self.app = app
         self.client = app.test_client()
         self.base_url = "https://api.example.test"
 
@@ -176,7 +177,7 @@ class TelegramOidcBrowserLoginTests(unittest.TestCase):
 
     def test_callback_rejects_state_not_bound_to_browser_cookie(self):
         state = self.start_login()
-        other_browser = Flask(__name__).test_client()
+        other_browser = self.app.test_client()
         response = other_browser.get(
             "/api/auth/telegram/callback",
             base_url=self.base_url,
