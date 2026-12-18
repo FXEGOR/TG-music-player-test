@@ -110,7 +110,7 @@ test('legacy phantom Mix saves are cleared and cannot keep a stale checkmark', (
 });
 
 
-test('saving a Mix track does not change the user's Media view mode', () => {
+test('saving a Mix track does not change the selected Media view mode', () => {
     context.savedTracks = [];
     context.tracks = [];
     context.fxMediaSortMode = 'video';
