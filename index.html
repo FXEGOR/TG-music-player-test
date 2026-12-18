@@ -756,6 +756,7 @@
         }
 
     </style>
+    <link rel="stylesheet" href="desktop.css?v=1">
 </head>
 <body>
     <div class="header">
@@ -1278,8 +1279,16 @@
         </div>
     </div>
 
-    <!-- НИЖНЕЕ МЕНЮ -->
-    <div class="tab-bar">
+    <!-- НИЖНЕЕ МЕНЮ / ВЕРХНЯЯ НАВИГАЦИЯ НА ПК -->
+    <nav class="tab-bar" aria-label="Основная навигация">
+        <a class="desktop-brand" href="#" onclick="switchTab('home'); return false;" aria-label="FXMusic — главная">
+            <span class="desktop-brand-mark">FX</span>
+            <span class="desktop-brand-copy"><strong>FXMUSIC</strong><small>DISCOVER · RATE · COLLECT</small></span>
+        </a>
+        <div class="desktop-catalog-nav" aria-label="Каталог FX">
+            <button type="button" class="desktop-catalog-link" data-home-view="artists" onclick="openFxDesktopCatalogPage('artists')">Исполнители</button>
+            <button type="button" class="desktop-catalog-link" data-home-view="albums" onclick="openFxDesktopCatalogPage('albums')">Альбомы</button>
+        </div>
         <button class="tab-item" id="nav-home" onclick="switchTab('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg><span>Главное</span></button>
         <button class="tab-item" id="nav-notes" onclick="switchTab('notes')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h5v13H4zM10 3.5h5v15h-5zM16 7h4v11h-4z"/><path d="M2.5 20.5h19"/></svg><span>Коллекция</span></button>
         <button class="tab-item" id="nav-media" onclick="switchTab('media')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16l14-8z"/></svg><span>Медиа</span></button>
