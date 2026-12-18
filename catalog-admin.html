@@ -702,13 +702,36 @@
       var offset=0,total=0;
       var counts={created:0,linked:0,skipped:0,retry:0};
       button.disabled=true;
+      output.style.color='var(--muted)';
       output.textContent='Подбираем и проверяем совпадения…';
 
-      function nextBatch() {
+      function delay(ms) {
+        return new Promise(function(resolve){window.setTimeout(resolve,ms);});
+      }
+
+      function requestOneArtist(attempt) {
         return request('/api/catalog/admin/seed-popular-artists',{
           method:'POST',
-          body:JSON.stringify({offset:offset,limit:4})
+          body:JSON.stringify({offset:offset,limit:1})
         }).then(function(data){
+          // A provider timeout is returned as a retry status. Retry the same
+          // position before advancing; imported rows are safe to revisit.
+          if(Number(data.retry)>0 && attempt<2) {
+            output.textContent='Временная ошибка источника. Повторяем '+(offset+1)+'-го исполнителя…';
+            return delay(1200*(attempt+1)).then(function(){return requestOneArtist(attempt+1);});
+          }
+          return data;
+        }).catch(function(error){
+          if(attempt<2) {
+            output.textContent='Связь с сервером прервалась. Повторяем запрос '+(attempt+1)+'…';
+            return delay(1200*(attempt+1)).then(function(){return requestOneArtist(attempt+1);});
+          }
+          throw new Error('Исполнитель №'+(offset+1)+': '+(error.message||'не удалось связаться с сервером'));
+        });
+      }
+
+      function nextBatch() {
+        return requestOneArtist(0).then(function(data){
           total=Number(data.total)||total;
           counts.created+=Number(data.created)||0;
           counts.linked+=Number(data.linked)||0;
@@ -719,7 +742,7 @@
             ' · добавлено '+counts.created+
             ' · связано с существующими '+counts.linked+
             ' · пропущено '+counts.skipped+
-            (counts.retry?' · повторить '+counts.retry:'');
+            (counts.retry?' · требуют повтора '+counts.retry:'');
           if(offset<total)return nextBatch();
         });
       }
@@ -732,7 +755,7 @@
         return Promise.all([loadArtists(),loadStats()]);
       }).catch(function(err){
         output.textContent='Импорт остановлен: '+(err.message||'ошибка сервера')+
-          '. Уже сохранённые карточки не будут созданы повторно при следующем запуске.';
+          '. Уже сохранённые карточки сохранены. Повторный запуск безопасен.';
         output.style.color='var(--bad)';
       }).finally(function(){
         button.disabled=false;
