@@ -3567,6 +3567,16 @@ function closeHomeSectionMenu() {
     if (trigger) trigger.setAttribute('aria-expanded', 'false');
 }
 
+document.addEventListener('click', function(event) {
+    var menu = document.getElementById('header-section-menu');
+    var trigger = document.getElementById('header-section-trigger');
+    if (!menu || !trigger) return;
+    if (!menu.contains(event.target) && !trigger.contains(event.target)) closeHomeSectionMenu();
+});
+document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape') closeHomeSectionMenu();
+});
+
 function setHomeDirectoryView(view) {
     var allowed = { home: true, artists: true, albums: true };
     if (!allowed[view]) view = 'home';
