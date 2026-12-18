@@ -15,6 +15,11 @@ function extractFunction(startMarker, endMarker) {
 
 const functionsUnderTest = [
     extractFunction('function trackIdentity(track) {', 'function isTrackPlaying(track) {'),
+    extractFunction('function getMediaAddedValue(track) {', 'function getMediaYearValue(track) {'),
+    extractFunction('function getMediaYearValue(track) {', 'function normalizeMediaSortModeForAllTracks(mode) {'),
+    extractFunction('function normalizeMediaSortModeForAllTracks(mode) {', 'function sortMediaTracksForDisplay(items, mode, globalSearch) {'),
+    extractFunction('function sortMediaTracksForDisplay(items, mode, globalSearch) {', 'function toggleMediaSortMenu(event) {')
+,
     extractFunction('function normalizeFxSharedPersonalMediaRecords(items) {', 'function isTrackInPersonalMedia(track) {'),
     extractFunction('function isTrackInPersonalMedia(track) {', 'function prepareFxSharedPersonalTrack(copy) {'),
     extractFunction('function prepareFxSharedPersonalTrack(copy) {', 'function addTrackToPersonalMedia(track) {'),
@@ -35,6 +40,42 @@ const context = vm.createContext({
     fxHaptic() {}
 });
 vm.runInContext(functionsUnderTest, context);
+
+
+test('Media defaults to newest-first and keeps all audio and video tracks visible', () => {
+    const tracks = [
+        { id: 'old-audio', type: 'fx_shared', title: 'Old audio', addedAt: 1000 },
+        { id: 'new-audio', type: 'fx_shared', title: 'New audio', addedAt: 3000 },
+        { id: 'middle-video', type: 'tg_video', title: 'Video', addedAt: 2000 }
+    ];
+
+    const visible = context.sortMediaTracksForDisplay(tracks, 'date', false);
+    assert.deepEqual(visible.map(item => item.id), ['new-audio', 'middle-video', 'old-audio']);
+    assert.equal(visible.length, 3);
+});
+
+test('the optional video filter applies only when explicitly selected', () => {
+    const tracks = [
+        { id: 'audio', type: 'fx_shared', title: 'Audio', addedAt: 1000 },
+        { id: 'video', type: 'tg_video', title: 'Video', addedAt: 2000 }
+    ];
+
+    assert.deepEqual(
+        context.sortMediaTracksForDisplay(tracks, 'video', false).map(item => item.id),
+        ['video']
+    );
+    assert.deepEqual(
+        context.sortMediaTracksForDisplay(tracks, 'video', true).map(item => item.id),
+        ['audio', 'video']
+    );
+});
+
+test('opening All tracks clears a stale video-only mode back to date order', () => {
+    assert.equal(context.normalizeMediaSortModeForAllTracks('video'), 'date');
+    assert.equal(context.normalizeMediaSortModeForAllTracks('default'), 'date');
+    assert.equal(context.normalizeMediaSortModeForAllTracks('title'), 'title');
+    assert.equal(context.normalizeMediaSortModeForAllTracks('date'), 'date');
+});
 
 test('legacy phantom Mix saves are cleared and cannot keep a stale checkmark', () => {
     const source = context.fxHomeMusicTrackFromItem({
