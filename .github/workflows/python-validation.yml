@@ -81,5 +81,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_catalog_popular_artist_queue.py' -v
       - name: Test FX social account API and playlist privacy
         run: python -m unittest discover -s tests -p 'test_account_social.py' -v
+      - name: Test Telegram OpenID Connect browser login
+        run: python -m unittest discover -s tests -p 'test_telegram_oidc.py' -v
       - name: Test artist and release admin flow
         run: python -m unittest discover -s tests -p 'test_catalog_admin_entities.py' -v
