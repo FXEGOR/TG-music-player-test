@@ -5724,14 +5724,24 @@ function isTrackInPersonalMedia(track) {
     var identity = trackIdentity(track);
     if (!identity) return false;
 
-    var sameSource = (Array.isArray(tracks) ? tracks : []).some(function(item) {
+    // The global "tracks" array is an aggregate used by playback and Media.
+    // A shared Mix source can also be present in a public/archive cache, so its
+    // presence there must never imply that the current user saved it. For
+    // fx_shared entries, only the user's personal cloud-backed savedTracks
+    // collection is authoritative.
+    var personalTracks = track.type === 'fx_shared'
+        ? (Array.isArray(savedTracks) ? savedTracks : [])
+        : (Array.isArray(tracks) ? tracks : []);
+
+    var sameSource = personalTracks.some(function(item) {
         return item && item.type !== 'note' && trackIdentity(item) === identity;
     });
     if (sameSource) return true;
+
     // A metadata-only catalog card is considered saved when the queried item
     // is also that card. It must not block adding a real audio source later.
     if (track.type === 'fx_catalog' && track.catalogTrackId) {
-        return (Array.isArray(tracks) ? tracks : []).some(function(item) {
+        return personalTracks.some(function(item) {
             return item && item.type !== 'note' &&
                 String(item.catalogTrackId || '') === String(track.catalogTrackId);
         });
