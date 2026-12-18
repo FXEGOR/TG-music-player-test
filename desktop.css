@@ -223,6 +223,30 @@
         gap: 9px;
     }
 
+    .header-search-trigger {
+        min-width: 108px;
+        height: 42px;
+        font-size: 13px;
+        background: rgba(255,255,255,.035);
+        border-color: var(--border);
+        color: var(--text-sub);
+        transition: .18s ease;
+    }
+
+    .header-search-trigger:hover {
+        color: var(--accent);
+        border-color: rgba(183,238,118,.35);
+        transform: translateY(-1px);
+    }
+
+    #header-add-btn.collection-add-action {
+        min-width: 158px;
+        height: 42px;
+        border-radius: 13px;
+        padding: 0 17px;
+        font-size: 13px;
+    }
+
     .h-btn {
         width: 42px;
         height: 42px;
