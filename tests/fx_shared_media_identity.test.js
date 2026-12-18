@@ -18,8 +18,7 @@ const functionsUnderTest = [
     extractFunction('function getMediaAddedValue(track) {', 'function getMediaYearValue(track) {'),
     extractFunction('function getMediaYearValue(track) {', 'function normalizeMediaSortModeForAllTracks(mode) {'),
     extractFunction('function normalizeMediaSortModeForAllTracks(mode) {', 'function sortMediaTracksForDisplay(items, mode, globalSearch) {'),
-    extractFunction('function sortMediaTracksForDisplay(items, mode, globalSearch) {', 'function toggleMediaSortMenu(event) {')
-,
+    extractFunction('function sortMediaTracksForDisplay(items, mode, globalSearch) {', 'function toggleMediaSortMenu(event) {'),
     extractFunction('function normalizeFxSharedPersonalMediaRecords(items) {', 'function isTrackInPersonalMedia(track) {'),
     extractFunction('function isTrackInPersonalMedia(track) {', 'function prepareFxSharedPersonalTrack(copy) {'),
     extractFunction('function prepareFxSharedPersonalTrack(copy) {', 'function addTrackToPersonalMedia(track) {'),
@@ -49,7 +48,7 @@ test('Media defaults to newest-first and keeps all audio and video tracks visibl
         { id: 'middle-video', type: 'tg_video', title: 'Video', addedAt: 2000 }
     ];
 
-    const visible = context.sortMediaTracksForDisplay(tracks, 'date', false);
+    const visible = context.sortMediaTracksForDisplay(tracks, undefined, false);
     assert.deepEqual(visible.map(item => item.id), ['new-audio', 'middle-video', 'old-audio']);
     assert.equal(visible.length, 3);
 });
