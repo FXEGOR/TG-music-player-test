@@ -110,21 +110,18 @@ test('legacy phantom Mix saves are cleared and cannot keep a stale checkmark', (
 });
 
 
-test('saving a Mix audio track clears the persistent video-only Media filter', () => {
+test('saving a Mix track does not change the user's Media view mode', () => {
     context.savedTracks = [];
     context.tracks = [];
     context.fxMediaSortMode = 'video';
-    const writes = [];
-    context.localStorage = { setItem(key, value) { writes.push([key, value]); } };
 
     const source = context.fxHomeMusicTrackFromItem({
         archive_id: 84, public_id: 'archive:84', source_kind: 'archive',
-        title: 'Visible Mix track', artist_names: 'Mix Artist'
+        title: 'Saved Mix track', artist_names: 'Mix Artist'
     });
 
     assert.equal(context.addTrackToPersonalMedia(source), true);
-    assert.equal(context.fxMediaSortMode, 'default');
-    assert.ok(writes.some(([key, value]) => key === 'fx_media_sort' && value === 'default'));
+    assert.equal(context.fxMediaSortMode, 'video');
     assert.equal(context.tracks.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
 });
 
