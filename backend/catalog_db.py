@@ -21,8 +21,9 @@ ARTIST_METADATA_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v7.
 FEATURED_YOUTUBE_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v8.sql"
 RECOMMENDED_YOUTUBE_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v9.sql"
 POPULAR_ARTISTS_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v10.sql"
+POPULAR_ARTISTS_QUEUE_MIGRATION_PATH = PROJECT_ROOT / "database" / "catalog_schema_v11.sql"
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "catalog.db"
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 MIGRATIONS = (
     (1, "catalog-core-v1", SCHEMA_PATH),
@@ -35,6 +36,7 @@ MIGRATIONS = (
     (8, "catalog-featured-youtube-mix-channels-v8", FEATURED_YOUTUBE_MIGRATION_PATH),
     (9, "catalog-youtube-fx-recommendations-v9", RECOMMENDED_YOUTUBE_MIGRATION_PATH),
     (10, "catalog-popular-artists-featured-order-v10", POPULAR_ARTISTS_MIGRATION_PATH),
+    (11, "catalog-popular-artists-background-queue-v11", POPULAR_ARTISTS_QUEUE_MIGRATION_PATH),
 )
 
 
