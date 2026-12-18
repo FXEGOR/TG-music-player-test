@@ -298,3 +298,192 @@ def seed_popular_artists_batch(
         "retry": counts["retry"],
         "items": items,
     }
+
+
+def enqueue_popular_artist_seed_jobs(catalog_conn) -> Dict[str, Any]:
+    """Add the curated seed manifest to the durable queue without network work."""
+    catalog_conn.create_function("fx_casefold", 1, normalize_tag_text)
+    seeds = _load_seed_artists()
+    queued_now = 0
+    for seed in seeds:
+        key = _normalized(seed["name"])
+        cursor = catalog_conn.execute(
+            """INSERT INTO popular_artist_seed_queue
+               (seed_key, seed_order, artist_name, source, status, attempts)
+               VALUES (?, ?, ?, ?, 'queued', 0)
+               ON CONFLICT(seed_key) DO UPDATE SET
+                   seed_order=excluded.seed_order,
+                   artist_name=excluded.artist_name,
+                   source=excluded.source,
+                   status=CASE
+                       WHEN popular_artist_seed_queue.status='failed' THEN 'queued'
+                       ELSE popular_artist_seed_queue.status END,
+                   attempts=CASE
+                       WHEN popular_artist_seed_queue.status='failed' THEN 0
+                       ELSE popular_artist_seed_queue.attempts END,
+                   last_error=CASE
+                       WHEN popular_artist_seed_queue.status='failed' THEN NULL
+                       ELSE popular_artist_seed_queue.last_error END,
+                   updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')""",
+            (key, seed["featured_order"], seed["name"], seed["source"]),
+        )
+        queued_now += max(0, cursor.rowcount)
+    catalog_conn.commit()
+    result = get_popular_artist_seed_queue_status(catalog_conn)
+    result["manifest_total"] = len(seeds)
+    result["queued_or_reused"] = queued_now
+    return result
+
+
+def get_popular_artist_seed_queue_status(catalog_conn) -> Dict[str, Any]:
+    """Return safe aggregate progress for the admin panel."""
+    counts = {
+        "queued": 0,
+        "processing": 0,
+        "completed": 0,
+        "skipped": 0,
+        "retry": 0,
+        "failed": 0,
+    }
+    rows = catalog_conn.execute(
+        """SELECT status, COUNT(*) AS amount
+             FROM popular_artist_seed_queue
+            GROUP BY status"""
+    ).fetchall()
+    for row in rows:
+        status = str(row["status"] or "")
+        if status in counts:
+            counts[status] = int(row["amount"] or 0)
+    total = sum(counts.values())
+    done = counts["completed"] + counts["skipped"] + counts["failed"]
+    latest_errors = catalog_conn.execute(
+        """SELECT artist_name, last_error, status
+             FROM popular_artist_seed_queue
+            WHERE last_error IS NOT NULL AND TRIM(last_error)<>''
+            ORDER BY updated_at DESC, id DESC
+            LIMIT 5"""
+    ).fetchall()
+    return {
+        "total": total,
+        "done": done,
+        "counts": counts,
+        "items": [
+            {
+                "name": str(row["artist_name"] or ""),
+                "status": str(row["status"] or ""),
+                "error": str(row["last_error"] or "")[:240],
+            }
+            for row in latest_errors
+        ],
+    }
+
+
+def process_popular_artist_seed_queue(
+    catalog_conn,
+    *,
+    limit: int = 1,
+    session=None,
+    proxies=None,
+) -> Dict[str, Any]:
+    """Process a small queue slice; each artist is its own committed unit of work."""
+    try:
+        batch_size = max(1, min(int(limit), 3))
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Некорректный лимит обработки очереди")
+
+    catalog_conn.create_function("fx_casefold", 1, normalize_tag_text)
+    owns_session = session is None
+    http_session = session or requests.Session()
+    items = []
+    try:
+        for _ in range(batch_size):
+            catalog_conn.execute("BEGIN IMMEDIATE")
+            row = catalog_conn.execute(
+                """SELECT id, artist_name, seed_order, source, attempts
+                     FROM popular_artist_seed_queue
+                    WHERE attempts < 3
+                      AND (
+                           status='queued'
+                           OR (status='retry' AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 minutes'))
+                           OR (status='processing' AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 minutes'))
+                      )
+                    ORDER BY seed_order, id
+                    LIMIT 1"""
+            ).fetchone()
+            if not row:
+                catalog_conn.commit()
+                break
+
+            job_id = int(row["id"])
+            attempts = int(row["attempts"] or 0) + 1
+            catalog_conn.execute(
+                """UPDATE popular_artist_seed_queue
+                      SET status='processing', attempts=?,
+                          updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                          last_error=NULL
+                    WHERE id=?""",
+                (attempts, job_id),
+            )
+            catalog_conn.commit()
+
+            seed = {
+                "name": str(row["artist_name"] or ""),
+                "featured_order": int(row["seed_order"] or 0),
+                "source": str(row["source"] or ""),
+            }
+            try:
+                result = _process_seed_artist(
+                    catalog_conn, seed, session=http_session, proxies=proxies
+                )
+                catalog_conn.commit()
+                result_status = str(result.get("status") or "skipped")
+                queue_status = (
+                    "completed" if result_status in {"created", "linked"}
+                    else "skipped"
+                )
+                error = str(result.get("reason") or "")[:240] or None
+            except (ProviderUnavailable, requests.RequestException) as exc:
+                catalog_conn.rollback()
+                queue_status = "retry" if attempts < 3 else "failed"
+                result = {"name": seed["name"], "status": queue_status}
+                error = str(exc)[:240] or "provider_unavailable"
+            except Exception as exc:
+                catalog_conn.rollback()
+                queue_status = "retry" if attempts < 3 else "failed"
+                result = {"name": seed["name"], "status": queue_status}
+                error = "{}: {}".format(type(exc).__name__, str(exc))[:240]
+
+            catalog_conn.execute(
+                """UPDATE popular_artist_seed_queue
+                      SET status=?, last_error=?, result_json=?,
+                          completed_at=CASE
+                              WHEN ? IN ('completed','skipped','failed')
+                              THEN strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                              ELSE NULL END,
+                          updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                    WHERE id=?""",
+                (
+                    queue_status,
+                    error,
+                    json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+                    queue_status,
+                    job_id,
+                ),
+            )
+            catalog_conn.commit()
+            items.append({
+                "name": seed["name"],
+                "status": queue_status,
+                "attempt": attempts,
+                "error": error,
+            })
+    finally:
+        if owns_session:
+            http_session.close()
+
+    status = get_popular_artist_seed_queue_status(catalog_conn)
+    return {
+        "processed": len(items),
+        "items": items,
+        **status,
+    }
