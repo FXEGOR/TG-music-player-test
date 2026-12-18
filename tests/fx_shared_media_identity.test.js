@@ -16,6 +16,7 @@ function extractFunction(startMarker, endMarker) {
 
 const functionsUnderTest = [
     extractFunction('function trackIdentity(track) {', 'function isTrackPlaying(track) {'),
+    extractFunction('function cleanName(name) {', 'function refreshViewsAfterDeviceRestore() {'),
     extractFunction('function getMediaAddedValue(track) {', 'function getMediaYearValue(track) {'),
     extractFunction('function getMediaYearValue(track) {', 'function normalizeMediaSortModeForAllTracks(mode) {'),
     extractFunction('function normalizeMediaSortModeForAllTracks(mode) {', 'function sortMediaTracksForDisplay(items, mode, globalSearch) {'),
@@ -50,12 +51,11 @@ const context = vm.createContext({
     },
     saveCloudTracks() {},
     scheduleServerBackup() {},
-    refreshCurrentMediaView() {
-        if (currentPl === 'all') browseList = tracks.filter(item => item && item.type !== 'note');
-    },
+    refreshCurrentMediaView() {},
     fxHaptic() {}
 });
 vm.runInContext(functionsUnderTest, context);
+vm.runInContext("refreshCurrentMediaView = function() { if (currentPl === 'all') browseList = tracks.filter(function(item) { return item && item.type !== 'note'; }); }", context);
 
 
 test('Home presents Mix as play-first and does not expose its individual tracks', () => {
