@@ -13,6 +13,7 @@ from backend.telegram_oidc import (
     create_telegram_oidc_blueprint,
     ensure_telegram_oidc_schema,
     hash_auth_token,
+    _user_data_from_claims,
 )
 
 
@@ -183,6 +184,10 @@ class TelegramOidcBrowserLoginTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(parse_qs(urlsplit(response.location).query)["fx_login_error"], ["invalid_state"])
+
+    def test_user_mapping_requires_telegram_profile_id_not_oidc_subject(self):
+        with self.assertRaises(ValueError):
+            _user_data_from_claims({"sub": "987654321"})
 
     def test_invalid_or_expired_handoff_code_is_rejected(self):
         response = self.client.post(
