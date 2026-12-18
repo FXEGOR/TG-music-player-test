@@ -994,6 +994,7 @@ function cleanName(name) {
 }
 
 function refreshViewsAfterDeviceRestore() {
+    savedTracks = normalizeFxSharedPersonalMediaRecords(savedTracks);
     refreshQueuedTelegramLinks();
     tracks = tgMediaTracks.concat(myMusic, savedTracks);
     if (activeTab === 'home') { loadHomeFollowedArtists(true); loadHomeYouTubeVideos(true); }
@@ -1192,12 +1193,16 @@ function loadCloudTracks(cb) {
         var cached = JSON.parse(localStorage.getItem('my_tg_tracks_test') || '[]');
         if (Array.isArray(cached)) localItems = cached;
     } catch (e) {}
-    savedTracks = localItems.slice();
+    savedTracks = normalizeFxSharedPersonalMediaRecords(localItems);
     if (typeof cb === 'function') cb();
 
     loadFxDeviceCache(function(deviceCache) {
         if (deviceCache && typeof deviceCache === 'object') {
-            if (Array.isArray(deviceCache.tracks)) savedTracks = mergeRecordsById(savedTracks, deviceCache.tracks);
+            if (Array.isArray(deviceCache.tracks)) {
+                savedTracks = normalizeFxSharedPersonalMediaRecords(
+                    mergeRecordsById(savedTracks, normalizeFxSharedPersonalMediaRecords(deviceCache.tracks))
+                );
+            }
             if (Array.isArray(deviceCache.playlists)) {
                 userPlaylists = mergeRecordsById(userPlaylists, deviceCache.playlists);
             }
@@ -1211,8 +1216,10 @@ function loadCloudTracks(cb) {
 
         readTelegramCloudSnapshot(function(cloudError, remoteItems) {
             if (cloudError) console.warn('Telegram CloudStorage read failed:', cloudError);
-            if (Array.isArray(remoteItems) && remoteItems.length) {
-                savedTracks = mergeRecordsById(savedTracks, remoteItems);
+            if (Array.isArray(remoteItems)) {
+                savedTracks = normalizeFxSharedPersonalMediaRecords(
+                    mergeRecordsById(savedTracks, normalizeFxSharedPersonalMediaRecords(remoteItems))
+                );
                 try { localStorage.setItem('my_tg_tracks_test', JSON.stringify(savedTracks)); } catch (e) {}
                 saveFxDeviceCache();
                 refreshViewsAfterDeviceRestore();
@@ -1225,6 +1232,7 @@ function loadCloudTracks(cb) {
 }
 
 function saveCloudTracks() {
+    savedTracks = normalizeFxSharedPersonalMediaRecords(savedTracks);
     var dataStr = JSON.stringify(savedTracks);
     try { localStorage.setItem('my_tg_tracks_test', dataStr); } catch (e) {}
     saveFxDeviceCache();
@@ -5719,6 +5727,15 @@ function fxBuildGlobalSearchResults(query) {
     return results;
 }
 
+function normalizeFxSharedPersonalMediaRecords(items) {
+    // Older builds could leave "saved" Mix objects in local, Telegram, or
+    // server backups even though the user never successfully added the audio.
+    // Only records created by the explicit Mix -> My Media action are personal.
+    return (Array.isArray(items) ? items : []).filter(function(item) {
+        return item && (item.type !== 'fx_shared' || item.personalMediaSource === 'mix');
+    });
+}
+
 function isTrackInPersonalMedia(track) {
     if (!track) return false;
     var identity = trackIdentity(track);
@@ -5730,7 +5747,7 @@ function isTrackInPersonalMedia(track) {
     // fx_shared entries, only the user's personal cloud-backed savedTracks
     // collection is authoritative.
     var personalTracks = track.type === 'fx_shared'
-        ? (Array.isArray(savedTracks) ? savedTracks : [])
+        ? normalizeFxSharedPersonalMediaRecords(savedTracks)
         : (Array.isArray(tracks) ? tracks : []);
 
     var sameSource = personalTracks.some(function(item) {
@@ -5751,6 +5768,10 @@ function isTrackInPersonalMedia(track) {
 
 function prepareFxSharedPersonalTrack(copy) {
     if (!copy || copy.type !== 'fx_shared') return copy;
+
+    // This marker is written only after the user explicitly adds a shared
+    // Mix track to their own Media. Public/archive presence alone is not enough.
+    copy.personalMediaSource = 'mix';
 
     var archiveId = Number(copy.archiveDiscoveryId);
     if (Number.isFinite(archiveId) && archiveId > 0) {
@@ -5775,6 +5796,9 @@ function prepareFxSharedPersonalTrack(copy) {
 }
 
 function addTrackToPersonalMedia(track) {
+    // Discard phantom shared-feed records left by older builds before testing
+    // for duplicates, so a stale checkmark cannot block a fresh personal save.
+    savedTracks = normalizeFxSharedPersonalMediaRecords(savedTracks);
     if (!track || track.type === 'note' || isTrackInPersonalMedia(track)) return false;
 
     var copy = Object.assign({}, track);
@@ -10018,11 +10042,13 @@ function syncFromBot(options) {
         }
 
         var remote = parseServerBackupData(res.data);
+        savedTracks = normalizeFxSharedPersonalMediaRecords(savedTracks);
+        var remoteTrackItems = normalizeFxSharedPersonalMediaRecords(remote.tracks);
         var localTrackCount = savedTracks.length;
         var localPlaylistCount = userPlaylists.length;
         var remoteTrackById = Object.create(null);
         var remotePlaylistById = Object.create(null);
-        remote.tracks.forEach(function(item) {
+        remoteTrackItems.forEach(function(item) {
             if (item && item.id !== undefined && item.id !== null) remoteTrackById[String(item.id)] = item;
         });
         remote.playlists.forEach(function(item) {
@@ -10037,7 +10063,9 @@ function syncFromBot(options) {
             return item && item.id !== undefined && (!remoteItem ||
                 (Number(item.updatedAt) || 0) > (Number(remoteItem.updatedAt) || 0));
         });
-        savedTracks = mergeRecordsById(savedTracks, remote.tracks);
+        savedTracks = normalizeFxSharedPersonalMediaRecords(
+            mergeRecordsById(savedTracks, remoteTrackItems)
+        );
         userPlaylists = mergeRecordsById(userPlaylists, remote.playlists.filter(function(pl) {
             return pl && pl.name && pl.name !== 'undefined';
         }));
@@ -10058,7 +10086,7 @@ function syncFromBot(options) {
         if (typeof renderProfile === 'function') renderProfile();
 
         fxServerBackupState.ready = true;
-        var summary = backupStatusText(remote.tracks.length, remote.playlists.length,
+        var summary = backupStatusText(remoteTrackItems.length, remote.playlists.length,
             fxLanguage === 'en' ? 'Server backup contains ' : 'В резервной копии сервера: ');
         if (!silent) {
             if (statusEl) statusEl.textContent = '✅ ' + summary;

@@ -15,6 +15,7 @@ function extractFunction(startMarker, endMarker) {
 
 const functionsUnderTest = [
     extractFunction('function trackIdentity(track) {', 'function isTrackPlaying(track) {'),
+    extractFunction('function normalizeFxSharedPersonalMediaRecords(items) {', 'function isTrackInPersonalMedia(track) {'),
     extractFunction('function isTrackInPersonalMedia(track) {', 'function prepareFxSharedPersonalTrack(copy) {'),
     extractFunction('function prepareFxSharedPersonalTrack(copy) {', 'function addTrackToPersonalMedia(track) {'),
     extractFunction('function addTrackToPersonalMedia(track) {', 'function renderMediaList() {'),
@@ -34,6 +35,27 @@ const context = vm.createContext({
     fxHaptic() {}
 });
 vm.runInContext(functionsUnderTest, context);
+
+test('legacy phantom Mix saves are cleared and cannot keep a stale checkmark', () => {
+    const source = context.fxHomeMusicTrackFromItem({
+        archive_id: 81, public_id: 'archive:81', source_kind: 'archive',
+        title: 'Legacy shared track', artist_names: 'Archive Artist'
+    });
+    const stale = context.prepareFxSharedPersonalTrack({ ...source });
+    delete stale.personalMediaSource;
+    context.savedTracks = [stale];
+    context.tracks = [stale];
+
+    context.savedTracks = context.normalizeFxSharedPersonalMediaRecords(context.savedTracks);
+    assert.equal(context.savedTracks.length, 0);
+    assert.equal(context.isTrackInPersonalMedia(source), false);
+
+    assert.equal(context.addTrackToPersonalMedia(source), true);
+    assert.equal(context.savedTracks.length, 1);
+    assert.equal(context.savedTracks[0].personalMediaSource, 'mix');
+    assert.equal(context.isTrackInPersonalMedia(source), true);
+    assert.equal(context.tracks.some(item => context.trackIdentity(item) === context.trackIdentity(source)), true);
+});
 
 test('legacy archive feed IDs remain unique and survive saving', () => {
     const first = context.fxHomeMusicTrackFromItem({
