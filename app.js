@@ -3323,7 +3323,7 @@ function syncHomeMixPlaybackState(queue, state) {
 
 function renderHomeMusicFeed(items, error) {
     // Home intentionally presents Mix as a play-first experience. Keep the
-    // catalog loaded for playback, but do not reveal its individual tracks here.
+    // catalog loaded for playback; individual tracks are revealed through the player.
     var count = document.getElementById('home-mix-count');
     if (count) {
         if (error) {
