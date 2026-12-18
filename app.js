@@ -5842,6 +5842,22 @@ function addTrackToPersonalMedia(track) {
         savedTracks.push(copy);
     }
 
+    // A saved Mix item is an audio track. If the Media tab was left in its
+    // persistent video-only mode, that filter would hide the new item even
+    // though it was correctly stored in the personal collection.
+    if (copy.type === 'fx_shared' && typeof fxMediaSortMode !== 'undefined' &&
+        fxMediaSortMode === 'video') {
+        fxMediaSortMode = 'default';
+        try { localStorage.setItem('fx_media_sort', 'default'); } catch (e) {}
+    }
+    // When the user saves from inside Media search, remove the old query so
+    // the just-saved track is not hidden by a query it does not match.
+    if (copy.type === 'fx_shared' && typeof document !== 'undefined' &&
+        typeof activeTab !== 'undefined' && activeTab === 'media') {
+        var mediaSearchInput = document.getElementById('search-input');
+        if (mediaSearchInput) mediaSearchInput.value = '';
+    }
+
     tracks = (typeof tgMediaTracks !== 'undefined' ? tgMediaTracks : []).concat(myMusic, savedTracks);
     saveCloudTracks();
     scheduleServerBackup();
