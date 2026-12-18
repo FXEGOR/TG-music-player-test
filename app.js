@@ -147,7 +147,7 @@ var fxCatalogEntityCache = Object.create(null);
 var fxCatalogReturnSection = null;
 var fxCatalogReturnTab = null;
 var fxHomeReleases = { items: [], loadedAt: 0, loading: false, error: '' };
-var fxHomeMusicFeed = { items: [], loadedAt: 0, loading: false, error: '', playAfterLoad: false, lastMixOrder: '' };
+var fxHomeMusicFeed = { items: [], loadedAt: 0, loading: false, error: '', playAfterLoad: false, lastMixOrder: '', visibleCount: 12 };
 var fxHomeFollowedArtists = { items: [], releases: [], loadedAt: 0, signature: '', loading: false, error: '' };
 var fxHomeCatalogArtists = { items: [], loadedAt: 0, loading: false, error: '', query: '', requestId: 0 };
 var fxHomeCatalogArtistsSearchTimer = null;
@@ -3324,6 +3324,109 @@ function renderHomeMusicFeed(items, error) {
             count.textContent = fxLanguage === 'en' ? 'Loading tracks…' : 'Загружаем треки…';
         } else {
             count.textContent = fxLanguage === 'en' ? 'No tracks yet' : 'Пока нет доступных треков';
+        }
+    }
+
+    // Show individual Mix tracks on Home so a listener can save a song
+    // without first playing it. Use the same identity rules as the player.
+    var list = document.getElementById('home-mix-track-list');
+    if (list) {
+        list.replaceChildren();
+        var feedItems = Array.isArray(items) ? items : [];
+        if (error) {
+            var failed = document.createElement('div');
+            failed.className = 'home-mix-track-state';
+            failed.textContent = fxLanguage === 'en'
+                ? 'Could not load Mix tracks. Tap refresh to try again.'
+                : 'Не удалось загрузить треки Микса. Нажми ↻, чтобы повторить.';
+            list.appendChild(failed);
+        } else if (!feedItems.length) {
+            if (fxHomeMusicFeed.loading) {
+                var loading = document.createElement('div');
+                loading.className = 'home-mix-track-state';
+                loading.textContent = fxLanguage === 'en' ? 'Loading Mix tracks…' : 'Загружаем треки Микса…';
+                list.appendChild(loading);
+            }
+        } else {
+            var visibleCount = Math.min(feedItems.length, Math.max(12, Number(fxHomeMusicFeed.visibleCount) || 12));
+            var sharedTracks = feedItems.map(fxHomeMusicTrackFromItem);
+
+            feedItems.slice(0, visibleCount).forEach(function(item, index) {
+                var track = sharedTracks[index];
+                var row = document.createElement('div');
+                row.className = 'home-mix-track-row';
+
+                var playButton = document.createElement('button');
+                playButton.type = 'button';
+                playButton.className = 'home-mix-track-main';
+                playButton.setAttribute('aria-label', (fxLanguage === 'en' ? 'Play ' : 'Слушать ') + cleanName(track.title));
+                playButton.addEventListener('click', function() {
+                    startQueueFromList(sharedTracks, index, activeQueueSlot,
+                        fxLanguage === 'en' ? 'Mix' : 'Микс', { keepAll: true });
+                });
+
+                var cover = document.createElement('img');
+                cover.className = 'home-mix-track-cover';
+                cover.src = track.cover_small || track.cover || defaultCover;
+                cover.alt = '';
+                cover.loading = 'lazy';
+                cover.onerror = function() { this.src = defaultCover; };
+
+                var copy = document.createElement('span');
+                copy.className = 'home-mix-track-copy';
+                var title = document.createElement('span');
+                title.className = 'home-mix-track-title';
+                title.textContent = cleanName(track.title);
+                var meta = document.createElement('span');
+                meta.className = 'home-mix-track-meta';
+                var metaText = trackMetaText(track);
+                var sourceLabel = String(item && item.source_label || '').trim();
+                meta.textContent = sourceLabel ? metaText + ' · ' + sourceLabel : metaText;
+                copy.append(title, meta);
+                playButton.append(cover, copy);
+
+                var addButton = document.createElement('button');
+                addButton.type = 'button';
+                addButton.className = 'home-mix-track-add';
+                var alreadySaved = isTrackInPersonalMedia(track);
+                addButton.textContent = alreadySaved ? '✓' : '+';
+                addButton.disabled = alreadySaved;
+                addButton.setAttribute('aria-pressed', alreadySaved ? 'true' : 'false');
+                addButton.setAttribute('aria-label', alreadySaved
+                    ? (fxLanguage === 'en' ? 'Already in My Media' : 'Уже в Моём Медиа')
+                    : (fxLanguage === 'en' ? 'Add to My Media' : 'Добавить в Моё Медиа'));
+                addButton.title = addButton.getAttribute('aria-label');
+                addButton.addEventListener('click', function(event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (isTrackInPersonalMedia(track)) {
+                        renderHomeMusicFeed(fxHomeMusicFeed.items, fxHomeMusicFeed.error);
+                        return;
+                    }
+                    var added = addTrackToPersonalMedia(track);
+                    if (!added && !isTrackInPersonalMedia(track)) {
+                        alert(fxLanguage === 'en'
+                            ? 'Could not add this Mix track to My Media. Please try again.'
+                            : 'Не удалось добавить трек из Микса в Моё Медиа. Попробуй ещё раз.');
+                    }
+                    renderHomeMusicFeed(fxHomeMusicFeed.items, fxHomeMusicFeed.error);
+                });
+
+                row.append(playButton, addButton);
+                list.appendChild(row);
+            });
+
+            if (visibleCount < feedItems.length) {
+                var more = document.createElement('button');
+                more.type = 'button';
+                more.className = 'home-mix-track-more';
+                more.textContent = fxLanguage === 'en' ? 'Show more tracks' : 'Показать ещё треки';
+                more.addEventListener('click', function() {
+                    fxHomeMusicFeed.visibleCount = visibleCount + 12;
+                    renderHomeMusicFeed(fxHomeMusicFeed.items, fxHomeMusicFeed.error);
+                });
+                list.appendChild(more);
+            }
         }
     }
 

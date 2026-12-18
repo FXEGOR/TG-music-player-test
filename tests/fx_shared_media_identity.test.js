@@ -15,14 +15,23 @@ function extractFunction(startMarker, endMarker) {
 
 const functionsUnderTest = [
     extractFunction('function trackIdentity(track) {', 'function isTrackPlaying(track) {'),
-    extractFunction('function isTrackInPersonalMedia(track) {', 'function addTrackToPersonalMedia(track) {'),
+    extractFunction('function isTrackInPersonalMedia(track) {', 'function prepareFxSharedPersonalTrack(copy) {'),
+    extractFunction('function prepareFxSharedPersonalTrack(copy) {', 'function addTrackToPersonalMedia(track) {'),
+    extractFunction('function addTrackToPersonalMedia(track) {', 'function renderMediaList() {'),
     extractFunction('function fxHomeMusicTrackFromItem(item) {', 'function playHomeMusicMix() {')
 ].join('\n\n');
 
 const context = vm.createContext({
     fxLanguage: 'ru',
     defaultCover: 'fallback-cover',
-    tracks: []
+    tracks: [],
+    savedTracks: [],
+    myMusic: [],
+    tgMediaTracks: [],
+    saveCloudTracks() {},
+    scheduleServerBackup() {},
+    refreshCurrentMediaView() {},
+    fxHaptic() {}
 });
 vm.runInContext(functionsUnderTest, context);
 
@@ -76,4 +85,46 @@ test('saved metadata-only shared tracks keep the same source identity', () => {
     assert.equal(context.isTrackInPersonalMedia({
         type: 'fx_shared', id: '', title: 'Track B', artist: 'Artist B'
     }), false);
+});
+
+test('Mix archive tracks can be added to My Media and remain individually identifiable', () => {
+    context.savedTracks = [];
+    context.tracks = [];
+    const source = context.fxHomeMusicTrackFromItem({
+        archive_id: 51, public_id: 'archive:51', source_kind: 'archive',
+        title: 'Archive Mix Track', artist_names: 'Archive Artist'
+    });
+    source.url = 'https://temporary.example/audio.mp3';
+
+    assert.equal(context.addTrackToPersonalMedia(source), true);
+    assert.equal(context.savedTracks.length, 1);
+    const saved = context.savedTracks[0];
+    assert.equal(saved.type, 'fx_shared');
+    assert.equal(saved.id, 'saved:fx-shared:archive:51');
+    assert.equal(saved.archiveDiscoveryId, 51);
+    assert.equal(saved.url, undefined);
+    assert.equal(context.trackIdentity(saved), context.trackIdentity(source));
+    assert.equal(context.isTrackInPersonalMedia(source), true);
+    assert.equal(context.addTrackToPersonalMedia(source), false);
+    assert.equal(context.savedTracks.length, 1);
+});
+
+test('Mix catalog tracks can be added to My Media without losing their public source ID', () => {
+    context.savedTracks = [];
+    context.tracks = [];
+    const source = context.fxHomeMusicTrackFromItem({
+        public_id: 'public-track-77', source_kind: 'catalog',
+        title: 'Catalog Mix Track', artist_names: 'Catalog Artist'
+    });
+
+    assert.equal(context.addTrackToPersonalMedia(source), true);
+    assert.equal(context.savedTracks.length, 1);
+    const saved = context.savedTracks[0];
+    assert.equal(saved.id, 'saved:fx-shared:catalog:public-track-77');
+    assert.equal(saved.catalogTrackId, 'public-track-77');
+    assert.equal(saved.sharedPublicId, 'public-track-77');
+    assert.equal(context.trackIdentity(saved), context.trackIdentity(source));
+    assert.equal(context.isTrackInPersonalMedia(source), true);
+    assert.equal(context.addTrackToPersonalMedia(source), false);
+    assert.equal(context.savedTracks.length, 1);
 });
