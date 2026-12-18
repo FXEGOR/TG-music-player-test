@@ -153,9 +153,9 @@ def _exchange_telegram_code(
 
     header = jwt.get_unverified_header(id_token)
     algorithm = str(header.get("alg") or "")
-    # Telegram's BotFather default is RS256. Never trust an algorithm supplied
-    # by the token without an explicit allow-list.
-    if algorithm != "RS256":
+    # Telegram supports these signing algorithms. Keep a fixed allow-list:
+    # never let the untrusted JWT header choose an arbitrary algorithm.
+    if algorithm not in {"RS256", "ES256", "ES256K", "EdDSA"}:
         raise ValueError("Unsupported Telegram ID token signing algorithm")
 
     jwks_client = jwt.PyJWKClient(TELEGRAM_JWKS_URL, cache_jwk_set=True, lifespan=3600)
@@ -178,7 +178,9 @@ def _exchange_telegram_code(
 
 
 def _user_data_from_claims(claims: Dict[str, Any]) -> tuple[str, Dict[str, Any]]:
-    raw_id = claims.get("id") or claims.get("sub")
+    # Telegram's profile scope returns the real Bot API user ID in the id claim.
+    # OIDC sub is a separate subject identifier and must not be used as a fallback.
+    raw_id = claims.get("id")
     telegram_user_id = str(raw_id or "").strip()
     if not telegram_user_id.isdigit() or len(telegram_user_id) > 20:
         raise ValueError("Telegram user ID is missing or invalid")
