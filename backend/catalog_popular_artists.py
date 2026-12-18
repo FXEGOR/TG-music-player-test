@@ -13,6 +13,7 @@ from .catalog_index_builder import (
     _find_artist,
     _find_artist_by_musicbrainz_id,
 )
+from .catalog_indexer import normalize_tag_text
 from .catalog_metadata_providers import (
     ITUNES_SEARCH_URL,
     MUSICBRAINZ_ARTIST_URL,
@@ -249,9 +250,7 @@ def seed_popular_artists_batch(
     except (TypeError, ValueError, OverflowError):
         raise ValueError("Некорректный диапазон импорта исполнителей")
 
-    catalog_conn.create_function(
-        "fx_casefold", 1, lambda value: str(value or "").casefold()
-    )
+    catalog_conn.create_function("fx_casefold", 1, normalize_tag_text)
     seeds = _load_seed_artists()
     batch = seeds[start:start + batch_size]
     owns_session = session is None
