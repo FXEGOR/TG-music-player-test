@@ -693,69 +693,68 @@
     });
     $('add-track-genre').addEventListener('click',addTrackGenre);
     $('track-genre-input').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();addTrackGenre();}});
+    var popularSeedPollTimer = null;
+    var popularSeedFinishedRefresh = false;
+
+    function refreshPopularArtistSeedStatus() {
+      var output=$('popular-artists-status');
+      return request('/api/catalog/admin/seed-popular-artists/status').then(function(data){
+        var counts=data.counts||{};
+        var total=Number(data.total)||0;
+        var done=Number(data.done)||0;
+        var queued=Number(counts.queued)||0;
+        var processing=Number(counts.processing)||0;
+        var retry=Number(counts.retry)||0;
+        var skipped=Number(counts.skipped)||0;
+        var failed=Number(counts.failed)||0;
+
+        if(!total){
+          output.textContent='Популярные исполнители ещё не поставлены в очередь.';
+        }else if(done>=total){
+          output.textContent='Импорт завершён: '+(Number(counts.completed)||0)+' карточек добавлено или связано, '+skipped+' пропущено'+(failed?' · ошибок: '+failed:'')+'.';
+          if(!popularSeedFinishedRefresh){
+            popularSeedFinishedRefresh=true;
+            Promise.all([loadArtists(),loadStats()]);
+          }
+        }else{
+          output.textContent='Фоновый импорт: '+done+' из '+total+
+            ' · в очереди: '+queued+
+            ' · обрабатываются: '+processing+
+            (retry?' · ожидают повтора: '+retry:'')+
+            (failed?' · ошибок: '+failed:'')+
+            '. Страницу можно закрыть — обработка продолжится на сервере.';
+        }
+
+        if(popularSeedPollTimer){window.clearTimeout(popularSeedPollTimer);popularSeedPollTimer=null;}
+        if(total && done<total && (queued+processing+retry)>0){
+          popularSeedPollTimer=window.setTimeout(refreshPopularArtistSeedStatus,15000);
+        }
+        return data;
+      }).catch(function(err){
+        output.textContent='Не удалось обновить состояние очереди: '+(err.message||'ошибка сервера');
+        output.style.color='var(--bad)';
+      });
+    }
+
     function seedPopularArtists() {
       var button=$('seed-popular-artists');
       var output=$('popular-artists-status');
       if(button.disabled)return;
-      if(!window.confirm('Добавить до 50 популярных исполнителей в общий каталог FX? Существующие карточки будут использованы повторно. Новая карточка появится только после точного подтверждения MusicBrainz и Apple Music.'))return;
+      if(!window.confirm('Поставить 50 популярных исполнителей в фоновую очередь FX? Можно закрыть панель — GitHub Actions обработает их постепенно. Уже существующие карточки будут использованы повторно.'))return;
 
-      var offset=0,total=0;
-      var counts={created:0,linked:0,skipped:0,retry:0};
       button.disabled=true;
       output.style.color='var(--muted)';
-      output.textContent='Подбираем и проверяем совпадения…';
+      output.textContent='Ставим исполнителей в очередь…';
+      popularSeedFinishedRefresh=false;
 
-      function delay(ms) {
-        return new Promise(function(resolve){window.setTimeout(resolve,ms);});
-      }
-
-      function requestOneArtist(attempt) {
-        return request('/api/catalog/admin/seed-popular-artists',{
-          method:'POST',
-          body:JSON.stringify({offset:offset,limit:1})
-        }).then(function(data){
-          // A provider timeout is returned as a retry status. Retry the same
-          // position before advancing; imported rows are safe to revisit.
-          if(Number(data.retry)>0 && attempt<2) {
-            output.textContent='Временная ошибка источника. Повторяем '+(offset+1)+'-го исполнителя…';
-            return delay(1200*(attempt+1)).then(function(){return requestOneArtist(attempt+1);});
-          }
-          return data;
-        }).catch(function(error){
-          if(attempt<2) {
-            output.textContent='Связь с сервером прервалась. Повторяем запрос '+(attempt+1)+'…';
-            return delay(1200*(attempt+1)).then(function(){return requestOneArtist(attempt+1);});
-          }
-          throw new Error('Исполнитель №'+(offset+1)+': '+(error.message||'не удалось связаться с сервером'));
-        });
-      }
-
-      function nextBatch() {
-        return requestOneArtist(0).then(function(data){
-          total=Number(data.total)||total;
-          counts.created+=Number(data.created)||0;
-          counts.linked+=Number(data.linked)||0;
-          counts.skipped+=Number(data.skipped)||0;
-          counts.retry+=Number(data.retry)||0;
-          offset=Number(data.next_offset);
-          output.textContent='Проверено '+Math.min(offset,total)+' из '+total+
-            ' · добавлено '+counts.created+
-            ' · связано с существующими '+counts.linked+
-            ' · пропущено '+counts.skipped+
-            (counts.retry?' · требуют повтора '+counts.retry:'');
-          if(offset<total)return nextBatch();
-        });
-      }
-
-      nextBatch().then(function(){
-        output.textContent='Готово. Добавлено '+counts.created+
-          ', связано с существующими карточками '+counts.linked+
-          ', пропущено '+counts.skipped+
-          (counts.retry?', требуют повтора '+counts.retry:'')+'.';
-        return Promise.all([loadArtists(),loadStats()]);
+      request('/api/catalog/admin/seed-popular-artists',{
+        method:'POST',
+        body:JSON.stringify({})
+      }).then(function(data){
+        output.textContent='В очередь добавлены популярные исполнители. Фоновая обработка запустится автоматически.';
+        return refreshPopularArtistSeedStatus();
       }).catch(function(err){
-        output.textContent='Импорт остановлен: '+(err.message||'ошибка сервера')+
-          '. Уже сохранённые карточки сохранены. Повторный запуск безопасен.';
+        output.textContent='Не удалось поставить импорт в очередь: '+(err.message||'ошибка сервера');
         output.style.color='var(--bad)';
       }).finally(function(){
         button.disabled=false;
@@ -834,7 +833,7 @@
 
     if(!API){notice('В config.js не указан адрес сервера FX.','error');return;}
     if(!initData){notice('Открой панель из Telegram Mini App. Для входа нужны проверенные данные Telegram.','error');return;}
-    request('/api/catalog/admin/status').then(function(r){if(!r.is_admin){notice('Нет доступа. Этот раздел доступен только администратору каталога.','error');return;}notice('Доступ подтверждён. Каталог подключён к серверу.','ok');$('admin-app').classList.remove('hidden');return Promise.all([loadStats(),loadArtists(),loadReleases(),loadGenres(),loadTracks(true)]);}).catch(function(err){notice('Не удалось подключиться: '+err.message,'error');});
+    request('/api/catalog/admin/status').then(function(r){if(!r.is_admin){notice('Нет доступа. Этот раздел доступен только администратору каталога.','error');return;}notice('Доступ подтверждён. Каталог подключён к серверу.','ok');$('admin-app').classList.remove('hidden');return Promise.all([loadStats(),loadArtists(),loadReleases(),loadGenres(),loadTracks(true),refreshPopularArtistSeedStatus()]);}).catch(function(err){notice('Не удалось подключиться: '+err.message,'error');});
   })();
   </script>
 </body>
