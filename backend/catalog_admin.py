@@ -565,11 +565,18 @@ def create_catalog_admin_blueprint(
         try:
             with connect() as conn:
                 rows = conn.execute(
-                    """SELECT id, public_id, name, artist_type, verification_status,
-                              visibility_status
-                       FROM artists WHERE (?='' OR name LIKE ? COLLATE NOCASE
-                         OR sort_name LIKE ? COLLATE NOCASE)
-                       ORDER BY name COLLATE NOCASE LIMIT 100""",
+                    """SELECT a.id, a.public_id, a.name, a.artist_type, a.verification_status,
+                              a.visibility_status, a.country_code, a.begin_date,
+                              (SELECT asset.source_url
+                                 FROM artist_images image
+                                 JOIN artwork_assets asset ON asset.id=image.artwork_id
+                                WHERE image.artist_id=a.id AND image.is_primary=1
+                                ORDER BY image.position, image.artwork_id DESC
+                                LIMIT 1) AS image_url
+                         FROM artists a
+                        WHERE (?='' OR a.name LIKE ? COLLATE NOCASE
+                          OR a.sort_name LIKE ? COLLATE NOCASE)
+                        ORDER BY a.name COLLATE NOCASE LIMIT 100""",
                     (query, like, like),
                 ).fetchall()
             return jsonify({"status": "ok", "items": [dict(row) for row in rows]})
