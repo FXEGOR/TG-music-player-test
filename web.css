@@ -92,3 +92,81 @@ html.fx-platform-web .header-search-trigger:hover {
         font-size: 13px;
     }
 }
+
+/* Project information footer: browser site only, never shown inside Telegram Mini App. */
+.fx-site-footer {
+    display: none;
+}
+
+html.fx-platform-web .fx-site-footer {
+    display: block;
+    width: 100%;
+    margin: 48px auto 0;
+    padding: 22px 0 18px;
+    border-top: 1px solid var(--border);
+    color: var(--text-sub);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+html.fx-platform-web .fx-site-footer-inner {
+    display: flex;
+    width: 100%;
+    max-width: 1460px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 24px;
+    margin: 0 auto;
+}
+
+html.fx-platform-web .fx-site-footer-brand {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 3px;
+}
+
+html.fx-platform-web .fx-site-footer-brand strong {
+    color: var(--text-main);
+    font-size: 13px;
+    font-weight: 850;
+    letter-spacing: .12em;
+}
+
+html.fx-platform-web .fx-site-footer-brand span {
+    color: var(--text-sub);
+    font-size: 11px;
+}
+
+html.fx-platform-web .fx-site-footer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px 16px;
+}
+
+html.fx-platform-web .fx-site-footer-meta a {
+    color: var(--text-sub);
+    text-decoration: none;
+    transition: color .16s ease;
+}
+
+html.fx-platform-web .fx-site-footer-meta a:hover {
+    color: var(--accent);
+}
+
+@media (max-width: 600px) {
+    html.fx-platform-web .fx-site-footer {
+        margin-top: 34px;
+        padding-top: 18px;
+    }
+
+    html.fx-platform-web .fx-site-footer-inner,
+    html.fx-platform-web .fx-site-footer-meta {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 7px;
+    }
+}
+
