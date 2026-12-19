@@ -6902,7 +6902,10 @@ function renderFxCatalogEntityPage() {
         this.src = defaultCover;
         this.classList.add('is-placeholder');
     };
-    if (imageUrl) {
+    if (isArtistPage && !primaryImageUrl) {
+        fxSetCatalogArtistImage(data, image, { eager: true, fallbackUrl: fallbackImageUrl });
+    }
+    if (imageUrl || isArtistPage) {
         image.classList.add('is-zoomable');
         image.setAttribute('role', 'button');
         image.setAttribute('tabindex', '0');
