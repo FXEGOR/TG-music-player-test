@@ -1633,12 +1633,30 @@
         </div>
         <main class="youtube-directory-content" id="youtube-directory-content"></main>
     </div>
+    <footer class="fx-site-footer" id="fx-site-footer" aria-label="Информация о проекте FXMusic">
+        <div class="fx-site-footer-inner">
+            <div class="fx-site-footer-brand">
+                <strong>FXMusic</strong>
+                <span>Музыкальный каталог и личный плеер</span>
+            </div>
+            <div class="fx-site-footer-meta">
+                <span>Независимый проект · Разработка с 2026 года</span>
+                <span>© FXMusic, <span id="fx-site-footer-years">2026–н. в.</span></span>
+                <a href="https://github.com/FXEGOR/TG-music-player-test" target="_blank" rel="noopener noreferrer">Исходный код на GitHub</a>
+            </div>
+        </div>
+    </footer>
     <audio id="audio" preload="auto"></audio>
     <script src="https://vk.com/js/api/openapi.js?169"></script>
     <script src="tracks.js?v=2"></script>
     <script src="vk_auth.js"></script> 
     <script src="https://vk.com"></script>
     <script>
+    var fxFooterYears = document.getElementById('fx-site-footer-years');
+    if (fxFooterYears) {
+        var fxCurrentYear = new Date().getFullYear();
+        fxFooterYears.textContent = fxCurrentYear > 2026 ? '2026–' + fxCurrentYear : '2026–н. в.';
+    }
     function loadFxMainApp() {
         if (window.fxMainAppLoadingStarted) return;
         window.fxMainAppLoadingStarted = true;
