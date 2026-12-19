@@ -1,0 +1,94 @@
+/* Browser / website shell. Telegram Mini App rules live in telegram.css. */
+html.fx-platform-web #page-title,
+html.fx-platform-web .header-title-group {
+    display: none !important;
+}
+
+html.fx-platform-web .header {
+    position: relative;
+}
+
+html.fx-platform-web .header-search-trigger {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: inline-flex;
+    width: auto;
+    min-width: 82px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 12px;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-card);
+    color: var(--text-sub);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+html.fx-platform-web .header-search-trigger svg {
+    display: block;
+    width: 17px;
+    height: 17px;
+    flex: 0 0 auto;
+}
+
+html.fx-platform-web .header-search-trigger:active {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+html.fx-platform-web #header-add-label {
+    display: none;
+}
+
+html.fx-platform-web #header-add-btn.collection-add-action {
+    width: auto;
+    min-width: 118px;
+    height: 40px;
+    gap: 8px;
+    padding: 0 13px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+html.fx-platform-web #header-add-btn.collection-add-action #header-add-label {
+    display: inline;
+}
+
+html.fx-platform-web .header-search-trigger:hover {
+    transform: translate(-50%, calc(-50% - 1px));
+}
+
+@media (max-width: 360px) {
+    html.fx-platform-web .header-search-trigger {
+        width: 36px;
+        min-width: 36px;
+        padding: 0;
+    }
+
+    html.fx-platform-web .header-search-trigger span {
+        display: none;
+    }
+
+    html.fx-platform-web #header-add-btn.collection-add-action {
+        min-width: 108px;
+        height: 38px;
+        padding: 0 10px;
+        font-size: 12px;
+    }
+}
+
+@media (min-width: 960px) {
+    html.fx-platform-web .header-search-trigger {
+        min-width: 108px;
+        height: 42px;
+        font-size: 13px;
+    }
+}
