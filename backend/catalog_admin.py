@@ -768,6 +768,25 @@ def create_catalog_admin_blueprint(
                 row = conn.execute("SELECT * FROM artists WHERE public_id=?", (public_id,)).fetchone()
                 if not row:
                     return _json_error("Исполнитель не найден", 404)
+                if external_update:
+                    for item in external_ids:
+                        if not isinstance(item, dict):
+                            continue
+                        provider = _text(item.get("provider"), required=True, max_length=80)
+                        external_id = _text(item.get("external_id"), required=True, max_length=200)
+                        conflict = conn.execute(
+                            """SELECT a.name
+                                 FROM artist_external_ids link
+                                 JOIN artists a ON a.id=link.artist_id
+                                WHERE link.provider=? AND link.external_id=? AND link.artist_id<>?
+                                LIMIT 1""",
+                            (provider, external_id, int(row["id"])),
+                        ).fetchone()
+                        if conflict:
+                            return _json_error(
+                                "Источник {} уже связан с исполнителем «{}».".format(provider, conflict["name"]),
+                                409,
+                            )
                 effective_verification = updates.get("verification_status", row["verification_status"])
                 effective_visibility = updates.get("visibility_status", row["visibility_status"])
                 if effective_visibility == "public" and effective_verification != "verified":
@@ -844,9 +863,9 @@ def create_catalog_admin_blueprint(
                                (artist_id, provider, external_id, external_url, match_status)
                                VALUES (?, ?, ?, ?, ?)
                                ON CONFLICT(provider, external_id) DO UPDATE SET
-                                   artist_id=excluded.artist_id,
                                    external_url=excluded.external_url,
-                                   match_status=excluded.match_status""",
+                                   match_status=excluded.match_status
+                               WHERE artist_external_ids.artist_id=excluded.artist_id""",
                             (row["id"], provider, external_id, external_url, match_status),
                         )
             return jsonify({"status": "ok", "public_id": public_id})
