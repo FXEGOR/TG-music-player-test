@@ -393,80 +393,95 @@ def create_catalog_admin_blueprint(
             _get_json,
             _musicbrainz_artist_profile,
             _normalized,
+            ProviderUnavailable,
         )
 
         session = requests.Session()
+        provider_errors = []
+        profile = None
+        deezer_artist = None
+        apple_artist = None
         try:
             with connect() as conn:
-                mb_payload = _get_json(
-                    conn,
-                    provider="musicbrainz",
-                    url=MUSICBRAINZ_ARTIST_URL,
-                    params={
-                        "query": 'artist:"{}"'.format(query.replace('"', "")),
-                        "fmt": "json",
-                        "limit": 20,
-                    },
-                    session=session,
-                    headers={"User-Agent": MUSICBRAINZ_USER_AGENT, "Accept": "application/json"},
-                    interval_seconds=1.05,
-                    cache_ttl_seconds=90 * 24 * 60 * 60,
-                )
-                mb_matches = {
-                    str(item.get("id")): item
-                    for item in (mb_payload.get("artists") or [])
-                    if isinstance(item, dict)
-                    and item.get("id")
-                    and _normalized(item.get("name")) == _normalized(query)
-                }
-                profile = None
-                if len(mb_matches) == 1:
-                    candidate = next(iter(mb_matches.values()))
-                    profile = _musicbrainz_artist_profile(
+                try:
+                    mb_payload = _get_json(
                         conn,
-                        {"id": str(candidate["id"]), "name": str(candidate.get("name") or query)},
+                        provider="musicbrainz",
+                        url=MUSICBRAINZ_ARTIST_URL,
+                        params={
+                            "query": 'artist:"{}"'.format(query.replace('"', "")),
+                            "fmt": "json",
+                            "limit": 20,
+                        },
                         session=session,
+                        headers={"User-Agent": MUSICBRAINZ_USER_AGENT, "Accept": "application/json"},
+                        interval_seconds=1.05,
+                        cache_ttl_seconds=90 * 24 * 60 * 60,
                     )
+                    mb_matches = {
+                        str(item.get("id")): item
+                        for item in (mb_payload.get("artists") or [])
+                        if isinstance(item, dict)
+                        and item.get("id")
+                        and _normalized(item.get("name")) == _normalized(query)
+                    }
+                    if len(mb_matches) == 1:
+                        candidate = next(iter(mb_matches.values()))
+                        profile = _musicbrainz_artist_profile(
+                            conn,
+                            {"id": str(candidate["id"]), "name": str(candidate.get("name") or query)},
+                            session=session,
+                        )
+                except (ProviderUnavailable, requests.RequestException):
+                    provider_errors.append("MusicBrainz")
 
-                deezer_payload = _get_json(
-                    conn,
-                    provider="deezer",
-                    url="https://api.deezer.com/search/artist",
-                    params={"q": query, "limit": 25},
-                    session=session,
-                    headers={"Accept": "application/json"},
-                    interval_seconds=0.25,
-                    cache_ttl_seconds=30 * 24 * 60 * 60,
-                )
-                deezer_matches = {
-                    str(item.get("id")): item
-                    for item in (deezer_payload.get("data") or [])
-                    if isinstance(item, dict)
-                    and item.get("id")
-                    and _normalized(item.get("name")) == _normalized(query)
-                }
-                deezer_artist = next(iter(deezer_matches.values())) if len(deezer_matches) == 1 else None
+                try:
+                    deezer_payload = _get_json(
+                        conn,
+                        provider="deezer",
+                        url="https://api.deezer.com/search/artist",
+                        params={"q": query, "limit": 25},
+                        session=session,
+                        headers={"Accept": "application/json"},
+                        interval_seconds=0.25,
+                        cache_ttl_seconds=30 * 24 * 60 * 60,
+                    )
+                    deezer_matches = {
+                        str(item.get("id")): item
+                        for item in (deezer_payload.get("data") or [])
+                        if isinstance(item, dict)
+                        and item.get("id")
+                        and _normalized(item.get("name")) == _normalized(query)
+                    }
+                    deezer_artist = next(iter(deezer_matches.values())) if len(deezer_matches) == 1 else None
+                except (ProviderUnavailable, requests.RequestException):
+                    provider_errors.append("Deezer")
 
-                apple_payload = _get_json(
-                    conn,
-                    provider="apple_itunes_artist",
-                    url=ITUNES_SEARCH_URL,
-                    params={"term": query, "entity": "musicArtist", "limit": 25, "country": "US"},
-                    session=session,
-                    headers={"Accept": "application/json", "User-Agent": "FXMusicPlayer/0.1"},
-                    interval_seconds=0.25,
-                    cache_ttl_seconds=30 * 24 * 60 * 60,
-                )
-                apple_matches = {
-                    str(item.get("artistId")): item
-                    for item in (apple_payload.get("results") or [])
-                    if isinstance(item, dict)
-                    and item.get("artistId")
-                    and _normalized(item.get("artistName")) == _normalized(query)
-                }
-                apple_artist = next(iter(apple_matches.values())) if len(apple_matches) == 1 else None
+                try:
+                    apple_payload = _get_json(
+                        conn,
+                        provider="apple_itunes_artist",
+                        url=ITUNES_SEARCH_URL,
+                        params={"term": query, "entity": "musicArtist", "limit": 25, "country": "US"},
+                        session=session,
+                        headers={"Accept": "application/json", "User-Agent": "FXMusicPlayer/0.1"},
+                        interval_seconds=0.25,
+                        cache_ttl_seconds=30 * 24 * 60 * 60,
+                    )
+                    apple_matches = {
+                        str(item.get("artistId")): item
+                        for item in (apple_payload.get("results") or [])
+                        if isinstance(item, dict)
+                        and item.get("artistId")
+                        and _normalized(item.get("artistName")) == _normalized(query)
+                    }
+                    apple_artist = next(iter(apple_matches.values())) if len(apple_matches) == 1 else None
+                except (ProviderUnavailable, requests.RequestException):
+                    provider_errors.append("Apple Music")
 
             if not profile and not deezer_artist and not apple_artist:
+                if provider_errors:
+                    raise ProviderUnavailable("ARTIST_METADATA_PROVIDERS_UNAVAILABLE")
                 return _json_error("Не нашёл точного совпадения. Карточку можно заполнить вручную.", 404)
 
             profile = profile or {}
