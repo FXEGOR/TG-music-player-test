@@ -533,6 +533,14 @@
             if (typeof window.loadHomeCatalogArtists === 'function') window.loadHomeCatalogArtists(true);
             if (typeof window.refreshCatalogAdminAccess === 'function') window.refreshCatalogAdminAccess();
             if (savedPublicId) refreshOpenArtist(savedPublicId);
+            if (typeof window.fxShowAccountToast === 'function') {
+                window.fxShowAccountToast(
+                    visibility === 'public'
+                        ? t('Карточка сохранена и опубликована.', 'Artist card saved and published.')
+                        : t('Черновик сохранён. Найти его можно в разделе «Карточки».', 'Draft saved. Find it in the Cards manager.'),
+                    false
+                );
+            }
         }).catch(function (saveError) {
             error.textContent = String(saveError && saveError.message || saveError);
             button.disabled = false;
