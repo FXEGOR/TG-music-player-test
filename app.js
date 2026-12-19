@@ -1424,11 +1424,115 @@ function fxNormalizeHomeArtistName(value) {
     return name.replace(/&/g, 'and').replace(/[^a-z0-9а-яё]+/gi, '');
 }
 
+var fxCatalogArtistPhotoCache = Object.create(null);
+
+function fxLookupCatalogArtistPhoto(artistOrName) {
+    var artist = artistOrName && typeof artistOrName === 'object' ? artistOrName : { name: artistOrName };
+    var displayName = String(artist.name || artist.title || '').trim();
+    var key = fxNormalizeHomeArtistName(displayName);
+    if (!key || key.length < 2) return Promise.resolve('');
+
+    var cacheKey = [
+        key,
+        String(artist.country_code || '').trim().toUpperCase(),
+        fxNormalizeHomeArtistName(artist.disambiguation || '')
+    ].join('|');
+    var cached = fxCatalogArtistPhotoCache[cacheKey];
+    if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
+    var record = { expiresAt: Date.now() + 5 * 60 * 1000, promise: null };
+    record.promise = fetch(
+        'https://api.deezer.com/search/artist?q=' + encodeURIComponent(displayName) + '&limit=25',
+        { method: 'GET', mode: 'cors', cache: 'default' }
+    ).then(function(response) {
+        if (!response.ok) throw new Error('DEEZER_ARTIST_SEARCH_' + response.status);
+        return response.json();
+    }).then(function(data) {
+        var candidates = (data && Array.isArray(data.data) ? data.data : []).filter(function(result) {
+            var photo = String(result && (result.picture_big || result.picture_medium) || '').trim();
+            return result &&
+                fxNormalizeHomeArtistName(result.name) === key &&
+                photo.indexOf('https://cdn-images.dzcdn.net/images/artist/') === 0;
+        });
+        if (!candidates.length) return '';
+
+        // Exact artist-name match first; if Deezer has duplicate records, prefer
+        // the best-established profile rather than a similarly named artist.
+        candidates.sort(function(a, b) {
+            return Number(b.nb_fan || 0) - Number(a.nb_fan || 0);
+        });
+        return String(candidates[0].picture_big || candidates[0].picture_medium || '').trim();
+    }).then(function(url) {
+        record.expiresAt = Date.now() + (url ? 30 : 1) * 24 * 60 * 60 * 1000;
+        return url;
+    }).catch(function() {
+        record.expiresAt = Date.now() + 60 * 60 * 1000;
+        return '';
+    });
+    fxCatalogArtistPhotoCache[cacheKey] = record;
+    return record.promise;
+}
+
+function fxSetCatalogArtistImage(item, image, options) {
+    if (!image) return;
+    var opts = options || {};
+    var savedUrl = String(item && item.image_url || '').trim();
+    var fallbackUrl = String(opts.fallbackUrl || item && item.fallback_image_url || '').trim();
+    var isHttps = function(url) { return /^https:\/\//i.test(String(url || '')); };
+
+    // An image explicitly attached to the FX artist card always wins.
+    if (isHttps(savedUrl)) {
+        image.src = savedUrl;
+        image.onerror = function() {
+            if (isHttps(fallbackUrl) && image.src !== fallbackUrl) image.src = fallbackUrl;
+            else { image.onerror = null; image.src = defaultCover; }
+        };
+        return;
+    }
+
+    image.src = isHttps(fallbackUrl) ? fallbackUrl : defaultCover;
+    image.onerror = function() {
+        if (isHttps(fallbackUrl) && image.src !== fallbackUrl) image.src = fallbackUrl;
+        else { image.onerror = null; image.src = defaultCover; }
+    };
+
+    var requested = false;
+    function requestPortrait() {
+        if (requested) return;
+        requested = true;
+        fxLookupCatalogArtistPhoto(item).then(function(url) {
+            if (!url || !image.isConnected) return;
+            image.src = url;
+            image.title = 'Фото исполнителя из Deezer';
+        });
+    }
+
+    if (opts.eager || typeof IntersectionObserver !== 'function') {
+        requestPortrait();
+        return;
+    }
+
+    var observer = new IntersectionObserver(function(entries) {
+        if (!entries.some(function(entry) { return entry.isIntersecting; })) return;
+        observer.disconnect();
+        requestPortrait();
+    }, { rootMargin: '160px' });
+    observer.observe(image);
+}
+
 function fxLookupHomeArtistArtwork(artistName) {
     var displayName = String(artistName || '').trim();
     var key = fxNormalizeHomeArtistName(displayName);
     if (!key || key.length < 2) return Promise.resolve('');
 
+    return fxLookupCatalogArtistPhoto(displayName).then(function(photoUrl) {
+        if (photoUrl) return photoUrl;
+        return fxLookupHomeArtistAlbumArtwork(displayName);
+    });
+}
+
+function fxLookupHomeArtistAlbumArtwork(displayName) {
+    var key = fxNormalizeHomeArtistName(displayName);
     var cached = fxHomeArtistArtworkCache[key];
     if (cached && cached.expiresAt > Date.now()) return cached.promise;
 
@@ -3466,8 +3570,7 @@ function renderHomeCatalogArtists(items) {
         var image = document.createElement('img');
         image.loading = 'lazy';
         image.alt = '';
-        image.src = item.image_url || defaultCover;
-        image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+        fxSetCatalogArtistImage(item, image);
 
         var name = document.createElement('span');
         name.className = 'home-artist-card-name';
@@ -3767,8 +3870,7 @@ function renderHomeArtistsDirectory(items) {
         var image = document.createElement('img');
         image.loading = 'lazy';
         image.alt = '';
-        image.src = item.image_url || defaultCover;
-        image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+        fxSetCatalogArtistImage(item, image);
 
         var name = document.createElement('span');
         name.className = 'home-directory-artist-name';
@@ -6799,7 +6901,10 @@ function renderFxCatalogEntityPage() {
         this.src = defaultCover;
         this.classList.add('is-placeholder');
     };
-    if (imageUrl) {
+    if (isArtistPage && !primaryImageUrl) {
+        fxSetCatalogArtistImage(data, image, { eager: true, fallbackUrl: fallbackImageUrl });
+    }
+    if (imageUrl || isArtistPage) {
         image.classList.add('is-zoomable');
         image.setAttribute('role', 'button');
         image.setAttribute('tabindex', '0');
