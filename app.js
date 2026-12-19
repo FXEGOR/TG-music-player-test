@@ -1425,6 +1425,49 @@ function fxNormalizeHomeArtistName(value) {
 }
 
 var fxCatalogArtistPhotoCache = Object.create(null);
+var fxDeezerJsonpSequence = 0;
+
+function fxLoadDeezerArtistSearch(displayName) {
+    return new Promise(function(resolve, reject) {
+        var callbackName = '__fxDeezerArtistCallback_' +
+            Date.now().toString(36) + '_' + (++fxDeezerJsonpSequence).toString(36);
+        var script = document.createElement('script');
+        var settled = false;
+        var timeoutId = window.setTimeout(function() {
+            finish(null, new Error('DEEZER_ARTIST_SEARCH_TIMEOUT'));
+        }, 12000);
+
+        function cleanup() {
+            window.clearTimeout(timeoutId);
+            script.onerror = null;
+            if (script.parentNode) script.parentNode.removeChild(script);
+            try { delete window[callbackName]; }
+            catch (e) { window[callbackName] = undefined; }
+        }
+
+        function finish(data, error) {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            if (error) reject(error);
+            else resolve(data || {});
+        }
+
+        window[callbackName] = function(data) {
+            finish(data, null);
+        };
+
+        script.async = true;
+        script.charset = 'utf-8';
+        script.onerror = function() {
+            finish(null, new Error('DEEZER_ARTIST_SEARCH_LOAD_FAILED'));
+        };
+        script.src = 'https://api.deezer.com/search/artist?q=' +
+            encodeURIComponent(displayName) + '&limit=25&output=jsonp&callback=' +
+            encodeURIComponent(callbackName);
+        document.head.appendChild(script);
+    });
+}
 
 function fxLookupCatalogArtistPhoto(artistOrName) {
     var artist = artistOrName && typeof artistOrName === 'object' ? artistOrName : { name: artistOrName };
@@ -1441,13 +1484,7 @@ function fxLookupCatalogArtistPhoto(artistOrName) {
     if (cached && cached.expiresAt > Date.now()) return cached.promise;
 
     var record = { expiresAt: Date.now() + 5 * 60 * 1000, promise: null };
-    record.promise = fetch(
-        'https://api.deezer.com/search/artist?q=' + encodeURIComponent(displayName) + '&limit=25',
-        { method: 'GET', mode: 'cors', cache: 'default' }
-    ).then(function(response) {
-        if (!response.ok) throw new Error('DEEZER_ARTIST_SEARCH_' + response.status);
-        return response.json();
-    }).then(function(data) {
+    record.promise = fxLoadDeezerArtistSearch(displayName).then(function(data) {
         var candidates = (data && Array.isArray(data.data) ? data.data : []).filter(function(result) {
             var photo = String(result && (result.picture_big || result.picture_medium) || '').trim();
             return result &&
