@@ -377,6 +377,186 @@ def create_catalog_admin_blueprint(
             current_app.logger.exception("Catalog track detail failed")
             return _json_error("Не удалось прочитать трек", 500)
 
+    @bp.get("/api/catalog/admin/artist-lookup")
+    @admin_required
+    def lookup_artist_profile():
+        """Return reviewable artist metadata suggestions from MusicBrainz, Deezer and Apple."""
+        query = (request.args.get("q") or "").strip()[:160]
+        if len(query) < 2:
+            return _json_error("Введи не менее двух символов", 400)
+
+        import requests
+        from .catalog_metadata_providers import (
+            ITUNES_SEARCH_URL,
+            MUSICBRAINZ_ARTIST_URL,
+            MUSICBRAINZ_USER_AGENT,
+            _get_json,
+            _musicbrainz_artist_profile,
+            _normalized,
+        )
+
+        session = requests.Session()
+        try:
+            with connect() as conn:
+                mb_payload = _get_json(
+                    conn,
+                    provider="musicbrainz",
+                    url=MUSICBRAINZ_ARTIST_URL,
+                    params={
+                        "query": 'artist:"{}"'.format(query.replace('"', "")),
+                        "fmt": "json",
+                        "limit": 20,
+                    },
+                    session=session,
+                    headers={"User-Agent": MUSICBRAINZ_USER_AGENT, "Accept": "application/json"},
+                    interval_seconds=1.05,
+                    cache_ttl_seconds=90 * 24 * 60 * 60,
+                )
+                mb_matches = {
+                    str(item.get("id")): item
+                    for item in (mb_payload.get("artists") or [])
+                    if isinstance(item, dict)
+                    and item.get("id")
+                    and _normalized(item.get("name")) == _normalized(query)
+                }
+                profile = None
+                if len(mb_matches) == 1:
+                    candidate = next(iter(mb_matches.values()))
+                    profile = _musicbrainz_artist_profile(
+                        conn,
+                        {"id": str(candidate["id"]), "name": str(candidate.get("name") or query)},
+                        session=session,
+                    )
+
+                deezer_payload = _get_json(
+                    conn,
+                    provider="deezer",
+                    url="https://api.deezer.com/search/artist",
+                    params={"q": query, "limit": 25},
+                    session=session,
+                    headers={"Accept": "application/json"},
+                    interval_seconds=0.25,
+                    cache_ttl_seconds=30 * 24 * 60 * 60,
+                )
+                deezer_matches = {
+                    str(item.get("id")): item
+                    for item in (deezer_payload.get("data") or [])
+                    if isinstance(item, dict)
+                    and item.get("id")
+                    and _normalized(item.get("name")) == _normalized(query)
+                }
+                deezer_artist = next(iter(deezer_matches.values())) if len(deezer_matches) == 1 else None
+
+                apple_payload = _get_json(
+                    conn,
+                    provider="apple_itunes_artist",
+                    url=ITUNES_SEARCH_URL,
+                    params={"term": query, "entity": "musicArtist", "limit": 25, "country": "US"},
+                    session=session,
+                    headers={"Accept": "application/json", "User-Agent": "FXMusicPlayer/0.1"},
+                    interval_seconds=0.25,
+                    cache_ttl_seconds=30 * 24 * 60 * 60,
+                )
+                apple_matches = {
+                    str(item.get("artistId")): item
+                    for item in (apple_payload.get("results") or [])
+                    if isinstance(item, dict)
+                    and item.get("artistId")
+                    and _normalized(item.get("artistName")) == _normalized(query)
+                }
+                apple_artist = next(iter(apple_matches.values())) if len(apple_matches) == 1 else None
+
+            if not profile and not deezer_artist and not apple_artist:
+                return _json_error("Не нашёл точного совпадения. Карточку можно заполнить вручную.", 404)
+
+            profile = profile or {}
+            name = str(profile.get("name") or (deezer_artist or {}).get("name") or
+                       (apple_artist or {}).get("artistName") or query).strip()
+            type_value = str(profile.get("type") or "").casefold()
+            artist_type = (
+                "person" if type_value in {"person", "character"}
+                else "group" if type_value in {"group", "orchestra"}
+                else "project" if type_value in {"choir", "ensamble", "ensemble"}
+                else "unknown"
+            )
+            external_ids = []
+
+            def add_link(provider, external_id, url):
+                external_id = str(external_id or "").strip()
+                url = str(url or "").strip()
+                if external_id and url.startswith("https://") and not any(
+                    x["provider"] == provider and x["external_id"] == external_id
+                    for x in external_ids
+                ):
+                    external_ids.append({
+                        "provider": str(provider)[:80],
+                        "external_id": external_id[:200],
+                        "external_url": url[:2000],
+                        "match_status": "suggested",
+                    })
+
+            musicbrainz_id = str(profile.get("musicbrainz_id") or "").strip()
+            if musicbrainz_id:
+                add_link("MusicBrainz", musicbrainz_id, profile.get("musicbrainz_url"))
+            if apple_artist:
+                apple_id = str(apple_artist.get("artistId") or "")
+                add_link(
+                    "Apple Music",
+                    apple_id,
+                    apple_artist.get("artistLinkUrl") or apple_artist.get("artistViewUrl"),
+                )
+            if deezer_artist:
+                deezer_id = str(deezer_artist.get("id") or "")
+                add_link("Deezer", deezer_id, deezer_artist.get("link"))
+
+            for relation in profile.get("links", []) if isinstance(profile.get("links"), list) else []:
+                if not isinstance(relation, dict):
+                    continue
+                relation_url = str(relation.get("url") or "").strip()
+                relation_type = str(relation.get("type") or "external").strip()
+                add_link("MusicBrainz · " + relation_type, relation_url, relation_url)
+
+            image_url = str(
+                (deezer_artist or {}).get("picture_xl") or
+                (deezer_artist or {}).get("picture_big") or ""
+            ).strip()
+            response_item = {
+                "name": name[:200],
+                "sort_name": str(profile.get("sort_name") or name)[:300],
+                "artist_type": artist_type,
+                "disambiguation": str(profile.get("disambiguation") or "")[:300],
+                "description": "",
+                "country_code": str(profile.get("country_code") or "").upper()[:2],
+                "begin_date": str(profile.get("begin_date") or "")[:20],
+                "end_date": str(profile.get("end_date") or "")[:20],
+                "image_url": image_url if image_url.startswith("https://") else "",
+                "image_rights_status": "unknown",
+                "external_ids": external_ids[:80],
+                "aliases": profile.get("aliases") or [],
+                "genres": profile.get("genres") or [],
+                "confidence": "musicbrainz_exact" if musicbrainz_id else "exact_name",
+                "sources_found": [
+                    label for label, present in (
+                        ("MusicBrainz", bool(musicbrainz_id)),
+                        ("Apple Music", bool(apple_artist)),
+                        ("Deezer", bool(deezer_artist)),
+                    ) if present
+                ],
+            }
+            return jsonify({"status": "ok", "item": response_item})
+        except Exception as exc:
+            current_app.logger.exception("Artist metadata lookup failed")
+            message = "Не удалось получить сведения об исполнителе"
+            try:
+                from .catalog_metadata_providers import ProviderUnavailable
+                if isinstance(exc, ProviderUnavailable):
+                    message = "Музыкальные каталоги временно не отвечают. Попробуй ещё раз позже."
+            except Exception:
+                pass
+            return _json_error(message, 502)
+        finally:
+            session.close()
+
     @bp.get("/api/catalog/admin/artists")
     @admin_required
     def list_artists():
