@@ -10187,12 +10187,27 @@ function requestFxIncomingMediaStreamUrl(track) {
         });
 }
 
+function refreshArtistAdminSurfaces() {
+    if (typeof renderHomeCatalogArtists === 'function' &&
+        Array.isArray(fxHomeCatalogArtists.items) && fxHomeCatalogArtists.loadedAt) {
+        renderHomeCatalogArtists(fxHomeCatalogArtists.items);
+        if (fxHomeDirectoryView === 'artists' && typeof renderHomeArtistsDirectory === 'function') {
+            renderHomeArtistsDirectory(fxHomeCatalogArtists.items);
+        }
+    }
+    if (fxCatalogPage && fxCatalogPage.type === 'artist' &&
+        typeof renderFxCatalogEntityPage === 'function') {
+        renderFxCatalogEntityPage();
+    }
+}
+
 function refreshCatalogAdminAccess() {
     var entry = document.getElementById('catalog-admin-entry');
     if (entry) entry.style.display = 'none';
     if (!SYNC_URL || !fxHasAccountAuth()) {
         fxIsCatalogAdmin = false;
         if (typeof window.fxArtistAdminSetAccess === 'function') window.fxArtistAdminSetAccess(false);
+        refreshArtistAdminSurfaces();
         resetFxCatalogMediaSearch();
         return;
     }
@@ -10207,6 +10222,7 @@ function refreshCatalogAdminAccess() {
     }).then(function(result) {
         fxIsCatalogAdmin = !!(result && result.status === 'ok' && result.is_admin === true);
         if (typeof window.fxArtistAdminSetAccess === 'function') window.fxArtistAdminSetAccess(fxIsCatalogAdmin);
+        refreshArtistAdminSurfaces();
         var youtubeOverlay = document.getElementById('youtube-directory-overlay');
         if (youtubeOverlay && youtubeOverlay.style.display === 'flex') renderYoutubeDirectory();
         if (typeof renderHomeFxRecommendations === 'function') renderHomeFxRecommendations();
@@ -10223,6 +10239,7 @@ function refreshCatalogAdminAccess() {
     }).catch(function() {
         fxIsCatalogAdmin = false;
         if (typeof window.fxArtistAdminSetAccess === 'function') window.fxArtistAdminSetAccess(false);
+        refreshArtistAdminSurfaces();
         if (typeof renderHomeFxRecommendations === 'function') renderHomeFxRecommendations();
         if (entry) entry.style.display = 'none';
         resetFxCatalogMediaSearch();
