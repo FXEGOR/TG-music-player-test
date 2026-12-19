@@ -156,3 +156,32 @@ body.fx-artist-editor-open { overflow:hidden; }
     position:static;width:auto;height:auto;display:inline-flex;align-items:center;justify-content:center;
     padding:8px 11px;margin-top:12px;border-radius:10px;font-size:12px;font-weight:750;
 }
+
+.fx-artist-manage-action {
+    display:none;align-items:center;justify-content:center;gap:6px;
+    border:1px solid var(--border);border-radius:11px;padding:9px 11px;
+    background:var(--bg-card);color:var(--text-sub);font-size:11px;
+    font-weight:750;cursor:pointer;white-space:nowrap;
+}
+.home-section-heading .fx-artist-manage-action { align-self:center; }
+.home-directory-admin-row .fx-artist-manage-action { flex:0 0 auto; }
+.fx-artist-manager-dialog { width:min(760px,100%); }
+.fx-artist-manager-toolbar { display:flex;gap:10px;margin-bottom:12px; }
+.fx-artist-manager-toolbar input {
+    flex:1;min-width:0;border:1px solid var(--border);border-radius:11px;
+    background:var(--bg-body);color:var(--text-main);padding:11px 12px;font:inherit;font-size:13px;
+}
+.fx-artist-manager-list { display:flex;flex-direction:column;gap:7px;max-height:58vh;overflow:auto; }
+.fx-artist-manager-item {
+    display:flex;align-items:center;gap:11px;padding:9px 10px;
+    border:1px solid var(--border);border-radius:12px;background:var(--bg-body);
+}
+.fx-artist-manager-thumb { width:42px;height:42px;flex:0 0 42px;border-radius:9px;object-fit:cover;background:var(--bg-card); }
+.fx-artist-manager-copy { display:flex;flex:1;min-width:0;flex-direction:column;gap:3px; }
+.fx-artist-manager-copy strong { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px; }
+.fx-artist-manager-copy small { color:var(--text-sub);font-size:10px;overflow-wrap:anywhere; }
+.fx-artist-manager-edit { border:1px solid var(--border);border-radius:9px;padding:8px 11px;background:var(--bg-card);color:var(--text-main);font-size:11px;font-weight:750;cursor:pointer; }
+@media(max-width:430px) {
+    .fx-artist-manager-toolbar { flex-direction:column; }
+    .fx-artist-manager-toolbar .fx-artist-auto-button { align-self:flex-start; }
+}
