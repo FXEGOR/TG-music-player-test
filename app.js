@@ -3870,8 +3870,7 @@ function renderHomeArtistsDirectory(items) {
         var image = document.createElement('img');
         image.loading = 'lazy';
         image.alt = '';
-        image.src = item.image_url || defaultCover;
-        image.onerror = function() { this.onerror = null; this.src = defaultCover; };
+        fxSetCatalogArtistImage(item, image);
 
         var name = document.createElement('span');
         name.className = 'home-directory-artist-name';
