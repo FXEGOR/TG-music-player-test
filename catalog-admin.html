@@ -157,6 +157,7 @@
     <section id="artists-panel" class="panel hidden">
       <div class="toolbar"><input id="artist-search" type="search" placeholder="Поиск исполнителя"><button id="seed-popular-artists" type="button">＋ Популярные</button><button id="new-artist" class="primary">＋ Исполнитель</button></div>
       <div id="popular-artists-status" class="sub" aria-live="polite">Популярные исполнители добавляются в общий каталог FX; существующие карточки используются повторно.</div>
+      <div id="popular-artists-errors" class="popular-artists-errors"></div>
       <div class="layout">
         <div><div id="artist-list" class="list" style="margin-top:10px"></div></div>
         <form id="artist-form" class="editor panel">
@@ -735,6 +736,34 @@
             (retry?' · ожидают повтора: '+retry:'')+
             (failed?' · ошибок: '+failed:'')+
             '. Страницу можно закрыть — обработка продолжится на сервере.';
+        }
+
+        var errorHost=$('popular-artists-errors');
+        if(errorHost){
+          errorHost.replaceChildren();
+          var problems=(Array.isArray(data.items)?data.items:[]).filter(function(item){
+            return item && item.status!=='completed' && item.name;
+          });
+          if(problems.length){
+            var details=document.createElement('details');
+            details.className='popular-artists-error-details';
+            var summary=document.createElement('summary');
+            summary.textContent='Последние причины пропуска и ошибок ('+problems.length+')';
+            var list=document.createElement('div');
+            list.className='popular-artists-error-list';
+            problems.forEach(function(item){
+              var row=document.createElement('div');
+              row.className='popular-artists-error-row';
+              var title=document.createElement('strong');
+              title.textContent=item.name;
+              var reason=document.createElement('span');
+              reason.textContent=(item.status||'')+(item.error?' · '+item.error:'');
+              row.append(title,reason);
+              list.appendChild(row);
+            });
+            details.append(summary,list);
+            errorHost.appendChild(details);
+          }
         }
 
         if(popularSeedPollTimer){window.clearTimeout(popularSeedPollTimer);popularSeedPollTimer=null;}
