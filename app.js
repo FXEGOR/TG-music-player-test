@@ -3612,6 +3612,8 @@ function renderHomeCatalogArtists(items) {
 
     items.forEach(function(item) {
         if (!item || !item.public_id) return;
+        var shell = document.createElement('div');
+        shell.className = 'fx-artist-card-shell';
         var card = document.createElement('button');
         card.type = 'button';
         card.className = 'home-artist-card';
@@ -3644,7 +3646,12 @@ function renderHomeCatalogArtists(items) {
         card.addEventListener('click', function() {
             openHomeCatalogArtist(item.public_id);
         });
-        box.appendChild(card);
+        shell.appendChild(card);
+        if (fxIsCatalogAdmin && typeof window.fxCreateArtistEditButton === 'function') {
+            var editButton = window.fxCreateArtistEditButton(item.public_id);
+            if (editButton) shell.appendChild(editButton);
+        }
+        box.appendChild(shell);
     });
 }
 
@@ -3912,6 +3919,8 @@ function renderHomeArtistsDirectory(items) {
     box.replaceChildren();
     filtered.forEach(function(item) {
         if (!item || !item.public_id) return;
+        var shell = document.createElement('div');
+        shell.className = 'fx-artist-card-shell';
         var card = document.createElement('button');
         card.type = 'button';
         card.className = 'home-directory-artist-card';
@@ -3944,7 +3953,12 @@ function renderHomeArtistsDirectory(items) {
 
         card.append(image, name, meta);
         card.addEventListener('click', function() { openHomeCatalogArtist(item.public_id); });
-        box.appendChild(card);
+        shell.appendChild(card);
+        if (fxIsCatalogAdmin && typeof window.fxCreateArtistEditButton === 'function') {
+            var editButton = window.fxCreateArtistEditButton(item.public_id);
+            if (editButton) shell.appendChild(editButton);
+        }
+        box.appendChild(shell);
     });
 }
 
@@ -6331,8 +6345,17 @@ function fxCatalogTrackCard(track, position, releasePublicId) {
 function fxCatalogRenderLinks(parent, links) {
     var valid = Array.isArray(links) ? links : [];
     if (!valid.length) return;
-    var box = document.createElement('div');
-    box.className = 'fx-catalog-links fx-catalog-platform-grid';
+    var mainOrder = ['spotify', 'apple', 'deezer', 'youtube_music', 'youtube', 'wikipedia', 'rym', 'official'];
+    var mainLabels = {
+        spotify: 'Spotify',
+        apple: 'Apple Music',
+        deezer: 'Deezer',
+        youtube_music: 'YouTube Music',
+        youtube: 'YouTube',
+        wikipedia: 'Wikipedia',
+        rym: 'Rate Your Music',
+        official: fxLanguage === 'en' ? 'Official website' : 'Официальный сайт'
+    };
     var iconFiles = {
         spotify: 'spotify.svg',
         apple: 'applemusic.svg',
@@ -6343,15 +6366,31 @@ function fxCatalogRenderLinks(parent, links) {
         youtube: 'youtube.svg',
         vk: 'vk.svg'
     };
-    valid.forEach(function(link) {
-        var url = String(link && link.url || '').trim();
-        if (!/^https:\/\/\S+$/i.test(url)) return;
-        var provider = String(link.provider || '').trim();
-        if (/^MusicBrainz$/i.test(provider)) return;
+    var main = Object.create(null);
+    var more = [];
+    var seen = Object.create(null);
 
-        var label = provider;
+    function platformFor(url, provider) {
+        var value = String(url || '').toLowerCase();
+        var providerText = String(provider || '').toLowerCase();
+        if (value.indexOf('spotify.com') !== -1) return 'spotify';
+        if (value.indexOf('music.apple.com') !== -1 || value.indexOf('itunes.apple.com') !== -1) return 'apple';
+        if (value.indexOf('deezer.com') !== -1) return 'deezer';
+        if (value.indexOf('music.youtube.com') !== -1) return 'youtube_music';
+        if (value.indexOf('youtube.com') !== -1 || value.indexOf('youtu.be') !== -1) return 'youtube';
+        if (value.indexOf('wikipedia.org') !== -1) return 'wikipedia';
+        if (value.indexOf('rateyourmusic.com') !== -1) return 'rym';
+        if (/official (homepage|website)|official site|homepage/i.test(providerText)) return 'official';
+        return '';
+    }
+
+    function buildLink(link) {
+        var url = String(link && link.url || '').trim();
+        if (!/^https:\/\/\S+$/i.test(url)) return null;
+        var provider = String(link.provider || '').trim();
         var internalRelation = provider.match(/^MusicBrainz\s*[·:]\s*(.+)$/i);
         var sourceInfo = getCollectionSourceInfo(url);
+        var label = provider;
         if (internalRelation) {
             var relation = internalRelation[1].trim();
             if (sourceInfo && sourceInfo.id !== 'other') {
@@ -6364,8 +6403,7 @@ function fxCatalogRenderLinks(parent, links) {
         } else if (sourceInfo && sourceInfo.id !== 'other') {
             label = sourceInfo.name;
         }
-        if (!label && sourceInfo && sourceInfo.id === 'other') label = fxLanguage === 'en' ? 'External source' : 'Внешний источник';
-        if (!label || /^MusicBrainz/i.test(label)) return;
+        if (!label) label = fxLanguage === 'en' ? 'External source' : 'Внешний источник';
 
         var anchor = document.createElement('a');
         anchor.className = 'fx-catalog-platform-link';
@@ -6404,9 +6442,47 @@ function fxCatalogRenderLinks(parent, links) {
         arrow.setAttribute('aria-hidden', 'true');
         arrow.innerHTML = '<path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>';
         anchor.appendChild(arrow);
-        box.appendChild(anchor);
+        return anchor;
+    }
+
+    valid.forEach(function(link) {
+        var url = String(link && link.url || '').trim();
+        if (!/^https:\/\/\S+$/i.test(url) || seen[url.toLowerCase()]) return;
+        seen[url.toLowerCase()] = true;
+        var provider = String(link.provider || '').trim();
+        var platform = platformFor(url, provider);
+        if (platform && !main[platform]) {
+            main[platform] = { url: url, provider: mainLabels[platform] };
+        } else {
+            more.push(link);
+        }
+    });
+
+    var box = document.createElement('div');
+    box.className = 'fx-catalog-links fx-catalog-platform-grid';
+    mainOrder.forEach(function(key) {
+        if (!main[key]) return;
+        var link = buildLink({ url: main[key].url, provider: main[key].provider });
+        if (link) box.appendChild(link);
     });
     if (box.childElementCount) parent.appendChild(box);
+
+    if (more.length) {
+        var details = document.createElement('details');
+        details.className = 'fx-catalog-more-links';
+        var summary = document.createElement('summary');
+        summary.textContent = fxLanguage === 'en'
+            ? 'More sources (' + more.length + ')'
+            : 'Ещё источники (' + more.length + ')';
+        var moreBox = document.createElement('div');
+        moreBox.className = 'fx-catalog-links fx-catalog-platform-grid fx-catalog-extra-links';
+        more.forEach(function(item) {
+            var link = buildLink(item);
+            if (link) moreBox.appendChild(link);
+        });
+        details.append(summary, moreBox);
+        parent.appendChild(details);
+    }
 }
 
 function fxCatalogSection(parent, title) {
@@ -6981,6 +7057,14 @@ function renderFxCatalogEntityPage() {
             fxCatalogArtistTypeLabel(data.artist_type)));
         identity.appendChild(fxCatalogCreateText('h1', 'fx-catalog-artist-name',
             data.name || (fxLanguage === 'en' ? 'Unknown artist' : 'Неизвестный исполнитель')));
+        if (fxIsCatalogAdmin && typeof window.fxCreateArtistEditButton === 'function') {
+            var artistEditButton = window.fxCreateArtistEditButton(data.public_id || fxCatalogPage.id);
+            if (artistEditButton) {
+                artistEditButton.classList.add('fx-catalog-detail-edit');
+                artistEditButton.textContent = fxLanguage === 'en' ? 'Edit artist card' : 'Редактировать карточку';
+                identity.appendChild(artistEditButton);
+            }
+        }
 
         var artistMeta = [
             fxCatalogArtistCountryName(data.country_code),
@@ -10103,11 +10187,27 @@ function requestFxIncomingMediaStreamUrl(track) {
         });
 }
 
+function refreshArtistAdminSurfaces() {
+    if (typeof renderHomeCatalogArtists === 'function' &&
+        Array.isArray(fxHomeCatalogArtists.items) && fxHomeCatalogArtists.loadedAt) {
+        renderHomeCatalogArtists(fxHomeCatalogArtists.items);
+        if (fxHomeDirectoryView === 'artists' && typeof renderHomeArtistsDirectory === 'function') {
+            renderHomeArtistsDirectory(fxHomeCatalogArtists.items);
+        }
+    }
+    if (fxCatalogPage && fxCatalogPage.type === 'artist' &&
+        typeof renderFxCatalogEntityPage === 'function') {
+        renderFxCatalogEntityPage();
+    }
+}
+
 function refreshCatalogAdminAccess() {
     var entry = document.getElementById('catalog-admin-entry');
     if (entry) entry.style.display = 'none';
-    if (!SYNC_URL || !window.Telegram || !Telegram.WebApp || !Telegram.WebApp.initData) {
+    if (!SYNC_URL || !fxHasAccountAuth()) {
         fxIsCatalogAdmin = false;
+        if (typeof window.fxArtistAdminSetAccess === 'function') window.fxArtistAdminSetAccess(false);
+        refreshArtistAdminSurfaces();
         resetFxCatalogMediaSearch();
         return;
     }
@@ -10121,6 +10221,8 @@ function refreshCatalogAdminAccess() {
         return response.json();
     }).then(function(result) {
         fxIsCatalogAdmin = !!(result && result.status === 'ok' && result.is_admin === true);
+        if (typeof window.fxArtistAdminSetAccess === 'function') window.fxArtistAdminSetAccess(fxIsCatalogAdmin);
+        refreshArtistAdminSurfaces();
         var youtubeOverlay = document.getElementById('youtube-directory-overlay');
         if (youtubeOverlay && youtubeOverlay.style.display === 'flex') renderYoutubeDirectory();
         if (typeof renderHomeFxRecommendations === 'function') renderHomeFxRecommendations();
@@ -10136,6 +10238,8 @@ function refreshCatalogAdminAccess() {
         }
     }).catch(function() {
         fxIsCatalogAdmin = false;
+        if (typeof window.fxArtistAdminSetAccess === 'function') window.fxArtistAdminSetAccess(false);
+        refreshArtistAdminSurfaces();
         if (typeof renderHomeFxRecommendations === 'function') renderHomeFxRecommendations();
         if (entry) entry.style.display = 'none';
         resetFxCatalogMediaSearch();

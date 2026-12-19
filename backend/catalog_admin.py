@@ -377,6 +377,201 @@ def create_catalog_admin_blueprint(
             current_app.logger.exception("Catalog track detail failed")
             return _json_error("Не удалось прочитать трек", 500)
 
+    @bp.get("/api/catalog/admin/artist-lookup")
+    @admin_required
+    def lookup_artist_profile():
+        """Return reviewable artist metadata suggestions from MusicBrainz, Deezer and Apple."""
+        query = (request.args.get("q") or "").strip()[:160]
+        if len(query) < 2:
+            return _json_error("Введи не менее двух символов", 400)
+
+        import requests
+        from .catalog_metadata_providers import (
+            ITUNES_SEARCH_URL,
+            MUSICBRAINZ_ARTIST_URL,
+            MUSICBRAINZ_USER_AGENT,
+            _get_json,
+            _musicbrainz_artist_profile,
+            _normalized,
+            ProviderUnavailable,
+        )
+
+        session = requests.Session()
+        provider_errors = []
+        profile = None
+        deezer_artist = None
+        apple_artist = None
+        try:
+            with connect() as conn:
+                try:
+                    mb_payload = _get_json(
+                        conn,
+                        provider="musicbrainz",
+                        url=MUSICBRAINZ_ARTIST_URL,
+                        params={
+                            "query": 'artist:"{}"'.format(query.replace('"', "")),
+                            "fmt": "json",
+                            "limit": 20,
+                        },
+                        session=session,
+                        headers={"User-Agent": MUSICBRAINZ_USER_AGENT, "Accept": "application/json"},
+                        interval_seconds=1.05,
+                        cache_ttl_seconds=90 * 24 * 60 * 60,
+                    )
+                    mb_matches = {
+                        str(item.get("id")): item
+                        for item in (mb_payload.get("artists") or [])
+                        if isinstance(item, dict)
+                        and item.get("id")
+                        and _normalized(item.get("name")) == _normalized(query)
+                    }
+                    if len(mb_matches) == 1:
+                        candidate = next(iter(mb_matches.values()))
+                        profile = _musicbrainz_artist_profile(
+                            conn,
+                            {"id": str(candidate["id"]), "name": str(candidate.get("name") or query)},
+                            session=session,
+                        )
+                except (ProviderUnavailable, requests.RequestException):
+                    provider_errors.append("MusicBrainz")
+
+                try:
+                    deezer_payload = _get_json(
+                        conn,
+                        provider="deezer",
+                        url="https://api.deezer.com/search/artist",
+                        params={"q": query, "limit": 25},
+                        session=session,
+                        headers={"Accept": "application/json"},
+                        interval_seconds=0.25,
+                        cache_ttl_seconds=30 * 24 * 60 * 60,
+                    )
+                    deezer_matches = {
+                        str(item.get("id")): item
+                        for item in (deezer_payload.get("data") or [])
+                        if isinstance(item, dict)
+                        and item.get("id")
+                        and _normalized(item.get("name")) == _normalized(query)
+                    }
+                    deezer_artist = next(iter(deezer_matches.values())) if len(deezer_matches) == 1 else None
+                except (ProviderUnavailable, requests.RequestException):
+                    provider_errors.append("Deezer")
+
+                try:
+                    apple_payload = _get_json(
+                        conn,
+                        provider="apple_itunes_artist",
+                        url=ITUNES_SEARCH_URL,
+                        params={"term": query, "entity": "musicArtist", "limit": 25, "country": "US"},
+                        session=session,
+                        headers={"Accept": "application/json", "User-Agent": "FXMusicPlayer/0.1"},
+                        interval_seconds=0.25,
+                        cache_ttl_seconds=30 * 24 * 60 * 60,
+                    )
+                    apple_matches = {
+                        str(item.get("artistId")): item
+                        for item in (apple_payload.get("results") or [])
+                        if isinstance(item, dict)
+                        and item.get("artistId")
+                        and _normalized(item.get("artistName")) == _normalized(query)
+                    }
+                    apple_artist = next(iter(apple_matches.values())) if len(apple_matches) == 1 else None
+                except (ProviderUnavailable, requests.RequestException):
+                    provider_errors.append("Apple Music")
+
+            if not profile and not deezer_artist and not apple_artist:
+                if provider_errors:
+                    raise ProviderUnavailable("ARTIST_METADATA_PROVIDERS_UNAVAILABLE")
+                return _json_error("Не нашёл точного совпадения. Карточку можно заполнить вручную.", 404)
+
+            profile = profile or {}
+            name = str(profile.get("name") or (deezer_artist or {}).get("name") or
+                       (apple_artist or {}).get("artistName") or query).strip()
+            type_value = str(profile.get("type") or "").casefold()
+            artist_type = (
+                "person" if type_value in {"person", "character"}
+                else "group" if type_value in {"group", "orchestra"}
+                else "project" if type_value in {"choir", "ensamble", "ensemble"}
+                else "unknown"
+            )
+            external_ids = []
+
+            def add_link(provider, external_id, url):
+                external_id = str(external_id or "").strip()
+                url = str(url or "").strip()
+                if external_id and url.startswith("https://") and not any(
+                    x["provider"] == provider and x["external_id"] == external_id
+                    for x in external_ids
+                ):
+                    external_ids.append({
+                        "provider": str(provider)[:80],
+                        "external_id": external_id[:200],
+                        "external_url": url[:2000],
+                        "match_status": "suggested",
+                    })
+
+            musicbrainz_id = str(profile.get("musicbrainz_id") or "").strip()
+            if musicbrainz_id:
+                add_link("MusicBrainz", musicbrainz_id, profile.get("musicbrainz_url"))
+            if apple_artist:
+                apple_id = str(apple_artist.get("artistId") or "")
+                add_link(
+                    "Apple Music",
+                    apple_id,
+                    apple_artist.get("artistLinkUrl") or apple_artist.get("artistViewUrl"),
+                )
+            if deezer_artist:
+                deezer_id = str(deezer_artist.get("id") or "")
+                add_link("Deezer", deezer_id, deezer_artist.get("link"))
+
+            for relation in profile.get("links", []) if isinstance(profile.get("links"), list) else []:
+                if not isinstance(relation, dict):
+                    continue
+                relation_url = str(relation.get("url") or "").strip()
+                relation_type = str(relation.get("type") or "external").strip()
+                add_link("MusicBrainz · " + relation_type, relation_url, relation_url)
+
+            image_url = str(
+                (deezer_artist or {}).get("picture_xl") or
+                (deezer_artist or {}).get("picture_big") or ""
+            ).strip()
+            response_item = {
+                "name": name[:200],
+                "sort_name": str(profile.get("sort_name") or name)[:300],
+                "artist_type": artist_type,
+                "disambiguation": str(profile.get("disambiguation") or "")[:300],
+                "description": "",
+                "country_code": str(profile.get("country_code") or "").upper()[:2],
+                "begin_date": str(profile.get("begin_date") or "")[:20],
+                "end_date": str(profile.get("end_date") or "")[:20],
+                "image_url": image_url if image_url.startswith("https://") else "",
+                "image_rights_status": "unknown",
+                "external_ids": external_ids[:80],
+                "aliases": profile.get("aliases") or [],
+                "genres": profile.get("genres") or [],
+                "confidence": "musicbrainz_exact" if musicbrainz_id else "exact_name",
+                "sources_found": [
+                    label for label, present in (
+                        ("MusicBrainz", bool(musicbrainz_id)),
+                        ("Apple Music", bool(apple_artist)),
+                        ("Deezer", bool(deezer_artist)),
+                    ) if present
+                ],
+            }
+            return jsonify({"status": "ok", "item": response_item})
+        except Exception as exc:
+            current_app.logger.exception("Artist metadata lookup failed")
+            message = "Не удалось получить сведения об исполнителе"
+            try:
+                from .catalog_metadata_providers import ProviderUnavailable
+                if isinstance(exc, ProviderUnavailable):
+                    message = "Музыкальные каталоги временно не отвечают. Попробуй ещё раз позже."
+            except Exception:
+                pass
+            return _json_error(message, 502)
+        finally:
+            session.close()
+
     @bp.get("/api/catalog/admin/artists")
     @admin_required
     def list_artists():
@@ -385,11 +580,18 @@ def create_catalog_admin_blueprint(
         try:
             with connect() as conn:
                 rows = conn.execute(
-                    """SELECT id, public_id, name, artist_type, verification_status,
-                              visibility_status
-                       FROM artists WHERE (?='' OR name LIKE ? COLLATE NOCASE
-                         OR sort_name LIKE ? COLLATE NOCASE)
-                       ORDER BY name COLLATE NOCASE LIMIT 100""",
+                    """SELECT a.id, a.public_id, a.name, a.artist_type, a.verification_status,
+                              a.visibility_status, a.country_code, a.begin_date,
+                              (SELECT asset.source_url
+                                 FROM artist_images image
+                                 JOIN artwork_assets asset ON asset.id=image.artwork_id
+                                WHERE image.artist_id=a.id AND image.is_primary=1
+                                ORDER BY image.position, image.artwork_id DESC
+                                LIMIT 1) AS image_url
+                         FROM artists a
+                        WHERE (?='' OR a.name LIKE ? COLLATE NOCASE
+                          OR a.sort_name LIKE ? COLLATE NOCASE)
+                        ORDER BY a.name COLLATE NOCASE LIMIT 100""",
                     (query, like, like),
                 ).fetchall()
             return jsonify({"status": "ok", "items": [dict(row) for row in rows]})
@@ -407,6 +609,13 @@ def create_catalog_admin_blueprint(
             if artist_type not in ARTIST_TYPES:
                 return _json_error("Неизвестный тип исполнителя")
             description = _text(data.get("description"), max_length=5000)
+            sort_name = _text(data.get("sort_name"), max_length=300)
+            disambiguation = _text(data.get("disambiguation"), max_length=300)
+            country_code = (_text(data.get("country_code"), max_length=2) or "").upper()
+            if country_code and not re.fullmatch(r"[A-Z]{2}", country_code):
+                return _json_error("Код страны должен состоять из двух букв")
+            begin_date = _text(data.get("begin_date"), max_length=20)
+            end_date = _text(data.get("end_date"), max_length=20)
             verification_status = _text(data.get("verification_status") or "needs_review")
             if verification_status not in TRACK_STATUSES:
                 return _json_error("Неизвестный статус проверки исполнителя")
@@ -422,15 +631,35 @@ def create_catalog_admin_blueprint(
             if image_rights not in ARTWORK_RIGHTS_STATUSES:
                 return _json_error("Неизвестный статус прав на изображение")
             external_ids = data.get("external_ids", [])
-            if not isinstance(external_ids, list) or len(external_ids) > 20:
-                return _json_error("external_ids должен быть списком до 20 элементов")
-            public_id = str(uuid.uuid4())
+            if not isinstance(external_ids, list) or len(external_ids) > 80:
+                return _json_error("external_ids должен быть списком до 80 элементов")
             with connect() as conn:
+                for item in external_ids:
+                    if not isinstance(item, dict):
+                        continue
+                    provider = _text(item.get("provider"), required=True, max_length=80)
+                    external_id = _text(item.get("external_id"), required=True, max_length=200)
+                    conflict = conn.execute(
+                        """SELECT a.name
+                             FROM artist_external_ids link
+                             JOIN artists a ON a.id=link.artist_id
+                            WHERE link.provider=? AND link.external_id=?
+                            LIMIT 1""",
+                        (provider, external_id),
+                    ).fetchone()
+                    if conflict:
+                        return _json_error(
+                            "Источник {} уже связан с исполнителем «{}».".format(provider, conflict["name"]),
+                            409,
+                        )
+                public_id = str(uuid.uuid4())
                 cursor = conn.execute(
                     """INSERT INTO artists
-                       (public_id, name, artist_type, description, verification_status, visibility_status)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
-                    (public_id, name, artist_type, description, verification_status, visibility_status),
+                       (public_id, name, sort_name, artist_type, disambiguation, description,
+                        country_code, begin_date, end_date, verification_status, visibility_status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (public_id, name, sort_name, artist_type, disambiguation, description,
+                     country_code, begin_date, end_date, verification_status, visibility_status),
                 )
                 artist_id = int(cursor.lastrowid)
                 _record_edit(conn, "artist", artist_id, "name", None, name, str(g.telegram_user_id))
@@ -515,12 +744,19 @@ def create_catalog_admin_blueprint(
                 updates["artist_type"] = value
             if "description" in data:
                 updates["description"] = _text(data["description"], max_length=5000)
+            if "sort_name" in data:
+                updates["sort_name"] = _text(data["sort_name"], max_length=300)
+            if "disambiguation" in data:
+                updates["disambiguation"] = _text(data["disambiguation"], max_length=300)
             if "country_code" in data:
-                updates["country_code"] = _text(data["country_code"], max_length=2)
+                country_code = (_text(data["country_code"], max_length=2) or "").upper()
+                if country_code and not re.fullmatch(r"[A-Z]{2}", country_code):
+                    return _json_error("Код страны должен состоять из двух букв")
+                updates["country_code"] = country_code or None
             if "begin_date" in data:
-                updates["begin_date"] = _text(data["begin_date"], max_length=10)
+                updates["begin_date"] = _text(data["begin_date"], max_length=20)
             if "end_date" in data:
-                updates["end_date"] = _text(data["end_date"], max_length=10)
+                updates["end_date"] = _text(data["end_date"], max_length=20)
             if "verification_status" in data:
                 value = _text(data["verification_status"])
                 if value not in TRACK_STATUSES:
@@ -543,13 +779,32 @@ def create_catalog_admin_blueprint(
             external_ids = data.get("external_ids") if external_update else None
             if external_update and not isinstance(external_ids, list):
                 return _json_error("external_ids должен быть списком")
-            if external_update and len(external_ids) > 20:
+            if external_update and len(external_ids) > 80:
                 return _json_error("Слишком много внешних идентификаторов")
 
             with connect() as conn:
                 row = conn.execute("SELECT * FROM artists WHERE public_id=?", (public_id,)).fetchone()
                 if not row:
                     return _json_error("Исполнитель не найден", 404)
+                if external_update:
+                    for item in external_ids:
+                        if not isinstance(item, dict):
+                            continue
+                        provider = _text(item.get("provider"), required=True, max_length=80)
+                        external_id = _text(item.get("external_id"), required=True, max_length=200)
+                        conflict = conn.execute(
+                            """SELECT a.name
+                                 FROM artist_external_ids link
+                                 JOIN artists a ON a.id=link.artist_id
+                                WHERE link.provider=? AND link.external_id=? AND link.artist_id<>?
+                                LIMIT 1""",
+                            (provider, external_id, int(row["id"])),
+                        ).fetchone()
+                        if conflict:
+                            return _json_error(
+                                "Источник {} уже связан с исполнителем «{}».".format(provider, conflict["name"]),
+                                409,
+                            )
                 effective_verification = updates.get("verification_status", row["verification_status"])
                 effective_visibility = updates.get("visibility_status", row["visibility_status"])
                 if effective_visibility == "public" and effective_verification != "verified":
@@ -605,8 +860,11 @@ def create_catalog_admin_blueprint(
                         )
 
                 if external_update:
-                    # Add/update submitted identifiers without deleting other
-                    # confirmed links that the compact admin form does not show.
+                    # The friendly editor submits the full visible source list.
+                    # Legacy admin clients keep merge-only semantics unless they
+                    # explicitly request replacement.
+                    if data.get("replace_external_ids") is True:
+                        conn.execute("DELETE FROM artist_external_ids WHERE artist_id=?", (row["id"],))
                     for item in external_ids:
                         if not isinstance(item, dict):
                             continue
@@ -623,9 +881,9 @@ def create_catalog_admin_blueprint(
                                (artist_id, provider, external_id, external_url, match_status)
                                VALUES (?, ?, ?, ?, ?)
                                ON CONFLICT(provider, external_id) DO UPDATE SET
-                                   artist_id=excluded.artist_id,
                                    external_url=excluded.external_url,
-                                   match_status=excluded.match_status""",
+                                   match_status=excluded.match_status
+                               WHERE artist_external_ids.artist_id=excluded.artist_id""",
                             (row["id"], provider, external_id, external_url, match_status),
                         )
             return jsonify({"status": "ok", "public_id": public_id})
