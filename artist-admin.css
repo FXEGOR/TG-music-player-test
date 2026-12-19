@@ -144,3 +144,15 @@ body.fx-artist-editor-open { overflow:hidden; }
 .home-directory-grid .fx-artist-card-shell { flex:initial;width:100%;min-width:0; }
 .home-section-heading .fx-artist-add-action { align-self:center; }
 .home-artist-scroll .fx-artist-card-edit { top:0;right:4px;width:26px;height:26px;font-size:14px; }
+
+.fx-catalog-more-links { margin-top:10px;border:1px solid var(--border);border-radius:11px;background:var(--bg-card); }
+.fx-catalog-more-links > summary { cursor:pointer;padding:9px 11px;color:var(--text-sub);font-size:11px;font-weight:750;list-style:none; }
+.fx-catalog-more-links > summary::-webkit-details-marker { display:none; }
+.fx-catalog-more-links > summary::after { content:"＋";float:right;color:var(--accent); }
+.fx-catalog-more-links[open] > summary::after { content:"−"; }
+.fx-catalog-extra-links { padding:0 9px 9px; }
+.fx-catalog-artist-identity { position:relative; }
+.fx-artist-card-edit.fx-catalog-detail-edit {
+    position:static;width:auto;height:auto;display:inline-flex;align-items:center;justify-content:center;
+    padding:8px 11px;margin-top:12px;border-radius:10px;font-size:12px;font-weight:750;
+}
