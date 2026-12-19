@@ -137,3 +137,10 @@ body.fx-artist-editor-open { overflow:hidden; }
     .fx-artist-editor-error { flex:1 0 100%; }
     .fx-artist-save-button { flex:1; }
 }
+
+.home-directory-admin-row { display:flex;align-items:center;justify-content:space-between;gap:10px; }
+.home-directory-admin-row .home-directory-count { flex:1;margin:0 0 11px; }
+.fx-artist-card-shell { flex:0 0 82px;width:82px; }
+.home-directory-grid .fx-artist-card-shell { flex:initial;width:100%;min-width:0; }
+.home-section-heading .fx-artist-add-action { align-self:center; }
+.home-artist-scroll .fx-artist-card-edit { top:0;right:4px;width:26px;height:26px;font-size:14px; }
