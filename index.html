@@ -761,6 +761,7 @@
     <link rel="stylesheet" href="desktop.css?v=2">
     <link rel="stylesheet" href="web.css?v=1">
     <link rel="stylesheet" href="telegram.css?v=1">
+    <link rel="stylesheet" href="artist-admin.css?v=1">
 </head>
 <body>
     <div class="header">
@@ -900,6 +901,7 @@
             <div class="home-section-heading">
                 <h3 class="home-title" id="home-catalog-artists-title">Музыканты FX</h3>
                 <span class="home-section-caption">Опубликованные карточки</span>
+                <button type="button" class="fx-artist-add-action" data-fx-artist-admin-action="true">＋ Добавить</button>
             </div>
             <div class="home-artist-directory-tools">
                 <input
@@ -946,7 +948,10 @@
           <div class="home-directory-kicker" id="home-directory-kicker">Каталог FX</div>
           <div class="home-directory-description" id="home-directory-description">Полный каталог музыки FX.</div>
         </div>
-        <div class="home-directory-count" id="home-directory-count"></div>
+        <div class="home-directory-admin-row">
+          <div class="home-directory-count" id="home-directory-count"></div>
+          <button type="button" class="fx-artist-add-action" data-fx-artist-admin-action="true">＋ Добавить исполнителя</button>
+        </div>
         <div class="home-directory-grid" id="home-directory-grid"></div>
       </section>
     </main>
@@ -1632,9 +1637,14 @@
     <script src="vk_auth.js"></script> 
     <script src="https://vk.com"></script>
     <script>
-    var s = document.createElement('script');
-    s.src = 'app.js?v=' + Date.now();
-    document.body.appendChild(s);
+    var artistAdminScript = document.createElement('script');
+    artistAdminScript.src = 'artist-admin.js?v=1';
+    artistAdminScript.onload = function() {
+        var s = document.createElement('script');
+        s.src = 'app.js?v=' + Date.now();
+        document.body.appendChild(s);
+    };
+    document.body.appendChild(artistAdminScript);
 </script>
 </body>
 </html>
