@@ -1,0 +1,139 @@
+.fx-artist-editor-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(0,0,0,.72);
+    backdrop-filter: blur(8px);
+}
+.fx-artist-editor-dialog {
+    width: min(1120px,100%);
+    max-height: min(92vh,920px);
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    background: var(--bg-card);
+    color: var(--text-main);
+    box-shadow: 0 28px 90px rgba(0,0,0,.55);
+    padding: 22px;
+}
+.fx-artist-editor-heading-row {
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:16px;
+    padding-bottom:18px;
+    border-bottom:1px solid var(--border);
+    margin-bottom:18px;
+}
+.fx-artist-editor-kicker,.fx-artist-preview-label {
+    color:var(--accent);
+    font-size:10px;
+    letter-spacing:.13em;
+    font-weight:800;
+}
+.fx-artist-editor-heading-row h2 { margin:5px 0 4px; font-size:24px; }
+.fx-artist-editor-heading-row p { margin:0; color:var(--text-sub); font-size:13px; }
+.fx-artist-editor-close {
+    width:38px;height:38px;flex:0 0 38px;border:1px solid var(--border);
+    border-radius:12px;background:var(--bg-body);color:var(--text-sub);
+    font-size:24px;cursor:pointer;
+}
+.fx-artist-editor-main { display:grid;grid-template-columns:minmax(0,1.35fr) minmax(260px,.75fr);gap:22px;align-items:start; }
+.fx-artist-editor-fields { min-width:0; }
+.fx-artist-editor-autofill {
+    display:flex;align-items:center;justify-content:space-between;gap:14px;
+    padding:13px 14px;margin-bottom:16px;border:1px solid rgba(29,185,84,.28);
+    border-radius:14px;background:rgba(29,185,84,.07);
+}
+.fx-artist-editor-autofill strong,.fx-artist-editor-autofill small { display:block; }
+.fx-artist-editor-autofill strong { font-size:13px; }
+.fx-artist-editor-autofill small { margin-top:3px;color:var(--text-sub);font-size:11px; }
+.fx-artist-auto-button,.fx-artist-save-button {
+    border:0;border-radius:12px;padding:11px 15px;background:var(--accent);
+    color:#07150c;font-weight:800;cursor:pointer;white-space:nowrap;
+}
+.fx-artist-auto-button:disabled,.fx-artist-save-button:disabled { opacity:.55;cursor:wait; }
+.fx-artist-form-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px; }
+.fx-artist-field { display:flex;flex-direction:column;gap:6px;min-width:0; }
+.fx-span-2 { grid-column:1/-1; }
+.fx-artist-field-label { color:var(--text-sub);font-size:12px;font-weight:700; }
+.fx-artist-field input,.fx-artist-field textarea,.fx-artist-field select,
+.fx-artist-main-link input,.fx-artist-other-link-row input {
+    width:100%;min-width:0;border:1px solid var(--border);border-radius:11px;
+    padding:11px 12px;background:var(--bg-body);color:var(--text-main);
+    font:inherit;font-size:13px;outline:none;
+}
+.fx-artist-field textarea { resize:vertical;min-height:96px; }
+.fx-artist-field input:focus,.fx-artist-field textarea:focus,.fx-artist-field select:focus,
+.fx-artist-main-link input:focus,.fx-artist-other-link-row input:focus { border-color:var(--accent); }
+.fx-artist-image-note { align-self:center;color:var(--text-sub);font-size:11px;line-height:1.45; }
+.fx-artist-links-editor { margin:20px 0; }
+.fx-artist-subheading { margin:0 0 10px;font-size:14px;font-weight:800; }
+.fx-artist-main-links { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
+.fx-artist-main-link { display:flex;flex-direction:column;gap:6px;min-width:0; }
+.fx-artist-main-link span { font-size:11px;color:var(--text-sub);font-weight:700; }
+.fx-artist-other-links { margin-top:13px;padding:12px;border:1px solid var(--border);border-radius:13px; }
+.fx-artist-other-links summary { cursor:pointer;font-weight:750;font-size:12px; }
+.fx-artist-other-links p { color:var(--text-sub);font-size:11px;margin:9px 0; }
+.fx-artist-other-link-row { display:grid;grid-template-columns:minmax(100px,.65fr) minmax(0,1.5fr) 32px;gap:7px;margin:8px 0; }
+.fx-artist-link-remove { border:1px solid var(--border);border-radius:9px;background:var(--bg-body);color:var(--text-sub);font-size:20px;cursor:pointer; }
+.fx-artist-add-link { margin-top:6px;border:1px dashed var(--border);border-radius:10px;padding:9px 12px;background:transparent;color:var(--text-sub);font-weight:700;cursor:pointer; }
+.fx-artist-preview-column { position:sticky;top:0;min-width:0; }
+.fx-artist-preview-label { margin-bottom:10px;color:var(--text-sub); }
+.fx-artist-preview-card { overflow:hidden;border:1px solid var(--border);border-radius:18px;background:var(--bg-body); }
+.fx-artist-preview-image { display:block;width:100%;aspect-ratio:1/1;max-height:300px;object-fit:cover;background:#202020; }
+.fx-artist-preview-image.is-placeholder { opacity:.55; }
+.fx-artist-preview-body { padding:15px; }
+.fx-artist-preview-status { display:inline-flex;padding:5px 8px;border-radius:999px;background:rgba(29,185,84,.1);color:var(--accent);font-size:10px;font-weight:800; }
+.fx-artist-preview-name { margin:10px 0 4px;font-size:21px;line-height:1.2;overflow-wrap:anywhere; }
+.fx-artist-preview-meta { color:var(--text-sub);font-size:11px; }
+.fx-artist-preview-copy { margin:12px 0 0;color:var(--text-sub);font-size:12px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap; }
+.fx-artist-preview-help,.fx-artist-lookup-result { margin-top:11px;color:var(--text-sub);font-size:11px;line-height:1.5; }
+.fx-artist-lookup-result { color:var(--accent); }
+.fx-artist-editor-actions { display:flex;align-items:center;gap:9px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border); }
+.fx-artist-editor-error { flex:1;color:#ff7878;font-size:12px; }
+.fx-artist-cancel-button { border:1px solid var(--border);border-radius:12px;padding:11px 14px;background:transparent;color:var(--text-main);font-weight:700;cursor:pointer; }
+.fx-artist-save-button { padding-left:20px;padding-right:20px; }
+.fx-artist-editor-loading { position:fixed;inset:0;z-index:12000;display:grid;place-items:center;background:rgba(0,0,0,.75);color:white; }
+.fx-artist-add-action {
+    display:none;align-items:center;gap:7px;border:1px solid rgba(29,185,84,.35);
+    border-radius:11px;padding:9px 12px;background:rgba(29,185,84,.1);
+    color:var(--accent);font-size:12px;font-weight:800;cursor:pointer;
+}
+.fx-artist-card-shell { position:relative;min-width:0; }
+.fx-artist-card-shell .home-artist-card,.fx-artist-card-shell .home-directory-artist-card { width:100%; }
+.fx-artist-card-edit {
+    position:absolute;z-index:3;top:8px;right:8px;width:30px;height:30px;
+    display:grid;place-items:center;border:1px solid rgba(255,255,255,.2);
+    border-radius:9px;background:rgba(12,14,16,.88);color:white;
+    font-size:16px;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.25);
+}
+.fx-artist-card-edit:active { color:var(--accent);border-color:var(--accent); }
+body.fx-artist-editor-open { overflow:hidden; }
+@media(max-width:760px) {
+    .fx-artist-editor-overlay { align-items:flex-end;padding:0; }
+    .fx-artist-editor-dialog { width:100%;max-height:96dvh;border-radius:20px 20px 0 0;padding:17px 15px calc(17px + env(safe-area-inset-bottom)); }
+    .fx-artist-editor-main { grid-template-columns:1fr;gap:16px; }
+    .fx-artist-preview-column { position:static; }
+    .fx-artist-preview-card { display:grid;grid-template-columns:112px minmax(0,1fr); }
+    .fx-artist-preview-image { width:112px;height:112px;aspect-ratio:1/1; }
+    .fx-artist-preview-body { padding:10px; }
+    .fx-artist-preview-name { font-size:16px;margin:6px 0 3px; }
+    .fx-artist-preview-copy { margin-top:6px;font-size:11px; }
+    .fx-artist-editor-heading-row h2 { font-size:20px; }
+}
+@media(max-width:430px) {
+    .fx-artist-form-grid,.fx-artist-main-links { grid-template-columns:1fr; }
+    .fx-span-2 { grid-column:auto; }
+    .fx-artist-other-link-row { grid-template-columns:1fr 30px; }
+    .fx-artist-other-link-row .fx-artist-other-provider { grid-column:1; }
+    .fx-artist-other-link-row .fx-artist-other-url { grid-column:1; }
+    .fx-artist-other-link-row .fx-artist-link-remove { grid-column:2;grid-row:1/3; }
+    .fx-artist-editor-actions { flex-wrap:wrap; }
+    .fx-artist-editor-error { flex:1 0 100%; }
+    .fx-artist-save-button { flex:1; }
+}
