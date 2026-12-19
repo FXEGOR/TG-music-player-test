@@ -581,10 +581,108 @@
         });
     }
 
+    function openManager() {
+        if (!window.fxIsCatalogAdmin) return;
+        var overlay = make('div', 'fx-artist-editor-overlay');
+        var dialog = make('section', 'fx-artist-editor-dialog fx-artist-manager-dialog');
+        var heading = make('div', 'fx-artist-editor-heading-row');
+        var copy = make('div', '');
+        copy.append(
+            make('div', 'fx-artist-editor-kicker', t('УПРАВЛЕНИЕ FX', 'FX MANAGEMENT')),
+            make('h2', '', t('Карточки исполнителей', 'Artist cards')),
+            make('p', '', t('Все карточки, включая черновики и личные записи.', 'All cards, including drafts and private entries.'))
+        );
+        var close = make('button', 'fx-artist-editor-close', '×');
+        close.type = 'button';
+        close.addEventListener('click', closeEditor);
+        heading.append(copy, close);
+
+        var toolbar = make('div', 'fx-artist-manager-toolbar');
+        var search = input('fx-artist-manager-search', 'search', t('Поиск по имени…', 'Search by name…'), 120);
+        var add = make('button', 'fx-artist-auto-button', t('＋ Новая карточка', '＋ New card'));
+        add.type = 'button';
+        add.addEventListener('click', function () { openEditor(''); });
+        toolbar.append(search, add);
+
+        var list = make('div', 'fx-artist-manager-list');
+        var status = make('div', 'fx-artist-lookup-result', t('Загружаем карточки…', 'Loading cards…'));
+        dialog.append(heading, toolbar, list, status);
+        overlay.appendChild(dialog);
+        root().replaceChildren(overlay);
+        document.body.classList.add('fx-artist-editor-open');
+        overlay.style.display = 'flex';
+        close.focus();
+
+        var requestId = 0;
+        function load() {
+            var id = ++requestId;
+            status.textContent = t('Загружаем…', 'Loading…');
+            api('/api/catalog/admin/artists?q=' + encodeURIComponent(search.value || '')).then(function (response) {
+                if (id !== requestId) return;
+                list.replaceChildren();
+                var items = Array.isArray(response.items) ? response.items : [];
+                if (!items.length) {
+                    status.textContent = t('Карточек не найдено.', 'No cards found.');
+                    return;
+                }
+                items.forEach(function (artist) {
+                    var item = make('div', 'fx-artist-manager-item');
+                    var image = make('img', 'fx-artist-manager-thumb');
+                    image.alt = '';
+                    image.loading = 'lazy';
+                    image.src = artist.image_url || '';
+                    image.onerror = function () { this.onerror = null; this.style.visibility = 'hidden'; };
+                    var details = make('div', 'fx-artist-manager-copy');
+                    details.append(
+                        make('strong', '', artist.name || t('Без имени', 'Unnamed')),
+                        make('small', '', [
+                            artist.artist_type || 'unknown',
+                            artist.verification_status || 'draft',
+                            artist.visibility_status || 'private'
+                        ].join(' · '))
+                    );
+                    var edit = make('button', 'fx-artist-manager-edit', t('Изменить', 'Edit'));
+                    edit.type = 'button';
+                    edit.addEventListener('click', function () {
+                        closeEditor();
+                        openEditor(artist.public_id);
+                    });
+                    item.append(image, details, edit);
+                    list.appendChild(item);
+                });
+                status.textContent = t('Карточек: ' + items.length, 'Cards: ' + items.length) +
+                    (items.length >= 100 ? t(' · показаны первые 100', ' · first 100 shown') : '');
+            }).catch(function (error) {
+                if (id !== requestId) return;
+                status.textContent = String(error && error.message || error);
+            });
+        }
+        var debounceId = null;
+        search.addEventListener('input', function () {
+            if (debounceId) window.clearTimeout(debounceId);
+            debounceId = window.setTimeout(load, 220);
+        });
+        load();
+    }
+
     function setAccess(enabled) {
-        var buttons = document.querySelectorAll('[data-fx-artist-admin-action]');
+        var buttons = document.querySelectorAll('[data-fx-artist-admin-action], [data-fx-artist-manage-action]');
         buttons.forEach(function (button) { button.style.display = enabled ? 'inline-flex' : 'none'; });
     }
+
+    document.addEventListener('click', function (event) {
+        var addButton = event.target.closest && event.target.closest('[data-fx-artist-admin-action]');
+        if (addButton) {
+            event.preventDefault();
+            openEditor('');
+            return;
+        }
+        var manageButton = event.target.closest && event.target.closest('[data-fx-artist-manage-action]');
+        if (manageButton) {
+            event.preventDefault();
+            openManager();
+        }
+    });
 
     function createEditButton(publicId) {
         if (!window.fxIsCatalogAdmin) return null;
@@ -613,6 +711,7 @@
     });
 
     window.fxOpenArtistEditor = openEditor;
+    window.fxOpenArtistManager = openManager;
     window.fxArtistAdminSetAccess = setAccess;
     window.fxCreateArtistEditButton = createEditButton;
     window.fxCreateArtistAddButton = makeAddButton;
