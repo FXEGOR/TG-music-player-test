@@ -1516,32 +1516,45 @@ function fxSetCatalogArtistImage(item, image, options) {
     var savedUrl = String(item && item.image_url || '').trim();
     var fallbackUrl = String(opts.fallbackUrl || item && item.fallback_image_url || '').trim();
     var isHttps = function(url) { return /^https:\/\//i.test(String(url || '')); };
-
-    // An image explicitly attached to the FX artist card always wins.
-    if (isHttps(savedUrl)) {
-        image.src = savedUrl;
-        image.onerror = function() {
-            if (isHttps(fallbackUrl) && image.src !== fallbackUrl) image.src = fallbackUrl;
-            else { image.onerror = null; image.src = defaultCover; }
-        };
-        return;
-    }
-
-    image.src = isHttps(fallbackUrl) ? fallbackUrl : defaultCover;
-    image.onerror = function() {
-        if (isHttps(fallbackUrl) && image.src !== fallbackUrl) image.src = fallbackUrl;
-        else { image.onerror = null; image.src = defaultCover; }
-    };
-
     var requested = false;
+
     function requestPortrait() {
         if (requested) return;
         requested = true;
         fxLookupCatalogArtistPhoto(item).then(function(url) {
             if (!url || !image.isConnected) return;
+            image.onerror = function() {
+                image.onerror = null;
+                image.src = defaultCover;
+            };
             image.src = url;
             image.title = 'Фото исполнителя из Deezer';
         });
+    }
+
+    function useFallbackOrPortrait() {
+        if (isHttps(fallbackUrl) && image.getAttribute('src') !== fallbackUrl) {
+            image.onerror = requestPortrait;
+            image.src = fallbackUrl;
+            return;
+        }
+        requestPortrait();
+    }
+
+    // An image explicitly attached to the FX artist card always wins when it loads.
+    // If its host no longer serves it, try the release cover and then Deezer.
+    if (isHttps(savedUrl)) {
+        image.onerror = useFallbackOrPortrait;
+        image.src = savedUrl;
+        return;
+    }
+
+    if (isHttps(fallbackUrl)) {
+        image.onerror = requestPortrait;
+        image.src = fallbackUrl;
+    } else {
+        image.src = defaultCover;
+        image.onerror = null;
     }
 
     if (opts.eager || typeof IntersectionObserver !== 'function') {
