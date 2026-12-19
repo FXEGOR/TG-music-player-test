@@ -407,6 +407,13 @@ def create_catalog_admin_blueprint(
             if artist_type not in ARTIST_TYPES:
                 return _json_error("Неизвестный тип исполнителя")
             description = _text(data.get("description"), max_length=5000)
+            sort_name = _text(data.get("sort_name"), max_length=300)
+            disambiguation = _text(data.get("disambiguation"), max_length=300)
+            country_code = (_text(data.get("country_code"), max_length=2) or "").upper()
+            if country_code and not re.fullmatch(r"[A-Z]{2}", country_code):
+                return _json_error("Код страны должен состоять из двух букв")
+            begin_date = _text(data.get("begin_date"), max_length=20)
+            end_date = _text(data.get("end_date"), max_length=20)
             verification_status = _text(data.get("verification_status") or "needs_review")
             if verification_status not in TRACK_STATUSES:
                 return _json_error("Неизвестный статус проверки исполнителя")
@@ -422,15 +429,17 @@ def create_catalog_admin_blueprint(
             if image_rights not in ARTWORK_RIGHTS_STATUSES:
                 return _json_error("Неизвестный статус прав на изображение")
             external_ids = data.get("external_ids", [])
-            if not isinstance(external_ids, list) or len(external_ids) > 20:
-                return _json_error("external_ids должен быть списком до 20 элементов")
+            if not isinstance(external_ids, list) or len(external_ids) > 80:
+                return _json_error("external_ids должен быть списком до 80 элементов")
             public_id = str(uuid.uuid4())
             with connect() as conn:
                 cursor = conn.execute(
                     """INSERT INTO artists
-                       (public_id, name, artist_type, description, verification_status, visibility_status)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
-                    (public_id, name, artist_type, description, verification_status, visibility_status),
+                       (public_id, name, sort_name, artist_type, disambiguation, description,
+                        country_code, begin_date, end_date, verification_status, visibility_status)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (public_id, name, sort_name, artist_type, disambiguation, description,
+                     country_code, begin_date, end_date, verification_status, visibility_status),
                 )
                 artist_id = int(cursor.lastrowid)
                 _record_edit(conn, "artist", artist_id, "name", None, name, str(g.telegram_user_id))
@@ -515,12 +524,19 @@ def create_catalog_admin_blueprint(
                 updates["artist_type"] = value
             if "description" in data:
                 updates["description"] = _text(data["description"], max_length=5000)
+            if "sort_name" in data:
+                updates["sort_name"] = _text(data["sort_name"], max_length=300)
+            if "disambiguation" in data:
+                updates["disambiguation"] = _text(data["disambiguation"], max_length=300)
             if "country_code" in data:
-                updates["country_code"] = _text(data["country_code"], max_length=2)
+                country_code = (_text(data["country_code"], max_length=2) or "").upper()
+                if country_code and not re.fullmatch(r"[A-Z]{2}", country_code):
+                    return _json_error("Код страны должен состоять из двух букв")
+                updates["country_code"] = country_code or None
             if "begin_date" in data:
-                updates["begin_date"] = _text(data["begin_date"], max_length=10)
+                updates["begin_date"] = _text(data["begin_date"], max_length=20)
             if "end_date" in data:
-                updates["end_date"] = _text(data["end_date"], max_length=10)
+                updates["end_date"] = _text(data["end_date"], max_length=20)
             if "verification_status" in data:
                 value = _text(data["verification_status"])
                 if value not in TRACK_STATUSES:
@@ -543,7 +559,7 @@ def create_catalog_admin_blueprint(
             external_ids = data.get("external_ids") if external_update else None
             if external_update and not isinstance(external_ids, list):
                 return _json_error("external_ids должен быть списком")
-            if external_update and len(external_ids) > 20:
+            if external_update and len(external_ids) > 80:
                 return _json_error("Слишком много внешних идентификаторов")
 
             with connect() as conn:
@@ -605,8 +621,11 @@ def create_catalog_admin_blueprint(
                         )
 
                 if external_update:
-                    # Add/update submitted identifiers without deleting other
-                    # confirmed links that the compact admin form does not show.
+                    # The friendly editor submits the full visible source list.
+                    # Legacy admin clients keep merge-only semantics unless they
+                    # explicitly request replacement.
+                    if data.get("replace_external_ids") is True:
+                        conn.execute("DELETE FROM artist_external_ids WHERE artist_id=?", (row["id"],))
                     for item in external_ids:
                         if not isinstance(item, dict):
                             continue
