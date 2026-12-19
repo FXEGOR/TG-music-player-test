@@ -299,6 +299,7 @@
                 </div>
                 <div class="fx-artist-form-grid">
                   <label class="fx-artist-field fx-span-2"><span class="fx-artist-field-label">${t('Имя исполнителя / группы', 'Artist / group name')} *</span><input id="fx-artist-name" required maxlength="200" placeholder="${t('Например, Bruno Mars', 'e.g. Bruno Mars')}"></label>
+                  <label class="fx-artist-field fx-span-2"><span class="fx-artist-field-label">${t('Сортировочное имя (необязательно)', 'Sort name (optional)')}</span><input id="fx-artist-sort-name" maxlength="300" placeholder="${t('Например, Mars, Bruno', 'e.g. Mars, Bruno')}"></label>
                   <label class="fx-artist-field"><span class="fx-artist-field-label">${t('Тип', 'Type')}</span><select id="fx-artist-type"><option value="person">${t('Сольный исполнитель', 'Solo artist')}</option><option value="group">${t('Группа', 'Group')}</option><option value="project">${t('Музыкальный проект', 'Music project')}</option><option value="orchestra">${t('Оркестр', 'Orchestra')}</option><option value="other">${t('Другое', 'Other')}</option><option value="unknown">${t('Неизвестно', 'Unknown')}</option></select></label>
                   <label class="fx-artist-field"><span class="fx-artist-field-label">${t('Страна (код)', 'Country code')}</span><input id="fx-artist-country" maxlength="2" placeholder="US"></label>
                   <label class="fx-artist-field"><span class="fx-artist-field-label">${t('Дата рождения / основания', 'Birth / formation date')}</span><input id="fx-artist-begin" maxlength="20" placeholder="1985-10-08"></label>
@@ -363,6 +364,10 @@
         form.querySelector('.fx-artist-add-link').addEventListener('click', function () { appendOtherLinkRow(form); });
         form.querySelector('.fx-artist-auto-button').addEventListener('click', function () { autoFill(form); });
         form.addEventListener('input', function () { updatePreview(form); });
+        form.querySelector('#fx-artist-type').addEventListener('change', function () {
+            this.dataset.userTouched = '1';
+            updatePreview(form);
+        });
         form.querySelector('#fx-artist-country').addEventListener('input', function () {
             this.value = this.value.replace(/[^a-z]/gi, '').slice(0, 2).toUpperCase();
             updatePreview(form);
@@ -383,6 +388,7 @@
         var values = artist || {};
         form.querySelector('#fx-artist-public-id').value = values.public_id || '';
         form.querySelector('#fx-artist-name').value = values.name || '';
+        form.querySelector('#fx-artist-sort-name').value = values.sort_name || '';
         form.querySelector('#fx-artist-type').value = values.artist_type || 'unknown';
         form.querySelector('#fx-artist-country').value = String(values.country_code || '').toUpperCase();
         form.querySelector('#fx-artist-begin').value = values.begin_date || '';
@@ -427,7 +433,10 @@
         api('/api/catalog/admin/artist-lookup?q=' + encodeURIComponent(name)).then(function (response) {
             var data = response.item || {};
             fillIfBlank(form, 'fx-artist-name', data.name);
-            fillIfBlank(form, 'fx-artist-type', data.artist_type);
+            fillIfBlank(form, 'fx-artist-sort-name', data.sort_name);
+            if (!form.querySelector('#fx-artist-type').dataset.userTouched) {
+                form.querySelector('#fx-artist-type').value = data.artist_type || form.querySelector('#fx-artist-type').value;
+            }
             fillIfBlank(form, 'fx-artist-country', data.country_code);
             fillIfBlank(form, 'fx-artist-begin', data.begin_date);
             fillIfBlank(form, 'fx-artist-end', data.end_date);
@@ -521,7 +530,6 @@
         api(path, { method: publicId ? 'PUT' : 'POST', body: payload }).then(function (response) {
             var savedPublicId = response.public_id || publicId;
             closeEditor();
-            if (typeof window.loadHomeCatalogArtists === 'function') window.loadHomeCatalogArtists(true);
             if (typeof window.loadHomeCatalogArtists === 'function') window.loadHomeCatalogArtists(true);
             if (typeof window.refreshCatalogAdminAccess === 'function') window.refreshCatalogAdminAccess();
             if (savedPublicId) refreshOpenArtist(savedPublicId);
