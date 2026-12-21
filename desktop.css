@@ -1,7 +1,9 @@
 /* FXMusic desktop experience. Mobile layout remains the default. */
 .desktop-brand,
 .desktop-catalog-nav,
-.desktop-catalog-link {
+.desktop-catalog-link,
+.desktop-search-slot,
+.desktop-settings-button {
     display: none;
 }
 
