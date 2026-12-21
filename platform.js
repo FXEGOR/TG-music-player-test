@@ -2,10 +2,12 @@
 (function () {
     var webApp = window.Telegram && window.Telegram.WebApp;
     var initData = !!(webApp && typeof webApp.initData === 'string' && webApp.initData.trim());
+    // Telegram's own WebApp SDK creates TelegramGameProxy as a legacy
+    // compatibility object even in an ordinary browser. Do not treat it
+    // as proof that this page is running inside a Telegram Mini App.
     var telegramBridge = !!(
         window.TelegramWebviewProxy ||
-        window.TelegramWebviewProxyProto ||
-        window.TelegramGameProxy
+        window.TelegramWebviewProxyProto
     );
     var mode = (initData || telegramBridge) ? 'telegram' : 'web';
 
