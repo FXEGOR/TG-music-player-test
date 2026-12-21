@@ -27,6 +27,7 @@ jobs:
         run: |
           node --check app.js
           node --check artist-admin.js
+          node --check platform.js
       - name: Test shared Mix track identity and Media saving
         run: node --test tests/fx_shared_media_identity.test.js
       - name: Check Catalog Admin JavaScript syntax
