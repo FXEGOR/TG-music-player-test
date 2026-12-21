@@ -71,17 +71,14 @@
     }
 
     .desktop-brand-mark {
-        display: grid;
+        display: block;
         width: 42px;
         height: 42px;
-        place-items: center;
+        flex: 0 0 42px;
         border-radius: 13px;
-        background: linear-gradient(145deg, #c6f58a, #7ecb56);
-        color: #14200f;
-        font-size: 15px;
-        font-weight: 900;
-        letter-spacing: -.08em;
-        box-shadow: 0 7px 22px rgba(157, 221, 100, .15);
+        object-fit: cover;
+        background: #f27b2f;
+        box-shadow: 0 7px 22px rgba(238, 116, 44, .20);
     }
 
     .desktop-brand-copy {
@@ -641,3 +638,123 @@
         gap: 22px;
     }
 }
+
+/* Shared desktop web search, account settings shortcut and custom FX mark. */
+@media (min-width: 960px) {
+    html.fx-platform-web .header {
+        display: none !important;
+    }
+
+    html.fx-platform-web .desktop-search-slot {
+        display: flex;
+        flex: 1 1 250px;
+        min-width: 180px;
+        max-width: 330px;
+        align-items: center;
+        margin: 0 12px;
+    }
+
+    html.fx-platform-web .desktop-search-slot .search-wrap {
+        position: relative;
+        display: block !important;
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+    }
+
+    html.fx-platform-web .desktop-search-slot .search-box {
+        width: 100%;
+        min-width: 0;
+        height: 42px;
+        min-height: 42px;
+        padding: 0 14px 0 42px;
+        border: 1px solid rgba(164, 180, 193, .18);
+        border-radius: 12px;
+        background: rgba(255,255,255,.045);
+        color: var(--text-main);
+        font-size: 13px;
+        outline: none;
+        transition: border-color .16s ease, background .16s ease, box-shadow .16s ease;
+    }
+
+    html.fx-platform-web .desktop-search-slot .search-box:focus {
+        border-color: rgba(183,238,118,.48);
+        background: rgba(255,255,255,.065);
+        box-shadow: 0 0 0 3px rgba(183,238,118,.08);
+    }
+
+    html.fx-platform-web .desktop-search-icon {
+        position: absolute;
+        z-index: 1;
+        top: 50%;
+        left: 14px;
+        display: inline-flex;
+        width: 18px;
+        height: 18px;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-sub);
+        pointer-events: none;
+        transform: translateY(-50%);
+    }
+
+    html.fx-platform-web .desktop-search-icon svg {
+        display: block;
+        width: 18px;
+        height: 18px;
+    }
+
+    html.fx-platform-web .desktop-settings-button {
+        display: inline-flex;
+        flex: 0 0 42px;
+        width: 42px;
+        height: 42px;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        margin-left: 8px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: rgba(255,255,255,.035);
+        color: #aab4bd;
+        cursor: pointer;
+        transition: .18s ease;
+    }
+
+    html.fx-platform-web .desktop-settings-button svg {
+        display: block;
+        width: 19px;
+        height: 19px;
+    }
+
+    html.fx-platform-web .desktop-settings-button:hover {
+        border-color: rgba(183,238,118,.35);
+        background: rgba(183,238,118,.08);
+        color: var(--accent);
+        transform: translateY(-1px);
+    }
+
+    html.fx-platform-web .home-artist-directory-tools {
+        display: none !important;
+    }
+}
+
+@media (min-width: 960px) and (max-width: 1199px) {
+    html.fx-platform-web .desktop-search-slot {
+        flex-basis: 155px;
+        min-width: 135px;
+        max-width: 210px;
+        margin-right: 5px;
+        margin-left: 5px;
+    }
+
+    html.fx-platform-web .desktop-search-slot .search-box {
+        padding-left: 36px;
+        font-size: 12px;
+    }
+
+    html.fx-platform-web .desktop-search-icon {
+        left: 11px;
+    }
+}
+
